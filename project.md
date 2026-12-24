@@ -1,68 +1,75 @@
-# TheBack — Complete 1:1 Specification & Technical Architecture
+# TheBack — Complete 1:1 Specification & Technical Architecture (v2.0)
 
-> **Purpose:** This document is the single, exhaustive, source-verified blueprint for rebuilding **SpacePotatoee's _SP-Backrooms Revamped / Minecraft Backrooms Found Footage_ (`spb-revamped`, v1.1.8, Fabric 1.20.1)** from scratch as **TheBack** — a faithful **1:1 Paper 1.21.11 server** experience with **zero required client mods**, a **lean multi-version resource pack**, and an **optional live-reloading Iris shader pack** targeting the original Veil pipeline's photorealistic/surreal look.
+> **Purpose:** This document is the single, exhaustive, source-verified engineering blueprint for rebuilding **SpacePotatoee's _SP-Backrooms Revamped / Minecraft Backrooms Found Footage_ (`spb-revamped`, v1.1.8, Fabric 1.20.1)** from scratch as **TheBack** — a faithful **1:1 Paper 1.21.11 server** experience with **zero required client mods**, a **complete multi-version resource pack**, and an **optional live-reloading Iris shader pack** targeting the exact surreal, photorealistic cinema aesthetic of the original Veil pipeline.
 >
-> **Sole source of truth:** The unmodified official repository [`SpacePotatoee/MinecraftFoundFootage`](https://github.com/SpacePotatoee/MinecraftFoundFootage), cloned locally at [`upstream/`](upstream/) (HEAD `0c46c83`, `2026-07-21`). Do **not** draw assets, models, shaders, or design decisions from any third-party fork or prior rewrite.
+> **Sole source of truth:** The unmodified official repository [`SpacePotatoee/MinecraftFoundFootage`](https://github.com/SpacePotatoee/MinecraftFoundFootage), cloned locally at [`upstream/`](upstream/) (HEAD `0c46c8301fc512c318ac93e23b669355b7d4b180`, `2026-07-21`). Do **not** draw assets, models, shaders, or design decisions from any third-party fork or prior failed rewrite (such as `LiteBedrock` / `LiteBackrooms`).
 
 ---
 
-## 1. Vision, Goals & Non-Negotiable Constraints
+## 1. Vision, Core Experience & Anti-Slop Engineering Rules
 
 ### 1.1 Player Experience
-1. Players join a **Paper 1.21.11** server on a **vanilla client** (zero mods required).
-2. On join, the server auto-pushes a **lean custom resource pack** (`< 25 MB`, target `< 15 MB`) containing all 74 block visuals, custom item models, 65 sound events / 143 `.ogg` files, custom font overlays, and LabPBR 1.3 maps.
-3. Players who want the **full Found Footage cinema visuals** drop in the optional **Iris shader pack** (toggleable/live-reloadable via Iris without relaunching Minecraft — Iris reloads with the `Reload Shaders` keybind, default `R`, or the shader menu).
-4. **Cross-version support:** Server runs Paper `1.21.11`; **ViaVersion + ViaBackwards (`v5.x`)** allow clients from **`1.21.x` through the latest `26.x` releases** (`26.1`–`26.4+`), paired with version-aware resource pack overlays / per-protocol pack selection.
+1. Players join a **Paper 1.21.11** server on a **completely vanilla client** (zero required client mods).
+2. On join, the server auto-pushes **stacked server resource packs** via Paper's Adventure multi-pack API (`replace = false`, unique UUIDs per pack): the core **TheBack Resource Pack** (all 74 custom blocks, 2+ custom items, 65 sound events / 143 `.ogg` files, custom font overlays, LabPBR 1.3 maps) + **BetterModel's generated entity model pack**.
+3. Players who want the **full Found Footage cinema look** simply drop in and enable the optional **Iris shader pack** in-game without relaunching Minecraft (live-reloadable anytime via Iris's `Reload Shaders` keybind, default `R`, or the shader menu).
+4. **1:1 Fidelity First, Size Optimization Later:** Achieve **exact 1:1 terrain generation, exact portal mechanics, exact textures/PBR, exact audio, exact entities/IK, and exact shader visuals** first. Do **not** degrade audio or texture fidelity to chase an artificial `< 25 MB` zip limit during Phases 1–8; use Minecraft's modern server resource pack headroom (limit raised to **`<= 150 MB`**, well under vanilla's `250 MB` hard cap) and treat aggressive compression as a post-1:1 optimization pass.
+5. **Cross-version support:** Paper `1.21.11` server + **ViaVersion + ViaBackwards (`v5.x`)** allow clients from `1.21.0` through `26.x`, paired with protocol-selected resource pack zips and a dimension-independent `worldDay` fallback signal for Iris.
 
 ### 1.2 Locked Product Decisions
 | Decision | Locked Choice | Rationale |
 |---|---|---|
-| **Server platform** | Paper `1.21.11` (Java 21) + ViaVersion/ViaBackwards `v5.x` | Stable baseline with modern components, `Display` entities, `item_model`, `Attribute.JUMP_STRENGTH`, and Moonrise light engine. |
-| **Core fidelity target** | **1:1 port of everything in the mod** | Blocks, exact worldgen, exact portal mechanics, items, all 3 entities (SkinWalker, Smiler, Walker), sounds, events, cutscene, stamina, no-jump, crates, and shader visual effects. |
-| **Transitions (0→1, 1→2)** | **Individual players by default** (`transitions.party-mode: false` toggle) | Prepares for public multiplayer, lobbies, and solo/party campaigns post-1:1 without breaking the source mechanic option. |
-| **Dimensions** | **Custom datapack dimension types & dimensions** (`theback:*`) | Clean Iris `dimension.properties` isolation (zero Overworld VHS pollution), exact `has_skylight`, `min_y`, `ambient_light`, and biome fog/sky colors. |
-| **Entity rendering** | **Best vanilla-client option:** BetterModel (`ItemDisplay` packet bone-rigging + IK) + fake-player SkinWalker disguise + billboard `ItemDisplay` Smiler | Delivers true 3D animated entities on vanilla clients with zero client mods. |
-| **Resource pack hosting** | HTTPS host (dev HTTP / GitHub Releases / CDN) + SHA-1 pushed on join | Reliable auto-push with protocol-aware fallback for `1.21.0–1.21.3`. |
-| **Post-1:1 server features** | **Deferred until after 1:1 parity** | Lobby, party queues, single-player campaign instances, leaderboards, cosmetics, and optional extras come strictly after Phase 8. |
-| **Source of truth** | `upstream/` (`SpacePotatoee/MinecraftFoundFootage`) | Clean, unmodified upstream clone only; zero prior fork code or assets. |
+| **Server platform** | Paper `1.21.11` (Java 21) + ViaVersion/ViaBackwards `v5.x` | Modern data components, `Display` entities, `item_model`, `Attribute.JUMP_STRENGTH`, Adventure multi-pack API, Moonrise light engine. |
+| **Core fidelity target** | **1:1 port of everything in the mod** | All 6 levels & exact worldgen, all 9 portals/transitions + L324 wool teleporters, all 74 blocks, crates & items, all 3 entities (SkinWalker, Smiler, Walker) + IK, all 12 world events, all 65 sound events, Fall cutscene, stamina, no-jump, and Veil → Iris shader visuals. |
+| **Resource pack size policy** | **`<= 150 MB` ceiling during 1:1 build** (vanilla cap is `250 MB`) | Upstream `.ogg` files alone are `25.30 MB` and raw textures are `70.68 MB`. Keep full 1:1 visual/audio fidelity first; optimize/shrink post-1:1. |
+| **Overworld preservation** | **Zero vanilla Overworld block pollution** | Players start in and escape back to the Overworld. Use unused/rare blockstates (`note_block`, waxed oxidized copper, `ItemDisplay` + hitbox) instead of hijacking `barrel`, `diorite_stairs`, `iron_bars`, `sea_lantern`, etc. |
+| **Transitions (0→1, 1→2)** | **Individual players by default** (`transitions.party-mode: false` toggle) | Prepares for public multiplayer, while fixing upstream's broken `.get(0)` party bug when `party-mode: true` is enabled. |
+| **Dimensions** | **Custom datapack dimension types, dimensions, biomes & damage types** (`theback:*`) | Clean Iris `dimension.properties` isolation (zero Overworld VHS bleed), exact `has_skylight`, `min_y`, silent `mood_sound`, and custom damage types (`acid_water`, `smiler`). |
+| **Server → Iris signaling** | **`worldDay` (23-bit packed `int` channel)** + clean `worldTime` | Decouples per-player shader state from `worldTime`, eliminating 15-bit overflow AND preventing `shadowModelView` sun-angle spinning in Level 0 and Poolrooms! |
+| **Entity rendering** | **BetterModel (`ItemDisplay` bone rigs driven by server-side FABRIK IK)** + packet fake-player SkinWalker disguise + `Billboard.VERTICAL` `ItemDisplay` Smiler | Delivers true 3D animated IK entities on vanilla clients with zero client mods. |
+| **Primary Iris target** | **Iris + Sodium on native `1.21.11` OpenGL 4.3 (Cinema)** + **GL 4.1 Compat (macOS/low-end)** | Realistic given `26.2–26.4` Vulkan transition where Iris Vulkan support is still experimental. |
+| **Post-1:1 server features** | **Strictly deferred until after Phase 8** | Lobby, matchmaking, instanced campaigns, leaderboards, pack shrinking, and optional survival mechanics (Sanity/Battery/Almond Water) come only after 1:1 parity is signed off. |
 
-### 1.3 Anti-Slop Quality Bar
-- **Never claim a shader "works" or "looks amazing" without real Iris client screenshots** across Overworld + all 6 levels + cutscene + flashlight + blackout + Poolrooms sunset + Level 2 warp + Smiler glitch.
-- **Never fake effects the original mod didn't have** (e.g., CRT scanlines, tracking bars, crushed black vignette, or idle pixelation—**none of those exist in `SpacePotatoee/MinecraftFoundFootage`!**).
-- **Never invent unrequested mechanics before 1:1 parity** (no Sanity, Battery, Almond Water, or Liquid Pain until post-1:1 opt-in modules).
-- **Fail closed** on unknown NBT block states, duplicate carriers, missing sound keys, missing Fabric reference snapshots, or shader compilation errors.
+### 1.3 Anti-Slop & Lessons Learned from `LiteBedrock`
+The previous rewrite (`LiteBedrock`) failed primarily because the shader pack was broken, often refused to compile/load in Iris, and AI assistants repeatedly claimed *"it looks amazing now"* without verifying against a real Iris client. **Hard rules for TheBack:**
+1. **Zero unverified visual claims:** Never claim any shader stage compiles, loads, or matches Found Footage without (a) `glslangValidator` CI passing across every macro/profile combination, (b) Iris loading the pack with **zero log errors** (`-Dshaders.debug.save=true` inspection), and (c) **real Iris client screenshots** across Overworld + all 6 levels + cutscene + flashlight + blackout + Poolrooms sunset + Level 2 warp + Smiler glitch + jumpscare.
+2. **Use strict Iris Core Profile GLSL (`#version 430 core` / `#version 410 core`):** Never mix legacy `#version 120` / `gl_Vertex` / `gl_ModelViewMatrix` with modern compute/SSBO/image features — compatibility-profile patching mismatches are the #1 reason Iris packs fail to load silently or crash on Sodium.
+3. **Never invent effects the original mod didn't have:** Upstream (`vhs_post.fsh`) has **NO** CRT scanlines, **NO** VHS tracking bars, **NO** crushed black vignette, and **NO** idle pixelation. Every single visual formula in Section 11 comes verbatim from `upstream/`.
+4. **Fail closed:** Reject unknown NBT blockstates, missing sound keys, duplicate carriers, missing reference snapshots, or GLSL compilation warnings/errors at build time.
 
 ---
 
 ## 2. Upstream Source Mod Inventory (`SpacePotatoee/MinecraftFoundFootage`)
 
-Verified directly from unmodified [`upstream/src/main/`](upstream/src/main/) (HEAD `0c46c83`, `2026-07-21`):
-- **Name / ID / Version:** *SP-Backrooms Revamped* (`spb-revamped`), **`mod_version=1.1.8`**, **MC `1.20.1`**, Yarn `1.20.1+build.10`, Fabric Loader `0.16.5`, Java `>=17`
-- **License (note discrepancy!):** `upstream/LICENSE` is **`GPL-3.0`** (*GNU General Public License v3, 29 June 2007*), while `fabric.mod.json` declares `"license": "LGPL-3.0-only"`. **Treat the repo under the stricter `GPL-3.0` terms until SpacePotatoee clarifies.** Authors: **SpacePotato**, **Herr Chaos**, **MetaOne**.
-- **Original dependencies (`gradle.properties`):** Fabric API `0.92.2+1.20.1`, Veil `1.0.0.228`, Cardinal Components `5.2.2` (`player`, `events`, `skw`, `smi`), GeckoLib `4.4.9`, MidnightLib `1.4.1-fabric`, ModMenu `7.2.2`, Simple Voice Chat `1.20.1-2.4.32`
-- **Original incompatibilities:** Sodium, Iris, OptiFine, Lithium, Phosphor, Indium, Create, Modern Industrialization (because it used a custom **Veil/Pinwheel** deferred GPU pipeline)
-- **Dual namespace quirk:** Assets span **two namespaces**: `spb-revamped:` (77 Pinwheel files + all textures/sounds/structures) and **`spbrevamped:`** (NO hyphen! 13 Pinwheel files including `area`, `point`, `mix`, `warp_player`, `warp_solid`, `minecraft_core/rendertype_solid`). **Unify everything cleanly under `theback:` (plugin/datapack/pack) while mapping upstream assets cleanly.**
-- **Upstream `slope.json`:** Use the original Blockbench geometry from `upstream/src/main/resources/assets/spb-revamped/models/block/slope.json` verbatim.
-- **Upstream networking note:** Upstream C2S `SyncServerComponent` accepts `"beingCaptured"`, `"cutscene"`, `"flashlight"`, `"glitch"`, `"teleporting"` directly, and `SeeActiveSkinwalkerSync` trusts the client boolean; **on our public Paper server, make every state change server-authoritative** instead of trusting raw client flags.
+Every number below is **directly audited from unmodified `upstream/`** (`HEAD 0c46c83`, `2026-07-21`):
+- **Identity:** *SP-Backrooms Revamped* (`spb-revamped`), `mod_version = 1.1.8`, MC `1.20.1`, Yarn `1.20.1+build.10`, Fabric Loader `0.16.5`, Java `>=17`.
+- **Authors:** SpacePotato (*SpacePotatoee*), Herr Chaos, MetaOne (Russian Translation).
+- **License conflict:** `upstream/LICENSE` is **`GPL-3.0`** (*GNU General Public License v3*), while `upstream/src/main/resources/fabric.mod.json` declares `"license": "LGPL-3.0-only"`. **Comply with the stricter `GPL-3.0` terms** and obtain SpacePotatoee's permission before publicly redistributing raw textures/audio.
+- **Original dependencies:** Fabric API `0.92.2+1.20.1`, **Veil `1.0.0.228`** (forced-on `veil:deferred` pack via `MinecraftClientMixin`), Cardinal Components `5.2.2` (`player`, `events`, `skw`, `smi`), GeckoLib `4.4.9`, MidnightLib `1.4.1-fabric`, ModMenu `7.2.2`, Simple Voice Chat `1.20.1-2.4.32`.
+- **Original incompatibilities:** Sodium, Iris, OptiFine, Lithium, Phosphor, Indium, Create, Modern Industrialization.
+- **Dual-namespace quirk:** Assets span **`spb-revamped:`** (77 Pinwheel files + all textures/sounds/structures) and **`spbrevamped:`** (NO hyphen! 13 Pinwheel files: `area`, `point`, `mix`, `warp_player`, `warp_solid`, `minecraft_core/rendertype_solid`). Unify everything cleanly under `theback:`.
+- **Datagen & orphaned files quirk:**
+  - `61` hand-authored blockstate JSONs live in `src/main/resources/assets/spb-revamped/blockstates/` (**2 orphaned/unregistered:** `poolrooms_window.json`, `wallpaper_bottom_block.json`).
+  - **`15` generated blockstate JSONs live in `src/main/generated/assets/spb-revamped/blockstates/`** (`carpet_block`, `concrete1/2/5/6/7/9/9slab/10/11/12`, `floor_tiling`, `pavement`, `pool_tiles`, `road`) — easy to miss if you only scan `src/main/resources/`!
+  - `data/spb-revamped/save/dimension/level324.json` is an unused backup file.
 
-Exact verified counts:
-| Category | Count | Details |
+### Exact Verified Inventory
+| Category | Count | Verified Details & Raw Footprint |
 |---|---:|---|
-| Custom dimensions | **6** | `level0`, `level1`, `level2`, `poolrooms`, `infinite_field`, `level324` (+ `overworld` wrapper; `nether`/`end` exist unregistered) |
+| Custom dimensions | **6** | `level0`, `level1`, `level2`, `poolrooms`, `infinite_field` (level ID `"inf_grass"`), `level324` (+ `overworld` wrapper; `nether`/`end` unregistered) |
 | Dimension types | **4** | `level0_type`, `poolrooms_type`, `infinite_field`, `level324` |
 | Biomes | **4** | `base_backrooms_biome`, `poolrooms_biome`, `infinite_field`, `level324` |
-| Structure `.nbt` files | **285** | `2.58 MB` total (`level0`: 50, `level1`: 102, `level2`: 37, `poolrooms`: 85, `inf_grass`: 5, `level324`: 3, root unused: `blue`/`floor`/`red`: 3) |
-| Custom blocks | **74** | **All 74 have `hardness(-1f)`, `noBlockBreakParticles()`, and `luminance = 0`!** (Zero vanilla block light in original mod; all light came from Veil deferred lights.) |
+| Custom damage types | **2** | `acid_water` (`effects: burning`, `message_id: acid`), `smiler` (`effects: hurt`, `message_id: smiler`) |
+| Structure `.nbt` files | **285** | `2.57 MiB` (`2,696,966 B`): `level0` (50), `level1` (102), `level2` (37), `poolrooms` (85), `inf_grass` (5), `level324` (3), root unused (`blue`, `floor`, `red`: 3). Also unused: `level0/floor.nbt`, `level1/stairwell324_1.nbt`. |
+| Custom blocks | **74** | `405` blockstate JSON keys → **`333` distinct runtime visual states** (excluding `drawing_marker`). All 74 have `hardness(-1f)`, `noBlockBreakParticles()`, `luminance = 0`. **6 blocks unused in all NBTs/worldgen:** `concrete1/2/10/12`, `wall_text_8`, `ceiling_light`. |
 | Active items | **2** | `backshroom`, `canned_food` (`GasPumpItem` exists unregistered) |
-| Loot tables | **1** | `crate_loot_table.json` (embedded in 14 NBTs) |
-| Custom entities | **3** | `skin_walker`, `smiler`, `walker` (no natural biome spawns) |
-| World event files | **15** | 2 base/helper (`AbstractEvent`, `EventSounds`) + `EmptyEvent` + 12 real events |
-| `sounds.json` keys | **65** | **144** sound entries (`light_blink8` appears 3 times — 2 duplicates), **143** `.ogg` files, **63** active `ModSounds` (`zoomin`/`zoomout` unused; `entering_the_backrooms_alarm` commented) |
-| Pinwheel shader files | **90** | 77 (`spb-revamped`) + 13 (`spbrevamped`): 2 `.comp`, 24 `.fsh`, 6 `.glsl`, 1 `.gsh`, 39 `.json`, 4 `.txt`, 14 `.vsh` |
-| Shader textures | **23** | 20 PNGs + 3 `.mcmeta` (`blur:true` on `puddle_noise`, `water_noise`, `water_normal`); `clouds1.png` unused |
-| Block & PBR textures | **103** | **30** files in `textures/block/pbr/` (10 sets × `_color`/`_normal`/`_height`) + `dirt_color.png` + 72 other block PNGs |
-| Networking packets | **3 C2S / 5 S2C** | `targ_ent`, `see_skin`, `comp_sync` / `scr_shake`, `blk_screen`, `rl_lights`, `snd`, `ltos` |
-| Gamerules | **1** | `stuck_in_the_backrooms` (default `false`) |
+| Loot tables | **1** | `crate_loot_table.json` (embedded in 54 crates across 14 NBTs) |
+| Custom entities | **3** | `skin_walker`, `smiler`, `walker` (all `MONSTER`, zero natural biome spawns) |
+| World events | **12 active** | 15 files total (`AbstractEvent`, `EventSounds`, `EmptyEvent` + 12 active events) |
+| Audio (`sounds.json` / `.ogg`) | **65 keys / 143 `.ogg`** | **`25.30 MB` raw `.ogg`**. `63` active `ModSounds` (`zoomin`/`zoomout` unused; `entering_the_backrooms_alarm` commented). `light_blink8` listed 3×; 4 `.ogg` files unreferenced (`tunnel_abience`, `walker-start-screech`, `walker-step1/2`). |
+| Textures (blocks + PBR + GUI + entity + shader) | **`70.68 MB` raw** | `10` PBR sets in `textures/block/pbr/` (30 files: `bricks`, `carpet`, `ceiling_tile`, `ceiling_tile_glitched`, `chain_fence`, `concrete`, `crate`, `floor_tiling`, `pavement`, `road`; `bricks_normal.png` alone is `23.43 MB`!) + `dirt_color.png` in `textures/block/` + `23` shader textures (`clouds1.png` unused). |
+| Pinwheel shader files | **90** | `77` (`spb-revamped`) + `13` (`spbrevamped`): 2 `.comp`, 24 `.fsh`, 6 `.glsl`, 1 `.gsh`, 39 `.json`, 4 `.txt`, 14 `.vsh` |
+| Networking packets | **3 C2S / 5 S2C** | C2S: `targ_ent`, `see_skin`, `comp_sync`; S2C: `scr_shake`, `blk_screen`, `rl_lights`, `snd`, `ltos` |
+| Gamerules / Properties | **1 + 1** | `stuck_in_the_backrooms` (default `false`); `backrooms-exit-spawn-radius` (default `300`, range `200..1000`) |
 
 ---
 
@@ -70,548 +77,764 @@ Exact verified counts:
 
 ```text
 TheBack/
-├── project.md                         # This master specification
-├── LICENSE                            # GPL-3.0 (matching upstream/LICENSE; upstream attribution preserved)
-├── build.ps1 / build.sh               # Builds plugin jar, datapack, resource pack (+ SHA-1), shader pack, validates shaders
-├── upstream/                          # Gitignored or submodule read-only clone of SpacePotatoee/MinecraftFoundFootage
+├── project.md                         # This master v2.0 specification
+├── LICENSE                            # GPL-3.0 (matching upstream/LICENSE; full upstream attribution)
+├── build.ps1 / build.sh               # Reproducible build for plugin, datapack, 3 RP zips, 2 shader zips + CI gates
+├── upstream/                          # Read-only clone of SpacePotatoee/MinecraftFoundFootage (gitignored)
 ├── theback-plugin/                    # Paper 1.21.11 plugin (Gradle Kotlin DSL, Java 21)
-│   ├── build.gradle.kts               # Bundles ONLY data/spb-revamped/structures/ (2.58 MB) + loot table — NEVER client textures/OGGs!
+│   ├── build.gradle.kts               # Bundles ONLY data/spb-revamped/structures/ (2.57 MiB) + loot table (< 5 MB jar)
 │   └── src/main/java/com/theback/
-│       ├── TheBackPlugin.java         # Slim lifecycle wiring
-│       ├── config/TheBackConfig.java  # Immutable validated config + hot-reload classification
-│       ├── datapack/                  # Installs/verifies embedded custom dimension/biome datapack
-│       ├── carrier/                   # CarrierManifest v2, O(1) EnumSet CarrierRegistry, protection listener
-│       ├── nbt/                       # Gzip NBT reader, palette translator, template diagnostics CLI
+│       ├── TheBackBootstrap.java      # Paper PluginBootstrap (datapack registration / early lifecycle hooks)
+│       ├── TheBackPlugin.java         # Slim runtime wiring
+│       ├── config/TheBackConfig.java  # Immutable validated config + parity-quirk toggles + hot-reload classification
+│       ├── datapack/                  # Installs/verifies embedded custom dimension/biome/damage_type datapack
+│       ├── carrier/                   # CarrierManifest v2, O(1) CarrierRegistry, DisplayChunkIndex, NoteBlock protection
+│       ├── nbt/                       # Gzip NBT reader, palette translator, template validator CLI
 │       ├── level/                     # 6 LevelDefinitions + world metadata versioning + /spb reset
-│       ├── worldgen/                  # Exact 1:1 generators + bounded Caffeine LRU caches + deterministic RNG/Perlin/Simplex
-│       ├── light/                     # Isolated Moonrise checkBlock hook + unified LightLeaseRegistry
+│       ├── worldgen/                  # Virtual MacroCell (80x80+overlap) engine + Caffeine LRU + 6 exact generators
+│       ├── light/                     # Unified LightLeaseRegistry + verified Moonrise light propagation adapter
 │       ├── flashlight/                # NaN-free 3D DDA raycaster + held-item ON/OFF swap + lease client
-│       ├── flicker/                   # Chunk-section-indexed FixtureIndex + scoped Flicker/Blackout controller
-│       ├── session/                   # Durable SessionStore (ItemStack.serializeAsBytes() + resume-safe state machine)
-│       ├── cutscene/                  # Overworld suffocation -> spectator camera rail fall -> title -> flashlight
-│       ├── entity/                    # SkinWalker, Smiler, Walker AI + BetterModel rigging + fake-player disguise + glitch dmg
+│       ├── flicker/                   # Chunk-section FixtureIndex + scoped Flicker/Blackout/Latch controller
+│       ├── session/                   # Durable SessionStore (ItemStack.serializeAsBytes(), atomic save, resume-safe)
+│       ├── cutscene/                  # Overworld suffocation -> spectator camera rail (incl. yaw-as-rotZ!) -> title
+│       ├── entity/
+│       │   ├── ik/                    # Ported server-side FABRIK (TargetReaching + BendReaching) & ServerLimb gait
+│       │   ├── skinwalker/            # Capture, 6m look suspicion, 220t reveal, 1200t release, 6 goals, BetterModel + NPC
+│       │   ├── smiler/                # L1/L324 spawn, Billboard.VERTICAL 2.75m, 30t/20t alpha frames, stare dispel, glitch dmg
+│       │   └── walker/                # Bone follow, 26-ray avoidance/tilt, 6-leg 9-ray IK, BetterModel rig
 │       ├── events/                    # WorldEventScheduler + all 12 upstream events (exact delays/probabilities/sounds)
-│       ├── mechanics/                 # Stamina (0..300 exact), Attribute.JUMP_STRENGTH=0, Footsteps, Carpets, Crates, Visibility
-│       ├── transitions/               # All 9 transitions + L324 wool teleporters + solo/party toggle + stuck_in_the_backrooms
-│       ├── audio/                     # SoundCatalog (startup-verified vs sounds.json) + looping per-level ambience
-│       ├── shader/                    # Server->Iris signal encoder (playerTime, darkness, blindness, lightning, heldItemId)
-│       ├── compat/                    # ViaVersion protocol lookup (per-version pack selection) + optional SVC soft-dep mimicry
-│       ├── command/                   # /spb + /level + /backroomsevent + /skinwalker + /release + /gimmmiemyinventoryback
-│       └── diagnostics/               # SelfTest (real measured light!) + fixed-seed Fabric<->Paper snapshot gate
-├── datapack/                          # Custom dimension_types, dimensions, biomes (embedded/installed automatically)
+│       ├── mechanics/                 # Stamina (0..300 + ContinuedSprintFix), JUMP_STRENGTH=0, Footsteps, AcidWater, Crates, Visibility, Nametags
+│       ├── transitions/               # All 9 transitions + L324 wool teleporters + solo/party + stuck_in_the_backrooms + Death/Respawn
+│       ├── audio/                     # SoundCatalog (startup-verified vs sounds.json) + server-emulated looping ambience tracker
+│       ├── shader/                    # Server->Iris 23-bit worldDay encoder + worldTime + weather + lightning + blindness/darkness
+│       ├── compat/                    # ViaVersion protocol lookup (multi-pack Adventure push) + optional SVC soft-dep mimicry (w/ 0.8x pitch DSP)
+│       ├── command/                   # /spb + /level + /backroomsevent + /skinwalker + /release + /gimmmiemyinventoryback + /casttothebackrooms
+│       └── diagnostics/               # Live Paper SelfTest (real measured light) + fixed-seed Fabric<->Paper parity gate
+├── datapack/                          # 1.21.11 (format 94.1) dimension_types, dimensions, biomes, damage_types
 ├── resourcepack/                      # Multi-version Node build pipeline driven by shared carrier-manifest.json
-│   ├── generate.mjs                   # Validates 74 carriers, packs LabPBR 1.3 correctly, builds item_model + legacy overlays + font glyphs
-│   └── overlays/                      # v1_21_0_to_3/, v1_21_9_plus/, v26_x/
-├── shaderpack/                        # Optional live-reloading Iris shader pack
-│   ├── shaders.properties             # Profiles (Cinema GL4.3 / High / Medium / macOS GL4.1 / Performance), LabPBR, customUniforms
-│   ├── dimension.properties           # Explicit mapping for all 6 custom theback:* dimensions + minecraft:overworld
-│   ├── block.properties               # Complete BlockIdMap + emitter/ON-OFF state tags + material tags
+│   ├── carrier-manifest.json          # SINGLE SOURCE OF TRUTH for plugin, RP, shaderpack, and docs
+│   ├── generate.mjs                   # Validates 74 blocks / 333 states, packs LabPBR 1.3, builds 3 versioned zips + font glyphs + sounds.json
+│   └── overlays/                      # v1_21_0_to_3/, v1_21_4_to_8/, v1_21_9_plus/
+├── models/                            # Source Blockbench .bbmodel rigs (SkinWalker split-UV 4-tex rig, Walker 52-bone rig) for BetterModel
+├── shaderpack/                        # Optional live-reloading Iris shader pack (Core Profile GLSL!)
+│   ├── shaders.properties             # Profiles, LabPBR, 3D image (128x64x128), SSBO (256 emitters), custom textures, iris.features
+│   ├── dimension.properties           # Explicit mapping for all 6 theback:* dimensions + minecraft:overworld + * fallback
+│   ├── block.properties               # Complete carrier -> BlockIdMap + emitter/ON-OFF state IDs + PBR Zoom tags
 │   ├── item.properties                # flashlight_on vs flashlight_off heldItemId
-│   ├── entity.properties              # Display/monster IDs where useful
+│   ├── entity.properties              # Display/player/monster IDs
 │   └── shaders/
-│       ├── lib/                       # Shared includes: common, accurateuv, shadows, sky, puddles, ssr, ssao, fog, vhs, glitch, warp, flashlight
-│       ├── gbuffers_*.{vsh,gsh,fsh}   # Terrain (POM/PBR + warp), water, entities (Smiler/SkinWalker), skybasic, hand
-│       ├── shadow.{vsh,fsh}           # 2048x2048 distorted shadowmap + Level 0 ceiling clip y>9
-│       ├── shadowcomp*.csh            # GL 4.3 emitter voxelization into SSBO / 3D light grid (guarded #ifdef GL43)
-│       ├── deferred*.{vsh,fsh,csh}    # Deferred fluorescent/area/point lights + DDA shadows + local spotlight flashlight + SSAO
-│       ├── composite*.{vsh,fsh}       # Poolrooms water SSR/caustics, puddles, L1 mist, sun shafts, L324 9 cones, bloom mip chain
-│       ├── final.{vsh,fsh}            # Velocity motion blur, perspective-zoomed barrel, YUV grain + VHS chroma noise, glitch, overlays
-│       └── <dim_folder>/              # level0/, level1/, level2/, poolrooms/, infinite_field/, level324/, overworld/
+│       ├── lib/                       # Shared Core-profile includes: common, worldday_decode, accurateuv_pbr, voxel_lights, dda_voxel, shadows, sky, water_ssr, puddles, volumetrics, grass_shells, birds, bloom, vhs, glitch, warp, flashlight
+│       ├── textures/                  # Upstream shader noise/overlay PNGs (vhs_noise, puddle_noise1/2, water_noise/normal, caustics3, super_noise, clouds2, stars, rnoisedir, you_cant_escape, creepy_face1/2)
+│       ├── shadow.{vsh,fsh}           # 2048x2048 distorted shadowmap + shadow.vsh 3D voxelization & SSBO emitter harvesting
+│       ├── shadowcomp*.csh            # (GL 4.3) emitter sort/bucket + voxel clear/finalize
+│       ├── gbuffers_*.{vsh,fsh}       # Core-profile terrain (multi-block Zoom POM + LabPBR + L2 warp), water, entities (StaticTimer + distorted head + LabPBR ItemDisplays), skybasic, hand
+│       ├── deferred*.{vsh,fsh}        # Exact Veil PointLight/AreaLight + 3D voxel DDA shadows + dual-cone slerped flashlight + SSAO
+│       ├── composite*.{vsh,fsh}       # Poolrooms water SSR/caustics, puddles (20x HDR boost), L1 mist, sun shafts, L324 9 cones, raymarched 3D grass, boid birds, 5-octave bloom
+│       ├── final.{vsh,fsh}            # 1.4286x zoomed barrel distortion, 51-tap motion blur, overlays (youCantEscape/Jumpscare), YUV grain/specks/chroma, Smiler glitch
+│       └── <dim_folder>/              # level0/, level1/, level2/, poolrooms/, infinite_field/, level324/, overworld/, world_fallback/
 ├── tools/
-│   ├── glsl-matrix-check.sh           # Runs glslangValidator across every shader × every profile/dimension macro combo
-│   └── snapshot-diff.mjs / parity     # Fixed-seed Fabric reference vs Paper candidate diff harness
+│   ├── glsl-matrix-check.sh           # Runs glslangValidator across every shader × every dimension × every profile (GL43 + GL41)
+│   └── snapshot-diff.mjs              # Fixed-seed Fabric reference vs Paper candidate worldgen parity diff harness
 └── docs/
-    ├── carrier-fidelity.md            # Auto-generated from carrier-manifest.json + Paper Material API
-    └── visual-qa-matrix.md            # Required Iris + vanilla screenshot acceptance matrix
+    ├── carrier-fidelity.md            # Auto-generated from carrier-manifest.json
+    └── visual-qa-matrix.md            # Mandatory real-client Iris + vanilla screenshot verification ledger
 ```
 
 ---
 
-## 4. Multi-Version Compatibility (`1.21.x` → `26.x`) & ViaVersion Strategy
+## 4. Multi-Version Compatibility (`1.21.x` → `26.x`), ViaVersion & Multi-Pack Delivery
 
 ### 4.1 Verified `pack_format` Table
-| Minecraft Java | Resource Pack Format | Data Pack Format | Item Model System |
+| Minecraft Java | Resource Pack Format | Data Pack Format | Item Model System | Iris / Renderer Status |
+|---|---:|---:|---|---|
+| `1.21 / 1.21.1` | `34` | `48` | Legacy `models/item/*.json` `overrides` | OpenGL Iris stable |
+| `1.21.2 / 1.21.3` | `42` | `57` | Legacy `models/item/*.json` `overrides` | OpenGL Iris stable |
+| `1.21.4` | `46` | `61` | **`assets/*/items/*.json` (`item_model`)** | OpenGL Iris stable |
+| `1.21.5 – 1.21.8` | `55 – 64` | `71 – 81` | New `items/*.json` | OpenGL Iris stable |
+| `1.21.9 / 1.21.10` | `69.0` | `88.0` | New `items/*.json` + `min_format`/`max_format` | OpenGL Iris stable |
+| **`1.21.11` (Server & Primary Iris Target)** | **`75.0`** | **`94.1`** | New `items/*.json` + `skybox`/`cardinal_light`/`timelines` | **OpenGL Iris primary target** |
+| `26.1 / 26.1.2` | `84.0` | `101.1` | New `items/*.json` | OpenGL Iris |
+| `26.2 / 26.3` | `88.0 / 97.1` | `107.1 / 121.0` | New `items/*.json` | Vulkan transition — Iris incompatible under Vulkan (OpenGL fallback only) |
+| `26.4+` | `97.1+` | `121+` | New `items/*.json` | Vulkan default — Iris `v1.12.3+` experimental Vulkan translation (complex SSBO/compute packs may have edge cases) |
+
+### 4.2 Stacked Multi-Pack Delivery (Core Pack + BetterModel Pack)
+Starting in MC `1.20.3` and natively supported on Paper `1.21.11`, **clients support multiple simultaneous stacked server resource packs** via Kyori Adventure's `ResourcePackRequest` (`replace = false`, unique UUID per pack, ordered bottom-to-top). This eliminates fragile zip merging with BetterModel!
+1. **Generate 3 protocol-targeted Core zips** from one `resourcepack/generate.mjs` run (budget **`<= 150 MB`** each during 1:1 parity):
+   - **`TheBack-RP-v1_21_9_plus.zip`** (`1.21.9` → `26.x`): `min_format: [69, 0]`, `max_format: [120, 0]` (safe headroom past `26.3`'s `97.1`!), `assets/minecraft/items/*.json`.
+   - **`TheBack-RP-v1_21_4_to_8.zip`** (`1.21.4` → `1.21.8`): `pack_format: 64`, `supported_formats: [46, 64]`, `assets/minecraft/items/*.json`.
+   - **`TheBack-RP-Legacy.zip`** (`1.21.0` → `1.21.3`): `pack_format: 34`, `supported_formats: [34, 42]`, legacy `models/item/*.json` `overrides` (`custom_model_data`).
+2. **BetterModel Pack Stacking (Fixed Gap!):**
+   - **Namespace isolation:** Configure BetterModel to use its own dedicated namespace (`theback_models:`) and dedicated base item (`leather_horse_armor` or `paper` with non-overlapping `item_model` paths / CMD ranges `>= 50000`) so it NEVER collides with Core RP item definitions.
+   - **Delivery:** On `PlayerJoinEvent`, query `Via.getAPI().getPlayerVersion(uuid)` (soft-depend; fallback `1.21.11`), select the matching Core RP zip, and send `[CorePackInfo, BetterModelPackInfo]` via `player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(...).replace(false).required(config.requirePack).build())` — each with its own fixed `UUID` and lowercase hex SHA-1!
+   - *(Note for `1.21.0–1.21.3` ViaBackwards clients: verify BetterModel's `legacy` pack output option in Phase 0; if BetterModel only emits `1.21.4+` `items/*.json`, our build script automatically converts/emits a matching `BetterModel-Legacy.zip` overlay so legacy clients still render SkinWalker & Walker rigs!)*
+3. **ViaBackwards + Iris Dimension Fallback (Fixed Gap!):**
+   - ViaBackwards translating custom `theback:*` dimension keys down to older clients can desync Iris's `dimension.properties`.
+   - **Solved cleanly by `worldDay` bits `20..22` (`levelId`, Section 11.2):** Even if Iris falls back to the wildcard `*` (`world_fallback/`) shader folder on a ViaBackwards client, the shader decodes `levelId = (worldDay >> 20) & 7` (`1..6`) and selects the exact Backrooms level pipeline, leaving Overworld (`levelId == 0`) 100% untouched!
+4. **Live Reload Keybind (`R`) vs Flashlight:**
+   - Iris's default `Reload Shaders` key is **`R`** (upstream's Flashlight key). Vanilla servers cannot intercept raw `R` presses.
+   - Trigger Flashlight via **Right-Click** while holding the flashlight item **OR `F` (Swap Offhand)** (`PlayerSwapHandItemsEvent`, cancelled when holding flashlight in either hand, configurable) — instant 1-key muscle memory while keeping `R` completely free for Iris live shader reloading!
+
+---
+
+## 5. Custom Dimensions, Biomes & Damage Types (`datapack/`)
+
+### 5.1 `1.21.11` Dimension Types (Data Pack Format `94.1`)
+> **Critical 1.21.11 Schema Changes:** Mojang replaced `effects` with **`skybox`** (`"overworld" | "end" | "none"`) and **`cardinal_light`** (`"default" | "nether"`), replaced `fixed_time` integer with **`has_fixed_time`** (`boolean`) + **`default_clock`** + **`timelines`**, and moved gameplay rules under **`attributes`**. **Never** paste `1.20.1` `dimension_type` JSONs directly — validate every JSON against Paper `1.21.11`'s strict codec in Phase 0!
+
+Shared rules across all 4 `theback:*` dimension types:
+- `ambient_light: 0.0`, `coordinate_scale: 1.0`, `has_ceiling: false`, `has_raids: false`, `height: 384`, `logical_height: 384`, `natural: false`, `piglin_safe: false`, `respawn_anchor_works: false`, `bed_works: false` / `attributes.minecraft:gameplay/bed_rule` (`never`), `water_evaporates: false`, `monster_spawn_block_light_limit: 0`, `monster_spawn_light_level: {"type":"minecraft:uniform","value":{"min_inclusive":0,"max_inclusive":0}}`.
+- **`has_fixed_time: false` on ALL 4 types** (with server gamerule `doDaylightCycle = false` on all Backrooms worlds!) so `player.setPlayerTime(encodedDay * 24000L + timeOfDay, false)` cleanly drives BOTH `worldDay` (our 23-bit per-player shader channel) AND `worldTime` (fixed `6000` on L0/L1/L2/InfGrass/L324, smooth day-cycle on Poolrooms)!
+
+| Datapack `dimension_type` ID | `has_skylight` | `min_y` | `skybox` | `cardinal_light` | `infiniburn` | Dimensions |
+|---|---|---:|---|---|---|---|
+| `theback:enclosed_type` | `false` | `0` | `"none"` | `"default"` | `#minecraft:infiniburn_end` | `theback:level0`, `theback:level1`, `theback:level2` |
+| `theback:poolrooms_type` | `true` | `-64` | `"overworld"` | `"default"` | `#minecraft:infiniburn_end` | `theback:poolrooms` |
+| `theback:infinite_field_type` | `true` | `0` | `"overworld"` | `"default"` | `#minecraft:infiniburn_overworld` | `theback:infinite_field` |
+| `theback:level324_type` | `true` | `-16` | `"overworld"` | `"default"` | `#minecraft:infiniburn_overworld` | `theback:level324` |
+
+**Paper `1.21.11` Custom Dimension + `ChunkGenerator` Binding Strategy (Verified in Phase 0):**
+- Datapack `data/theback/dimension/<id>.json` registers each dimension's `LevelStem` (`type: "theback:<dim_type>"`, flat/air placeholder generator, fixed custom biome).
+- Paper loads datapack `LevelStem`s during bootstrap **before** `onEnable()`. Attach our Java `ChunkGenerator` cleanly via **`PluginBootstrap` / `WorldCreator.ofKey(NamespacedKey)`** (or `bukkit.yml` generator mapping / minimal Paper-Mojang-mapped `LevelStem` binding verified in Phase 0) so Paper creates/loads each `theback:*` world with BOTH the custom `dimension_type` AND our exact Java `ChunkGenerator`!
+
+### 5.2 Biomes & Silent `mood_sound`
+Split into **6 distinct biome IDs** (`theback:level0_biome`, `theback:level1_biome`, `theback:level2_biome`, `theback:poolrooms_biome`, `theback:infinite_field_biome`, `theback:level324_biome`) so both server code and Iris fallbacks can unambiguously tell all 6 levels apart. All have empty `carvers`, `features`, `spawn_costs`, `spawners`, `temperature: 0.8`, `water_color: 4159204` (`#3F76E4`), `water_fog_color: 329011` (`#050533`).
+- **CRITICAL (`base_backrooms_biome`):** Set **`mood_sound` to `theback:silence` (or empty)** on `level0/1/2_biome` — otherwise vanilla clients play Overworld cave-ambience horn noises in dark enclosed Backrooms corridors!
+
+| Biomes | `downfall` | `has_precipitation` | `fog_color` | `sky_color` | `mood_sound` |
+|---|---:|---|---:|---:|---|
+| `level0_biome`, `level1_biome`, `level2_biome` | `0.0` | `false` | `0` (`#000000`) | `0` (`#000000`) | `theback:silence` |
+| `poolrooms_biome` | `0.4` | `false` | `16777215` (`#FFFFFF`) | `16777215` (`#FFFFFF`) | `theback:silence` |
+| `infinite_field_biome` | `0.4` | `false` | `12638463` (`#C0D8FF`) | `7907327` (`#78A7FF`) | `theback:silence` |
+| `level324_biome` | `1.0` | `true` | `12638463` (`#C0D8FF`) | `7907327` (`#78A7FF`) | `theback:silence` |
+
+### 5.3 Custom Damage Types (`data/theback/damage_type/`)
+Missing from v1.0, verified in `upstream/`:
+- **`theback:acid_water`** (`acid_water.json`): `{"effects": "burning", "exhaustion": 0.0, "message_id": "acid", "scaling": "never"}` + localized death messages (`death.attack.acid`).
+- **`theback:smiler`** (`smiler.json`): `{"effects": "hurt", "exhaustion": 0.0, "message_id": "smiler", "scaling": "never"}` + localized death messages (`death.attack.smiler`).
+
+---
+
+## 6. Exact 1:1 World Generation & Virtual Macro-Cell Engine
+
+### 6.1 Solving Paper's Single-Chunk Constraint (Fixing the `ChunkStatusMixin` Gap!)
+**Why a naive port fails:** Upstream hooks `ChunkStatus.FEATURES` via `ChunkStatusMixin` to construct a **`ChunkRegion` with `placementRadius = 5` (Level 0) or `10` (Level 1, Poolrooms, L324)** — an up-to-`21×21`-chunk writable window! Inside `generate()`, upstream stamps `80×80` mazes (`5×5` chunks), `48×48` overlapping mega-rooms, and `64×94×64` exits, and **reads back wool marker blocks (`RED_WOOL`, `LIME_WOOL`, `CYAN_WOOL`, `YELLOW_WOOL`, `PURPLE_WOOL`, `ORANGE_WOOL`, `PINK_WOOL`)** from placed structures.
+Paper's `ChunkGenerator#generateNoise` only exposes a single `16×16` `ChunkData`, and `BlockPopulator`'s `LimitedRegion` only guarantees ~1 chunk of buffer — calling `world.setBlockState()` across ±5 chunks is impossible and crashes Moonrise async chunk workers.
+
+**TheBack's Solution — Virtual `MacroCell` Synthesis Engine:**
+1. Partition macro-grid levels (L0, L1, Poolrooms) into canonical **`5×5`-chunk (`80×80`-block) macro cells** keyed by `(mx, mz) = (floorDiv(cx + 2, 5), floorDiv(cz + 2, 5))` (centered on anchor chunk `(5*mx, 5*mz)`, spanning world `[anchorX - 32 .. anchorX + 47]` and `[anchorZ - 32 .. anchorZ + 47]`).
+2. When Paper asks `ChunkGenerator` for ANY chunk `(cx, cz)` on ANY Moonrise worker thread:
+   - Look up `MacroCell(mx, mz)` in a thread-safe **Caffeine LRU cache** (`maximumSize = 256`, `expireAfterAccess = 10m`, single-flight `LoadingCache` per `(world, mx, mz)` so concurrent chunks in the same macro cell compute it **once**!).
+   - Inside `MacroCell.synthesize(mx, mz)`:
+     - Allocate a compact in-memory virtual block buffer (`80 × height × 80` packed `short[]` block-state IDs + sparse side-lists for `wooden_crate` loot coords & chunk-managed `ItemDisplay` props!).
+     - Run the **EXACT upstream structure placement, wool-marker reads/writes, mega-room packing, maze backtracking, roof pass (L0), and `drawing_marker` resolution** against this virtual `VirtualStructureWorld`!
+   - Slice ONLY `(cx, cz)`'s `16×16` columns out of the cached `MacroCell` into Paper's `ChunkData`, and register its `ItemDisplay` props & crate coordinates into a chunk-keyed sidecar (`ChunkPropsStore`) spawned when `ChunkLoadEvent` fires!
+3. **Cross-Boundary Spills (Levels 2, InfGrass, L324):**
+   - **Level 2 (`cx == 0` writes 1 column into `cx == -1`):** Both `cx == 0` and `cx == -1` query the same cached `Level2Strip(cz)` (`[-1..15, 19..34, z..z+15]`) and copy their respective X slice!
+   - **Infinite Grass (`utility_pole` spills up to `+10` Z; `exit`/`feature1` spills `+4` X):** Each chunk `(cx, cz)` evaluates the deterministic feature roll for `(cx, cz)`, `(cx-1, cz)`, and `(cx, cz-1)` and slices only blocks landing inside `(cx, cz)`!
+   - **Level 324 (`gas_station` spans `[8..55, -2..77, 0..27]`):** Cached singleton `GasStationBuffer` sliced into chunks `cx ∈ [0..3], cz ∈ [0..1]`; deterministic `hanging_lamp` and `utility_pole` evaluated per chunk with zero neighbor reads!
+4. **Reconciling Order-Independence vs Upstream Order-Dependent Quirks (Fixed Contradiction!):**
+   - Upstream has **2 generation-order-dependent quirks** in Level 0:
+     1. `isNearMegaRooms(x, z)` reads `RED_WOOL` at `(x ± 80, 19, z ± 80)` (only detecting `megaroom1/2`, NEVER `3..6` because `3..6` shift `RED_WOOL` to `x-16, z-16` or omit it!). If neighbor `(mx+1, mz)` hasn't generated yet, upstream sees air; if it already generated, upstream blocks mega-room spawning.
+     2. The Level 0 roof pass runs per-chunk and checks `CYAN_WOOL` at `y=18`; in upstream, generating an edge chunk before its macro chunk lets roofs spawn prematurely before `megaroom2/3/5` overwrites them.
+   - **Two explicit RNG/resolution modes:**
+     - **Default (`parallel-deterministic`):** Coordinate-derived `SplittableRandom` (`worldSeed ^ mix64(mx, mz, salt)`). `isNearMegaRooms` uses a **deterministic 2-phase priority check**: every macro cell `(mx, mz)` first computes its pure hash `wantsMega12(mx, mz)` (`megaRooms==1` and roll `∈ {1,2}`) + a deterministic 64-bit tie-break priority `prio(mx, mz)`; a cell wins iff no 8-neighbor has higher priority and wants `mega12`! And the L0 roof pass ALWAYS runs *after* macro structures inside `MacroCell.synthesize()` (fixing the premature-roof bug cleanly!). Result: **100% chunk-generation-order independent under Moonrise parallel generation!**
+     - **Parity Test Mode (`source-replay`, used strictly by the Phase 2 Fabric ↔ Paper snapshot gate):** Replays the exact chunk-visit order and RNG stream captured from a fixed-seed Fabric 1.20.1 reference run, verifying **100% block-for-block equivalence** across all 120+ fixtures!
+
+### 6.2 CRITICAL Upstream Maze Compass Convention (Do NOT Get This Backwards!)
+Verified across `MazeCell.java`, `Level0MazeGenerator.java`, `Level1MazeGenerator.java`, and `PoolroomsMazeGenerator.java`:
+- **`North` (`bit 3`, `0b1000`)** = **`+Z`** (`gridY + 1`, `worldZ + size`)
+- **`West` (`bit 2`, `0b0100`)** = **`+X`** (`gridX + 1`, `worldX + size`)
+- **`South` (`bit 1`, `0b0010`)** = **`-Z`** (`gridY - 1`, `worldZ - size`)
+- **`East` (`bit 0`, `0b0001`)** = **`-X`** (`gridX - 1`, `worldX - size`)
+- `MazeCell.walls` initializes to `0b1111` (`15`, wall present); `doors` initializes to `0b0000` (`0`, door present). `MathStuff.rotateBits(byteIn, dist)` repeats the 4-bit nibble 8× across 32 bits and applies `Integer.rotateRight(..., dist) & 0xF`.
+
+### 6.3 Exact Level-by-Level Worldgen Specifications
+
+1. **Level 0 (`theback:level0`)** — Spawn `(0, 21, 0)` (noclip lands `(1.5, 22, 1.5)`), `RoomCount(8,8,8,8,8)`, `placementRadius=5`, 50 NBTs (`aroom..eroom_1..8` `16×5×16`, `megaroom1..5` `48×{7,38,32,7,8}×48`, `megaroom6` `16×7×16`, `roof1..2` `8×1×8`, `stairwell_0` `17×22×17`, unused `floor.nbt`).
+   - **Start `(0,0)`:** Fill `y=25, x=0..15, z=0..15` with `ceiling_tile` except `(0,25,0) = ghost_ceiling_tile`; place 4 overlapping `megaroom1` (`48×7×48`, 16-block overlap!) at `(-32,18,-32), (0,18,-32), (-32,18,0), (0,18,0)`.
+   - **Macro (`cx%5==0 && cz%5==0`):** `megaRooms = rand[1..2]`.
+     - If `!withinDistance((x,20,z), (0,20,0), exitSpawnRadius) && megaRooms != 1`: place `stairwell_0` at `(x+15, 4, z+15)` (`LIME_WOOL` lands at `[x+16..23, y=4, z+16..23]`; `concrete6` at `(x+16, 19, z+16)` blocks maze cell `(3,3)`).
+     - If `megaRooms == 1 && !isNearMegaRooms(x, z)`: roll `1..6`; for `1..2` place 2×2 overlapping `48×...×48` at `(x-32/x, 18, z-32/z)` (no maze); for `3..6` place 1 copy at `(x-16, 18, z-16)` (`3..5` occupy center 3×3 cells; `6` occupies cell `(1,1)`) + maze. Else maze only.
+   - **`Level0MazeGenerator`:** Origin `(x-32, z-32)`, `size=16, rows=5, cols=5`, cell eligible iff `(originX+16*gx, 19, originZ+16*gy)` is air/null. `checkNeighbors` checks `LIME_WOOL` at **`y=19`** (all 4 dirs `±16`) + **`y=4`** (North `+Z` & West `+X` ONLY, opening into `stairwell_0`). Border openings: South `(0,2,4)`, West `(0,2,4)`, North `(4,2,0)`, East `(4,2,0)`. Drawn at `y=20`.
+   - **Roof pass (every chunk, AFTER macro structures):** `i,j ∈ {0,1}`: if `(x+8i, 18, z+8j) != CYAN_WOOL && (x+8i, 25, z+8j) == AIR`, place `roof2` (1/5) or `roof1` (4/5) at `y=25`, rot `NONE` (1/2) or `CW_90` at `x+7+8i` (1/2).
+   - **`drawing_marker` resolution (28 markers in 22 L0 NBTs):** Resolve directly inside `MacroCell.synthesize()`! `rand1 ∈ [1..4]`, `rand2 ∈ [1..10]`: if `rand2 == 1 && !type` → `arrow<1..4>` (preserving `FACING`); if `rand2 == 1 && type` → `wall_small_1` (2,4) / `wall_small_2` (1,3); else `AIR` (90%). Zero `drawing_marker` blocks left in world!
+   - **L0 `fluorescent_light` ceiling swap:** Mirror `FluorescentLightBlockEntity`: in Level 0, if `pos.down() != AIR`, replace `fluorescent_light` with `ceiling_tile` directly during synthesis!
+   - Crate NBTs (6): `aroom_5, aroom_8, broom_3, eroom_1, eroom_3, eroom_8`.
+
+2. **Level 1 (`theback:level1`)** — Spawn `(6, 22, 3)`, `RoomCount(6,24,24,12,24)`, `placementRadius=10`, 102 NBTs (`aroom..eroom` `8×6×8`, `megaroom1` `48×8×80`, `light1..6` `48×8×80`, `pillars` `24×7×24`, `storage` `16×7×16`, `stairwell_1` `17×22×17`, `stairwell2_1` `16×16×16`, unused `stairwell324_1` `16×12×16`).
+   - **Start `(0,0)`:** `stairwell_1` at `(-1, 19, -1)` (`LIME_WOOL` at `[0..7, 19, 0..7]`) + `Level1MazeGenerator(8,10,10,0,0, spawnRandomRooms=false)`.
+   - **Macro (`cx%5==0 && cz%5==0`):** `noise1 = perlin(x*0.002, 0, z*0.002)`.
+     - Exit: if outside `exitSpawnRadius && noise1 <= 0 && randBool()`: `stairwell2_1` at `(x+16, 11, z+16)` (`YELLOW_WOOL` at `[x+16..31, 26, z+16..31]`). Config toggle `world.level324.enable-level1-entrance: false` (strict 1:1) or `true` (places `stairwell324_1` at `(x+16, 20, z+16)` on the `else` branch).
+     - If `noise1 > 0`: `megaroom1` at `(x-32, 19, z-32)` and `(x, 19, z-32)` (16-block X overlap) + same random `light<1..6>` overlay on both.
+     - Else if `(x, 19, z) != RED_WOOL`: maze with `spawnRandomRooms=true` (1/9 `storage` `16×7×16`, 8/9 `pillars` `24×7×24`; `rx,rz ∈ [1..6]`, `offset = origin + r*8`; checks 3×3 stride-8 grid at `y=20 == AIR && y=26 != YELLOW_WOOL`; places at `y=19`).
+   - **`Level1MazeGenerator`:** Eligible iff BOTH `y=20` AND `y=26` air/null (guard `if (currentCell == null) return`). `checkNeighbors` checks `LIME_WOOL` at `y=19` (all 4 dirs) + `YELLOW_WOOL` at `y=26` (**East `-X` ONLY**). Border openings: South `(0,2,4,6,8)`, West `(1,3,5,7,9)`, North `(8,6,4,2,0)`, East `(9,7,5,3,1)`. Drawn at `y=20`.
+   - Crate NBTs (8): `croom_6, croom_12, croom_23, droom_9, eroom_3, eroom_13, eroom_20, storage`.
+
+3. **Level 2 (`theback:level2`)** — Spawn `(0.5, 20, 8)`, `placementRadius=1`, 37 NBTs (`room1..18`, `dark_room1..18` `4×5×16`, `stairwell2_2` `17×16×16`).
+   - Linear Z-corridor generated ONLY for `chunkX == 0` (spilling 1 column into `chunkX == -1` at `x = -1`).
+   - `(0,0)`: `stairwell2_2` at `(-1, 19, 0)`. Other `cz`: `perlin(0, 0, z*0.02) > 0` → `room<1..18>` else `dark_room<1..18>` at `(-1, 19, z)`.
+
+4. **Poolrooms (`theback:poolrooms`)** — Spawn `(16, 106, 16)`, `RoomCount(1,1,1,1,1)`, `placementRadius=10`, 85 NBTs (`entrance` `32×91×32`, `poolrooms_exit` `64×94×64`, `poolrooms_exit2` `8×43×23`, `sky/` 42, `dark/` 40).
+   - **Missing `dark/` NBTs (Exact Behavior):** `poolrooms/dark/` lacks `megaroom_16x16_1.nbt` and `megaroom_16x24_3.nbt` (3 roll hits because `"24x16"` loads `megaroom_16x24_<p>` rotated `CCW_90`). Silently skip when absent (matching upstream `optional.isPresent() == false`), leaving maze cells there instead!
+   - **Start `(0,0)`:** `entrance` at `(0, 18, 0)` + `PoolroomsMazeGenerator(8,10,10,0,0,"poolrooms/sky")`.
+   - **Macro (`cx%5==0 && cz%5==0`):**
+     - Exit: outside `exitSpawnRadius && rand[0..4] == 0` (20%): `poolrooms_exit` at `(x-24, 18, z-24)` + `poolrooms_exit2` at `(x-32, 39, z+17)`.
+     - `sky = perlin(x*0.002, 0, z*0.002) > 0`, `dir = "poolrooms/" + (sky ? "sky" : "dark")`.
+     - `generateMegaRooms(originX=x-32, originZ=z-32)`:
+       1. Initial random mega-room from `{16x16, 16x24, 16x32, 24x24, 24x32, 32x32}` variant `1..3`, checks ONLY single corner `(pos.x, 18, pos.z) != PURPLE_WOOL` (preserve quirk!).
+       2. Shuffled packing over all 9 sizes (`+ 24x16, 32x16, 32x24` rotated `CCW_90` when `yy < xx` at `(SX, 18, SZ + yy - 1)`), checking full footprint + 1-block margin (`[-1..yy], [-1..xx]` at `y=18`) for `PURPLE_WOOL`.
+     - `PoolroomsMazeGenerator`: eligible `y=18` air/null; doubles neighbor weight continuing `lastRoomDir`; wool markers at `y=19` (North `+Z`: `YELLOW`/`PINK`; South `-Z`: `RED`/`PINK`; West `+X`: `ORANGE`/`PINK`; East `-X`: `LIME`/`PINK`); door prob X-axis `1/5`, Z-axis `1/3`; same macro border openings as L1; drawn at `y=20`.
+
+5. **Infinite Grass / Infinite Field (`theback:infinite_field`, level ID `"inf_grass"`)** — Spawn `(0, 31, 0)`, `placementRadius=2`, 5 NBTs (`exit` `20×101×6`, `feature1` `20×101×6`, `feature2` `8×2×8`, `feature3` `5×4×5`, `utility_pole` `1×11×1`).
+   - `y=30`: flat `dirt`.
+   - `sampler = JOML SimplexNoise.noise(x, 0)` (seedless, depends only on `x = chunkStartX`).
+   - If `sampler >= 0.6`: for `j ∈ 0..15` where `(z+j) % 21 == 0`, place `utility_pole` at `(x, 31, floor(z + j + sampler * 10.0))`.
+   - Else if `randFloat() < 0.01f`: `r ∈ [1..3]`; if outside `exitSpawnRadius && r == 1` → `exit`, else `feature<r>` at `(x, 31, z)`.
+
+6. **Level 324 (`theback:level324`)** — Spawn `(52, 65, 21)`, `placementRadius=10`, 3 NBTs (`gas_station` `48×80×28`, `hanging_lamp_on/off` `1×59×2`) + `inf_grass/utility_pole`.
+   - **Cutout:** `populateNoise` skips `z ∈ [0..26] && x ∈ [8..54]`; `generate` skips `z ∈ [0..26] && x ∈ [8..55]` (off-by-1 at `x=55`).
+   - `y=0` & `y=63`: `concrete11`; 2×2 corner pillars of `concrete11` at `y=1..62` at all 4 chunk corners (`i,j ∈ {0,1,14,15}`, written unconditionally then overwritten by `gas_station`).
+   - `y=64`: `road` vs `red_dirt`. **Upstream road-stride quirk:** upstream evaluates `(i + Math.abs(x * 16)) % 1000 < 8` where `x` is already `chunkStartX` (`chunkX * 256`), misaligning roads from `utility_pole`'s `(x+i)%1000==9` and grass exclusion `mod(x, 1000) < 8`! Provide `world.level324.fix-road-alignment: true` (aligns roads cleanly to `Math.floorMod(x+i, 1000) < 8` matching grass & poles!) with `false` available for strict bug-for-bug snapshot replay.
+   - Outside cutout: `(i==8, j==7)` → `hanging_lamp_on` (1/6) or `_off` (5/6) at `(x+8, 4, z+7)`; `(x+i)%1000==9 && (z+j)%21==0` → `utility_pole` at `(x+i, 65, z+j)`. At world `(8, *, 0)` → `gas_station` at `(8, -2, 0)`.
+
+---
+
+## 7. Exact Portals, Level Transitions, Death/Respawn & Session State Machine
+
+Every transition runs through a single idempotent `TransitionService` (per-UUID claim lock + cooldown). `gamerule stuck_in_the_backrooms` (default `false`) intercepts **any** transition targeting Overworld and redirects to Level 0 `(0, 21, 0)` **WITHOUT restoring the stashed Overworld inventory** (fixing upstream's tick-1 inventory-leak bug!).
+
+### 7.1 All 9 Transitions + L324 Wool Teleporters (Source-Verified!)
+| Transition | Exact Trigger Predicate | Delay (t) | Destination & Yaw/Pitch | Audio / Visual Sequence & Upstream Fixes |
+|---|---|---:|---|---|
+| **Overworld → L0** | `head inside solid block (suffocating) && dim == OVERWORLD && !inCutscene` | `40` | Fixed `(1.5, 22, 1.5)`, vel `0`, keep yaw/pitch | `t=1`: personal `theback:glitch` (`1.0, 1.0`); leaving wall stops sound & resets timer. `t=40`: durable inventory stash, clear inv, teleport, start 4-phase Fall Cutscene (Sec. 10.1). |
+| **L0 → L1** | `y <= 11 && isOnGround()` | `30` | `(px - chunkStartX, py + 15, pz - chunkStartZ)` (solo default; **fixed** party mode transfers all nearby/L0 players cleanly instead of upstream `.get(0)` bug!) | `t=30`: `LIGHTS_OUT` (`1.0, 1.0`) + `80t` (`4000ms`) blackScreen (`worldDay` overlay + blindness) → `LIGHTS_ON` at `4000ms`. |
+| **L1 → L2** | `y <= 12 && isOnGround()` | `30` | `(px - chunkStartX - 1, py + 8, pz - chunkStartZ)` | Identical `LIGHTS_OUT(80)` sequence. |
+| **L1 → L324** *(config toggle, off by default)* | `y >= 26 && isOnGround() && block(0,-2,0) == BLUE_WOOL` | `30` | Fixed `(53, 65, 21)`, **`yaw -= 90`** | Identical `LIGHTS_OUT(80)` sequence. |
+| **L2 → Poolrooms** | `Math.abs(z) >= exitSpawnRadius` (`300`) | `110` | Poolrooms `(16, 106, 16)` | Glitch ramp `0→120t` (`worldDay` `glitchTimer`) + looping `smiler_glitch`; `t=20` noclip; `t=14` `BLACK_SCREEN(20t, pauseAudio=true)`; `t=1` clear noclip. |
+| **Poolrooms → InfGrass** | **`world.getLightLevel(pos) == 0` (TOTAL light = `max(sky, block) == 0`, NOT `blockLight` alone!)** `&& 52 < y < 60` | `1` | InfGrass `(0, 31, 0)`, reset `fallDistance = 0` | `t=1`: `BLACK_SCREEN(60t, pauseAudio=true)`. *(Fixes v1.0 critical error where `blockLight == 0` falsely teleported sunlit rooms!)* |
+| **InfGrass → Overworld** | `y > 57.5 && isOnGround()` | `1` | Player respawn bed/anchor else **`overworld.getSpawnPos().toCenterPos()`** *(or L0 `(0,21,0)` if `stuck_in_the_backrooms`)* | Check `stuck_in_the_backrooms` **BEFORE** restoring inventory! Teleport to Overworld first, THEN restore full durable inventory + reset `fallDistance = 0`. |
+| **L324 → InfGrass** | `supportingBlock == red_dirt && distSq(pos, (0,65,0)) >= (exitRadius/3)^2` (`10000`) | `40` | InfGrass `(0, 31, 0)` | Glitch ramp (`40t`) + `smiler_glitch`; `t=20` noclip; `t=14` `BLACK_SCREEN(20t, pauseAudio=true)`; `t=1` clear noclip. |
+| **L324 → Poolrooms** | `y < 20 && distSq((x,z), puddle) < 4.0` for 16 puddles: `(±300,0),(0,±300),(±150,±150),(±100,±200),(±200,±100)` | `10` | Poolrooms `(16, 106, 16)` | Glitch ramp (`10t`) + `smiler_glitch`; `t=9` noclip; `t=4` `BLACK_SCREEN(20t, pauseAudio=true)`; `t=1` clear noclip. |
+| **L324 Wool Teleporters** | `block(0,-3,0) == YELLOW_WOOL` (`(44,-2,8)`) → `y + 64`; `block(0,-2,0) == GREEN_WOOL` ramps glitch `+4/t` (up to `120`, `glitchTimer = tick/30`, max `4.0`!) + `smiler_glitch`; `block(0,-3,0) == RED_WOOL` (`(46,62,11)`) → `y - 64` *(when `GREEN_WOOL` is also at `(0,-2,0)`, optionally wait for `glitchTimer >= 3.0` → `y - 65` via config to resolve upstream server/client race!)* | Instant / ~23t | Same `X, Z` | Glitch audio + shader distortion. |
+
+### 7.2 Death, Void & `youCantEscape` Sequence (Upstream Bugs Fixed!)
+- **Void protection:** Falling below `minY` in Backrooms rescues/teleports cleanly to `(0, 100, 0)` or level spawn (fixing upstream's inverted `Optional.get()` crash!).
+- **Backrooms Death (`PlayerDeathEvent` / `PlayerRespawnEvent`):**
+  - Keep inventory inside Backrooms (no item drop of flashlight/food). Suppress vanilla death screen or auto-respawn via Paper `player.spigot().respawn()` after `80t` (`4.0s`; config `death.auto-respawn-ticks: 80`).
+  - Respawn in the **same Backrooms dimension** at `lastDeathPos` (or level spawn if `lastDeathPos.y < 0`), preserving exact `yaw` and `pitch`.
+  - **Respawn Sequence (`0..8000ms`):**
+    - `t=0ms`: `invulnerable = true`, vanish player from others (`shouldRender = false`), send `BLACK_SCREEN(120t, youCantEscape=true)` (Iris `worldDay` overlay `2` + vanilla Unicode glyph Title overlay), play `theback:noescape` (`AMBIENT`, vol `100.0`, pitch `1.0`).
+    - `t=6000ms`: `invulnerable = false`, unvanish player, trigger **entity-model `StaticTimer` (`0→1` over `2000ms`)** (Iris `gbuffers_entities` static materialization on the player model + vanilla dust/smoke shimmer fallback — NOT fullscreen!).
+    - `t=8000ms`: clear `shouldDoStatic`.
+  - Fix upstream `PlayerEntityMixin.onDeath` NPE (`activeSkinWalkerEntity != null` guard) and SkinWalker kill race (let the 105t release timeline finish cleanly!).
+
+### 7.3 Durable `SessionStore` (Crash & Dupe Safe)
+- Fixes upstream `PlayerComponent.writeToNbt` bug (which overwrote `"inventoryOffHand"` with armor!) and prevents quit/restart item duplication.
+- Serializes full 1.21+ data components (`main` + `armor` + `offhand` + `extraContents` + `exp` + `health`/`food`) via Paper **`ItemStack.serializeAsBytes()`**, written atomically (`sessions.tmp` → `Files.move(..., ATOMIC_MOVE, REPLACE_EXISTING)`).
+- State machine: `ENTERING_FALL` → `ACTIVE` → `ESCAPED`.
+  - **Quit inside Backrooms:** KEEP session `ACTIVE` and Backrooms location; rejoining resumes cleanly in Backrooms.
+  - **Server shutdown/restart:** Persist `ACTIVE` sessions cleanly; NEVER dump Overworld items onto players still in Backrooms!
+  - **Escape (`InfGrass → Overworld`, `/spb leave`, `/spb reset`):** Teleport to Overworld **FIRST**, confirm world change, **THEN** restore backup and remove session record.
+
+---
+
+## 8. Complete 74-Block & 333-State Carrier Architecture, LabPBR 1.3 & Items
+
+### 8.1 Zero-Overworld-Pollution Carrier Strategy (Fixes v1.0 Overworld Bleed!)
+Because resource pack blockstates apply globally across **all** dimensions (including the vanilla Overworld where players start and return), we **NEVER** override common Overworld blocks (`barrel`, `diorite_stairs`, `iron_bars`, `sea_lantern`, `white_concrete`, `red_carpet`, `green_carpet`, etc.).
+
+**Verified State Budget (`74` blocks = `333` runtime visual states, excluding `drawing_marker`):**
+| Category | Upstream Blocks | Runtime Visual States | Assigned Carrier Strategy (Zero Overworld Impact!) |
 |---|---:|---:|---|
-| `1.21 / 1.21.1` | `34` | `48` | Legacy `models/item/*.json` `overrides` |
-| `1.21.2 / 1.21.3` | `42` | `57` | Legacy `models/item/*.json` `overrides` |
-| `1.21.4` | `46` | `61` | **New `assets/*/items/*.json` (`item_model` component)** |
-| `1.21.5` | `55` | `71` | New `items/*.json` |
-| `1.21.6` | `63` | `80` | New `items/*.json` |
-| `1.21.7 / 1.21.8` | `64` | `81` | New `items/*.json` |
-| `1.21.9 / 1.21.10` | `69.0` | `88.0` | New `items/*.json` + `min_format`/`max_format` |
-| **`1.21.11` (Server)** | **`75.0`** | **`94.1`** | New `items/*.json` + `skybox`/`cardinal_light` dim fields |
-| `26.1 / 26.1.2` | `84.0` | `101.1` | New `items/*.json` |
-| `26.2` | `88.0` | `107.1` | New `items/*.json` (Vulkan prep begins in client) |
-| `26.3 / 26.4` | `97.1+` | newer | New `items/*.json` |
+| **A. Full Opaque Cubes** (`void_block`, `wall_block` [2], `wall_block_2` [2], `carpet_block`, `ceiling_tile`, `bricks`, `concrete1/2/5/6/7/9/10/11/12`, `pool_tiles`, `dirt`, `road`, `red_dirt`, `plastic`, `none_reflective_plastic`, `floor_tiling`, `pavement`) | 23 | **25** | **`minecraft:note_block`** (`instrument × note × powered` = **800** opaque full-cube states! Never spawns in natural Overworld terrain/villages; supports full LabPBR 1.3 `_n`/`_s` + Iris `block.properties` per-state IDs! Cancel `NotePlayEvent`, `BlockPhysicsEvent`, right-click tuning, and resync on interact.) |
+| **B. Container (`wooden_crate`)** | 1 | **1** | **`minecraft:note_block`** (1 dedicated state — zero Overworld village `barrel` pollution!) backed by a persistent 27-slot virtual `Inventory` (`CrateStore` keyed by `(world, x, y, z)`, populated once on first open from `crate_loot_table.json`, playing `BLOCK_BARREL_OPEN` / `BLOCK_BARREL_CLOSE` vol `0.5`, pitch `0.9..1.0`!). |
+| **C. Glass (`pool_sky`)** | 1 | **1** | **`minecraft:tinted_glass`** (never spawns naturally in Overworld; `nonOpaque`, solid collision, dedicated Iris `block.properties` ID for `sky.fsh`!). |
+| **D. Lights** (`fluorescent_light` [2], `thin_fluorescent_light` [24 → 16 geom], `tiny_fluorescent_light` [2], `ceiling_light` [1], `emergency_light` [24]) | 5 | **53** (`45` dedup) | Full-cube lights (`fluorescent_light` ON/OFF, `ceiling_light`, `emergency_light` 24 states = `27` states) → **`note_block`** states (tagged as exact emitters in `block.properties` for Iris `shadow.vsh` SSBO harvesting!). Non-full lights (`thin_fluorescent_light`, `tiny_fluorescent_light`) → **chunk-managed `ItemDisplay` + invisible collision (`BARRIER`) + `LightLeaseRegistry` (`minecraft:light` level `12–15` with `voxelizeLightBlocks = true`)** so Iris harvests them cleanly too! |
+| **E. Slabs & Waterlogged Slopes** (`concrete9slab` [3], `slope` [8]) | 2 | **11** | **`waxed_oxidized_cut_copper_slab`** (`concrete9slab` — never naturally generated!) & **`waxed_weathered_cut_copper_stairs`** (`slope`, supports `facing`, `half`, `waterlogged` natively with exact Blockbench `slope.json` model!). |
+| **F. Colliding Non-Full Blocks** (`chain_fence` [4], `new_stairs` [4], `pipe`/`pipe_middle`/`big_pipe`/`big_pipe_middle` [20], `pipe_corner` [12], `pool_tile_wall` [8], `power_pole`/`power_pole_top`/`pole` [3], `red_metal_casing` [4], `pillar` [4], `lamp` [4], `window` [4], `double_sided_shelf` [20], `one_sided_shelf` [20]) | 17 | **107** | **`new_stairs`** → **`waxed_exposed_cut_copper_stairs`** (preserves exact stair physics + upstream's N/S & E/W swapped `VoxelShape` direction!). **`power_pole`/`power_pole_top`/`pole`** → **`ItemDisplay` (with smooth 32-sided cylinder model for `power_pole`!) + thin `4–6px` invisible/matching collision carrier (`BARRIER` or `LIGHTNING_ROD` / `END_ROD` / `BAMBOO_FENCE` verified in Phase 0)**. **All remaining 13 complex/multi-state colliding props** (`pipe`, `pipe_middle`, `big_pipe`, `big_pipe_middle`, `pipe_corner`, `pool_tile_wall`, `red_metal_casing`, `pillar`, `lamp`, `window`, `double_sided_shelf`, `one_sided_shelf`, `chain_fence`) → **Chunk-managed `ItemDisplay` + matching invisible collision carrier (`BARRIER` for full/14px shelves/pillars/pipes; `WAXED_COPPER_GRATE` / `BARRIER` or pane hitbox for thin `window`/`chain_fence`/`red_metal_casing`)**! Reflection tags (`Mat 22/23/25`) encoded directly in LabPBR `_s.png` (read natively by Iris `gbuffers_entities`!) so glossy props reflect seamlessly! |
+| **G. Non-Colliding Blocks (`collidable(false)`)** (`ghost_ceiling_tile` [1], `arrow1..4` [16], `wall_small_1..2` [8], `wall_drawing_door` [4], `wall_drawing_window` [4], `wall_text_1..8` [32], `wall_text_99` [4], `bottom_trim` [16], `rug1`, `rug2` [2], `thin_pipe` [12], `thin_pipe_corner` [8], `small_pipe_set` [28]) | 24 | **135** | **Chunk-managed `ItemDisplay` entities** (exact 1px offset, zero hitbox, zero collision, zero Overworld pollution!). Benchmark entity density per chunk in Phase 0; for any unusually dense trim/pipe chunk, fallback seamlessly to **`minecraft:tripwire` (`128` unused non-colliding states!)** which renders as zero-entity static chunk geometry! |
+| **H. Worldgen Marker (`drawing_marker`)** | 1 | **0** runtime | Resolved directly inside `MacroCell.synthesize()` into `arrow1..4`, `wall_small_1..2`, or `AIR`. |
 
-### 4.2 Delivery Strategy
-1. **Server runtime:** Paper `1.21.11` + **ViaVersion `v5.x`** (newer `26.x` clients → `1.21.11`) + **ViaBackwards `v5.x`** (`1.21.0–1.21.10` clients → `1.21.11`).
-2. **Resource pack builds (generated by one `generate.mjs` pass — 3 clean protocol-targeted zips so zero `pack.mcmeta` parser warnings occur!):**
-   - **`TheBack-RP-v1_21_9_plus.zip`** (`1.21.9` → `26.x`): uses **`min_format: [69, 0]` / `max_format: [99, 0]`** (in both `pack` and `overlays.entries[]` — required syntax since `1.21.9`!) + `assets/minecraft/items/*.json` (`item_model`).
-   - **`TheBack-RP-v1_21_4_to_8.zip`** (`1.21.4` → `1.21.8`): uses `pack_format: 64`, **`supported_formats: [46, 64]`**, `overlays.entries[].formats`, + `assets/minecraft/items/*.json`.
-   - **`TheBack-RP-Legacy.zip`** (`1.21.0` → `1.21.3`): uses `pack_format: 34`, `supported_formats: [34, 42]`, and legacy `models/item/*.json` `overrides` for `custom_model_data`.
-   - On `PlayerJoinEvent`, query `Via.getAPI().getPlayerVersion(uuid)` (soft-depend on ViaVersion; fallback to `v1_21_9_plus`) and push the exact matching zip + SHA-1!
-3. **Important ViaBackwards caveat for Iris + custom dimensions:**
-   - ViaBackwards translating custom `theback:*` dimension registry keys down to older clients can strip/desync dimension names inside Iris's `dimension.properties`, causing Iris to fall back to Overworld shaders.
-   - **Mitigation:** Document that **full custom-dimension Iris accuracy is guaranteed on native `1.21.11` (and tested `26.x` via ViaVersion)**; also keep a **fallback biome/time/skylight discriminator** in the shader pack wildcard folder (`*`) so older ViaBackwards clients still degrade gracefully rather than showing bright Overworld fog in Level 0!
-4. **Live Reload UX Conflict (`R` key):**
-   - Iris's default `Reload Shaders` keybind is **`R`** — the same default key the original mod used for Flashlight!
-   - **Solution:** On a vanilla Paper server, plugins cannot read raw `R` keystrokes. Trigger Flashlight via **Right-Click** (while holding flashlight) **OR Swap-Offhand (`F`)** (optional config, cancelling item swap when holding flashlight — instant muscle-memory key!). Note in player onboarding/README that Iris users keep `R` for live shader reload!
+**Single Source of Truth:** `resourcepack/carrier-manifest.json` defines every one of the 74 blocks, its exact properties, NBT state translator mapping, carrier type (`BLOCK` vs `DISPLAY_WITH_COLLIDER` vs `DISPLAY_NONCOLLIDING`), `VoxelShape`, sound group, `BlockIdMap` / LabPBR specular tag, and `PbrRegistry` zoom/depth parameters. Both Gradle (plugin), `generate.mjs` (RP), and `block.properties` generator consume this single JSON!
 
----
+### 8.2 Complete 74-Block Upstream Reference & Verified Quirks
+*(Exact sum: `23 + 1 + 1 + 5 + 2 + 17 + 24 + 1 = 74` blocks. All 74 have `hardness(-1f)`, `noBlockBreakParticles()`, `luminance=0`.)*
 
-## 5. Custom Dimensions & Biomes (`datapack/`)
-
-### 5.1 Dimension Types (exact upstream values, updated for 1.21.11 schema)
-> **Critical 1.21.11 schema change (Datapack Format `94.1`):** Mojang removed legacy `effects` and replaced it with **`skybox`** (`"overworld" | "end" | "none"`) and **`cardinal_light`** (`"default" | "nether"`), plus moved gameplay rules (`minecraft:gameplay/water_evaporates`, `minecraft:gameplay/bed_rule`, etc.) under **`attributes`** (+ `timelines`). Do **not** blindly copy `1.20.1` `dimension_type` JSON fields (`effects`, `bed_works`, `ultrawarm`, etc.) — validate the exact accepted JSON against the live Paper `1.21.11` server / data generator during Phase 0. Note also that this shift broke Iris's automatic Nether/Overworld guessing, making explicit `dimension.properties` **mandatory**.
-
-Shared base behavior across all 4 types (from `data/spb-revamped/dimension_type/*.json`, mapped to `1.21.11` schema + `attributes` in Phase 0):
-- `ambient_light: 0.0`, `bed_works: false` (→ `attributes.minecraft:gameplay/bed_rule` w/ `can_sleep: "never"`, `can_set_spawn: "never"`), `coordinate_scale: 1.0`, `has_ceiling: false`, `has_raids: false`, `height: 384`, `logical_height: 384`, `monster_spawn_block_light_limit: 0`, `monster_spawn_light_level: {"type":"minecraft:uniform","value":{"min_inclusive":0,"max_inclusive":0}}` (exact upstream `{0,0}`), `natural: false`, `piglin_safe: false`, `respawn_anchor_works: false`, `ultrawarm: false` (→ `attributes.minecraft:gameplay/water_evaporates: false`).
-- **Recommended `skybox` / `cardinal_light` mapping:** `enclosed_type` → `skybox: "none"`, `cardinal_light: "default"` (or `"nether"` — test shading feel in Phase 0); `poolrooms_type`, `infinite_field_type`, `level324_type` → `skybox: "overworld"`, `cardinal_light: "default"`.
-- **`fixed_time` strategy:** Upstream sets `fixed_time: 6000` on all 4 types. **Recommendation:** **Omit `fixed_time`** on `enclosed_type` (`has_skylight: false` — vanilla skylight is already 0!) and freeze `doDaylightCycle = false` on the world so **`player.setPlayerTime(encoded, false)` works as our private per-player shader signaling channel** (Section 11.2)! Empirically verify in Phase 0 spike that Iris's `worldTime` reflects `player.setPlayerTime()`.
-
-| Datapack ID | `has_skylight` | `min_y` | `infiniburn` | Used by Dimensions |
-|---|---|---:|---|---|
-| `theback:enclosed_type` (`level0_type`) | `false` | `0` | `#minecraft:infiniburn_end` | `theback:level0`, `theback:level1`, `theback:level2` |
-| `theback:poolrooms_type` | `true` | `-64` | `#minecraft:infiniburn_end` | `theback:poolrooms` |
-| `theback:infinite_field_type` | `true` | `0` | `#minecraft:infiniburn_overworld` | `theback:infinite_field` |
-| `theback:level324_type` | `true` | `-16` | `#minecraft:infiniburn_overworld` | `theback:level324` |
-
-*(Check Paper `1.21.11` world creation: Paper allows loading datapack dimensions directly via `world/datapacks/`, OR attaching custom `ChunkGenerator`s per custom dimension via `bukkit.yml` / plugin `getDefaultWorldGenerator` / Paper API / minimal NMS `LevelStem` hook — validate exact hook in Phase 0 spike!)*
-
-### 5.2 Biomes (exact upstream JSON values)
-All 4 have empty `carvers`, `features`, `spawn_costs`, `spawners`, `temperature: 0.8`, `water_color: 4159204` (`#3F76E4`), `water_fog_color: 329011` (`#050533`).
-*(Note: Keep unique biome IDs per level too—even splitting `level0`, `level1`, `level2` into 3 biomes with identical properties if helpful—so custom biome checks/tint/Iris fallbacks can distinguish all 6 levels cleanly!)*
-
-| Biome | `downfall` | `has_precipitation` | `fog_color` | `sky_color` |
-|---|---:|---|---:|---:|
-| `base_backrooms_biome` (L0/L1/L2) | `0.0` | `false` | `0` (`#000000`) | `0` (`#000000`) |
-| `poolrooms_biome` | `0.4` | `false` | `16777215` (`#FFFFFF`) | `16777215` (`#FFFFFF`) |
-| `infinite_field` | `0.4` | `false` | `12638463` (`#C0D8FF`) | `7907327` (`#78A7FF`) |
-| `level324` | `1.0` | `true` | `12638463` (`#C0D8FF`) | `7907327` (`#78A7FF`) |
-
----
-
-## 6. Exact 1:1 World Generation & Maze Specification
-
-Global constants:
-- `FINAL_MAZE_SIZE = 5` (macro grid spacing = `5` chunks = **`80 × 80` blocks**).
-- `exitSpawnRadius`: default **`300`** (`200..1000` in config).
-- Chunk base: `seaLevel = 0`, `minY = 0` (except Poolrooms `-64`, L324 `-16`), `height = 384`, no vanilla noise/caves/ores/biomes/mobs.
-- **Deterministic RNG:** Upstream uses unseeded `Random.create()` inside chunk calls! Replace with **coordinate-derived seeded streams** (`seed ^ hash(cx, cz, salt)`) so chunk generation is **100% order-independent** under Paper/Moonrise parallel chunk generation, while retaining a separate `source-replay` stream mode for the fixed-seed Fabric ↔ Paper parity snapshot gate!
-- **Thread-safe bounded caching:** Replace unbounded/`clear()`-storm maps with **Caffeine** caches (e.g., `maximumSize = 512`, `expireAfterAccess = 10m`) in ALL 6 generators!
-- **NBT packaging:** `theback-plugin/build.gradle.kts` includes **only** `data/spb-revamped/structures/**/*.nbt` (`2.58 MB`) and `loot_tables/crate_loot_table.json`. Target jar size: **`< 5 MB`**.
-- **Moonrise Light Engine Rule:** On Paper `1.21.11`, Bukkit light *decreases* propagate automatically; light *increases* stay at `0` unless you call `ThreadedLevelLightEngine#checkBlock(BlockPos)` (resolved via reflection: `CraftWorld → ServerLevel → ServerChunkCache → ThreadedLevelLightEngine`). **Never call `runLightUpdates()`** (throws `UnsupportedOperationException` on Moonrise). Affected chunks must stay loaded while the async relight runs.
-
-### Level-by-Level Exact Rules
-
-1. **Level 0 (`theback:level0`)** — Spawn `(0, 21, 0)` (noclip lands at `(1.5, 22, 1.5)`), `RoomCount(8)`, 50 NBTs (`aroom..eroom_1..8`, `megaroom1..6`, `roof1..2`, `floor`, `stairwell_0`).
-   - Start chunk `(0,0)`: fill `y=25, x=0..15, z=0..15` with `ceiling_tile` except **`(0, 25, 0) = ghost_ceiling_tile`**; place `megaroom1` ×4 at `(-32,18,-32), (0,18,-32), (-32,18,0), (0,18,0)`.
-   - Macro (`chunkX%5==0 && chunkZ%5==0`): `megaRooms = rand[1..2]`. If `dist((x,20,z), (0,20,0)) > exitSpawnRadius && megaRooms != 1`: place `stairwell_0` at `(x+15, 4, z+15)`. If `megaRooms == 1 && !nearRedWool(y=19, i,j ∈ {-80,0,80})`: pick `1..6`; for `1..2` place 2×2 at `(x-32/x, 18, z-32/z)` (no maze); for `3..6` place at `(x-16, 18, z-16)` + maze. Else maze only.
-   - `Level0MazeGenerator`: origin `(x-32, z-32)`, `size=16, rows=5, cols=5`, eligible if `y=19` air; recursive backtracker; checks `LIME_WOOL` at `y=19` (and `y=4` for N/W stairwell openings); opens macro borders South `(0,2,4)`, West `(0,2,4)`, North `(4,2,0)`, East `(4,2,0)`; draws at `y=20`.
-   - **Roof pass (every chunk!):** 2×2 of 8×8 roofs (`i,j ∈ {0,1}`); if `(x+8i,18,z+8j) != CYAN_WOOL && (x+8i,25,z+8j) == AIR`, place `roof2` (1/5) or `roof1` (4/5), rot `NONE` (1/2) or `CLOCKWISE_90` (+7 X, 1/2).
-   - Crate loot NBTs (6): `aroom_5, aroom_8, broom_3, eroom_1, eroom_3, eroom_8`.
-   - **`drawing_marker` resolution:** Original BE immediately removes itself in Level 0 and places `arrow1..4` (`!type`, 1/10) or `wall_small_1/2` (`type`, 1/10) or `AIR` (9/10). Execute **during generation** directly—zero wasted marker blocks left in the world!
-
-2. **Level 1 (`theback:level1`)** — Spawn `(6, 22, 3)`, `RoomCount(6,24,24,12,24)`, 102 NBTs (`aroom_1..6`, `broom_1..24`, `croom_1..24`, `droom_1..12`, `eroom_1..24`, `light1..6`, `megaroom1`, `pillars`, `storage`, `stairwell_1`, `stairwell2_1`, `stairwell324_1`).
-   - Start chunk `(0,0)`: `stairwell_1` at `(-1, 19, -1)` + `Level1MazeGenerator(8, 10, 10, spawnRandomRooms=false)`.
-   - Macro (`%5==0`): `noise1 = perlin(x*0.002, 0, z*0.002)`. If outside `exitSpawnRadius && noise1 <= 0 && randBool()`: place `stairwell2_1` at `(x+16, 11, z+16)` *(optional config flag `enable-level324-stairwell: false` to match upstream or `true` to restore the commented-out `stairwell324_1` at `(x+16, 20, z+16)`!)*. If `noise1 > 0`: `megaroom1` at `(x-32,19,z-32)` and `(x,19,z-32)` + same random `light<1..6>` overlay on both. Else if `(x,19,z) != RED_WOOL`: maze (`spawnRandomRooms=true`: 1/9 `storage`, else `pillars` at random `[1..6]*8`, checks 3×3 `y=20` air & `y=26 != YELLOW_WOOL`, places `y=19`).
-   - `Level1MazeGenerator`: origin `(x-32, z-32)`, `size=8, rows=10, cols=10`, eligible if `y=20` and `y=26` air; `LIME_WOOL` at `y=19` + `YELLOW_WOOL` at `y=26` (East); opens South `(0,2,4,6,8)`, West `(1,3,5,7,9)`, North `(8,6,4,2,0)`, East `(9,7,5,3,1)`; draws `y=20`.
-   - Crate loot NBTs (8): `croom_6, croom_12, croom_23, droom_9, eroom_3, eroom_13, eroom_20, storage`.
-
-3. **Level 2 (`theback:level2`)** — Spawn `(0.5, 20, 8)`, 37 NBTs (`room1..18`, `dark_room1..18`, `stairwell2_2`).
-   - Linear tunnel along Z at **`chunkX == 0` only** (`placementRadius = 1`).
-   - `(0,0)`: `stairwell2_2` at `(x-1, 19, z)`.
-   - Other `chunkX==0`: `perlin(x*0.02, 0, z*0.02) > 0` → `room<1..18>`, else `dark_room<1..18>` at `(x-1, 19, z)`. *(Upstream quirk: `x` is always `0` here, so noise varies strictly along Z—preserve for 1:1 parity!)*
-
-4. **Poolrooms (`theback:poolrooms`)** — Spawn `(16, 106, 16)`, `RoomCount(1)`, 85 NBTs (`entrance`, `poolrooms_exit`, `poolrooms_exit2`, `dark/` 40, `sky/` 42).
-   - **Important upstream gap:** `poolrooms/dark/` is **missing `megaroom_16x16_1.nbt` and `megaroom_16x24_3.nbt`** (present only in `sky/`). Handle deterministically with fallback/skip matching upstream's exact behavior (verified by snapshot test).
-   - `(0,0)`: `entrance` at `(0,18,0)` + `PoolroomsMazeGenerator(8,10,10, "poolrooms/sky", sky=true, mega=false, random=false)`.
-   - Macro (`%5==0`): outside `exitSpawnRadius && rand[0..4]==0`: `poolrooms_exit` at `(x-24, 18, z-24)` + `poolrooms_exit2` at `(x-32, 39, z+17)`.
-   - `noise = perlin(x*0.002, 0, z*0.002)`, `sky = noise > 0`, dir = `poolrooms/(sky|dark)`. `generateMegaRooms` at `(x-32, z-32)` (initial random size from `{16x16, 16x24, 16x32, 24x24, 24x32, 32x32}` variant `1..3` if not `PURPLE_WOOL` at `y=18`, then shuffled packing from 9 sizes rotating `CCW_90` when `yy < xx` avoiding `PURPLE_WOOL` with 1-block border).
-   - `PoolroomsMazeGenerator`: origin `(x-32, z-32)`, eligible `y=18` air; doubles neighbor weight matching `lastRoomDir`; door prob X-axis `1/5`, Z-axis `1/3`; markers at `y=19` (N=`YELLOW`/`PINK`, S=`RED`/`PINK`, W=`ORANGE`/`PINK`, E=`LIME`/`PINK`); draws `drawWallsWithDoors` at `y=20`.
-
-5. **Infinite Grass / Infinite Field (`theback:infinite_field`)** — Spawn `(0, 31, 0)`, 5 NBTs (`exit`, `feature1..3`, `utility_pole`).
-   - Flat `dirt` layer at `y=30`.
-   - JOML `SimplexNoise.noise(x, 0)` (note: seed-independent upstream!).
-   - If `sampler >= 0.6`: for `j in 0..15` where `(z+j)%21==0`, place `utility_pole` at `(x, 31, z + j + sampler*10)`.
-   - Else if `randFloat() < 0.01f`: `rand = rand[1..3]`; if outside `exitSpawnRadius && rand==1` place `exit`, else `feature<rand>` at `(x, 31, z)`.
-
-6. **Level 324 (`theback:level324`)** — Spawn `(52, 65, 21)`, 3 NBTs (`gas_station`, `hanging_lamp_off`, `hanging_lamp_on`) + uses `inf_grass/utility_pole`.
-   - Cutout rectangle: `(z+j in 0..26) && (x+i in 8..54)` (skipped during noise fill; `55` in generate).
-   - `y=0` and `y=63`: `concrete11`. `y=64`: `road` if `(i + Math.abs(x * 16)) % 1000 < 8` *(preserve quirk toggle vs fix for parity!)*, else `red_dirt`. 2×2 corner pillars of `concrete11` at `y=1..62` at all 4 chunk corners.
-   - Outside cutout: `(i==8, j==7)` → `hanging_lamp_on` (1/6) or `_off` (5/6) at `(x+i, 4, z+j)`. Where `(x+i)%1000==9 && (z+j)%21==0` → `utility_pole` at `(x+i, 65, z+j)`. At world `(8, *, 0)` → `gas_station` at `(8, -2, 0)`.
-   - **Reachability note:** Upstream commented out Level 1 → Level 324 (`stairwell324_1` & `BLUE_WOOL` trigger). Ship reachable via `/level level324`, with config toggle `world.level324.enable-level1-entrance: false` (strict 1:1) or `true`.
-
----
-
-## 7. Exact Portal & Level Transition Mechanisms
-
-Every transition runs through a single idempotent `TransitionService` (per-UUID claim lock + cooldown). `gamerule stuck_in_the_backrooms` (default `false`, mirrored in config) intercepts **any** transition targeting Overworld and redirects to Level 0 `(0, 21, 0)`.
-**Default mode:** `individual` (only triggering player transfers), with `transitions.party-mode: true` optional toggle to match upstream co-op transfers on `0→1` and `1→2`.
-
-| Transition | Exact Trigger Predicate | Delay (t) | Destination & Math | Audio / Visual Sequence |
-|---|---|---:|---|---|
-| **Overworld → L0** | `player` head inside solid block (`SUFFOCATION` / wall), in Overworld, `!inCutscene` | `40` | Fixed `(1.5, 22, 1.5)`, yaw/pitch kept, vel `0` | Tick 1: `spb:glitch`; leaving wall stops sound & resets. Tick 40: durable inventory stash, clear inv, teleport, start Fall Cutscene (Section 10.1). |
-| **L0 → L1** | `y <= 11 && isOnGround()` | `30` | `(px - chunkStartX, py + 15, pz - chunkStartZ)` (solo by default; party optional) | `LIGHTS_OUT` (80t black screen → `LIGHTS_ON` at 4000ms). |
-| **L1 → L2** | `y <= 12 && isOnGround()` | `30` | `(px - chunkStartX - 1, py + 8, pz - chunkStartZ)` | Same `LIGHTS_OUT(80)`. |
-| **L1 → L324** *(off by default per upstream)* | `y >= 26 && isOnGround() && block(0,-2,0) == BLUE_WOOL` | `30` | Fixed `(53, 65, 21)`, yaw `-= 90` | Same `LIGHTS_OUT(80)`. |
-| **L2 → Poolrooms** | `abs(z) >= exitSpawnRadius` (300) | `110` | Poolrooms spawn `(16, 106, 16)` | Glitch ramp `0→120t` + `smiler_glitch` audio; `t=14` black screen (20t); `t=1` clear. |
-| **Poolrooms → Inf Grass** | `blockLight == 0 && 52 < y < 60` | `1` | `(0, 31, 0)` | Black screen (60t, pause audio), reset `fallDistance=0` on origin exit! *(Fixes upstream `to.transitionOut` bug.)* |
-| **Inf Grass → Overworld** | `y > 57.5 && isOnGround()` | `1` | Respawn bed/anchor else Overworld spawn `(0,64,0)` *(or L0 if `stuck_in_the_backrooms`)* | Restore durable inventory, reset `fallDistance=0`. |
-| **L324 → Inf Grass** | Supporting block == `red_dirt` && `distSq((x,y,z),(0,65,0)) >= (exitRadius/3)^2` (100m) | `40` | `(0, 31, 0)` | Glitch ramp `0→120t`; `t=14` black screen (20t). |
-| **L324 → Poolrooms** | `y < 20 && distSq((x,z), puddle) < 4` for 16 puddles: `(±300,0), (0,±300), (±150,±150), (±100,±200), (±200,±100)` | `10` | `(16, 106, 16)` | `t=4` black screen (20t). |
-| **L324 wool teleporters** | `block(0,-3,0) == RED_WOOL` → `y - 64`; `YELLOW_WOOL` → `y + 64`; `block(0,-2,0) == GREEN_WOOL` ramps glitch `tick += 4` (max 120, `timer = tick/30`), at `>= 3` if `RED_WOOL` 3 down → `y - 65` | Instant | Same X, Z | Glitch sound & shader distortion. |
-| **Death / Void Protection** | Death inside Backrooms: auto-respawn after `80t` at `lastDeathPos` (origin if `y<0`) in same dim; Void fallback `(0,100,0)` (fix upstream empty-Optional bug!) | `80` | Same dim, `lastDeathPos` | `BLACK_SCREEN(120, youCantEscape=true)`, invuln + hidden `6000ms`, play `noescape` (vol 100), then `StaticTimer` `0→1` over `2000ms`. |
-
----
-
-## 8. Complete 74 Custom Blocks, Carrier Mapping Strategy & Items
-
-### 8.1 Carrier Strategy Principles (Best Vanilla-Client Option)
-- **Single source of truth:** `carrier-manifest.json` consumed by NBT translator, `CarrierRegistry` (`EnumSet<Material>`, O(1) lookups!), `resourcepack/generate.mjs`, `shaderpack/block.properties`, and auto-generated `docs/carrier-fidelity.md`.
-- **Full-cube solid blocks** → unique opaque vanilla cubes (zero collision loss, native LabPBR 1.3!).
-- **Walk-through decals (`arrow1..4`, `wall_small_1..2`, `wall_drawing_door`, `wall_drawing_window`, `wall_text_1..8, 99`, `bottom_trim`, `rug1..2`)** → **Upgrade non-colliding decals to chunk-managed `ItemDisplay` entities** (exact 1px offset, zero hitbox, zero trapdoor collision, zero sign-BE overhead!) **OR** keep non-colliding wall signs with 1×1 transparent `textures/entity/signs/` *only* where static chunk baking matters. **Compare in Phase 1 spike** (`ItemDisplay` count per chunk in Level 1 decals vs wall-sign carriers) — pick `ItemDisplay` for `arrow*`/`wall_text_*`/`wall_drawing_*` (sparse!) and keep `red_carpet`/`green_carpet` for `rug1..2`, `crimson_wall_sign`/`warped_wall_sign` for `bottom_trim` if dense!
-- **Colliding transparent/thin blocks (`window`, `red_metal_casing`, `chain_fence`, `pillar`, `pole`, `power_pole*`, `pipe*`, `double_sided_shelf`, `one_sided_shelf`)** → **MUST use colliding carriers!** (`window` = `GLASS_PANE`/`TINTED_GLASS`, NOT walk-through birch sign; `red_metal_casing` = colliding block/display+barrier, NOT walk-through jungle sign.)
-- **`wooden_crate`** → **Real 27-slot persistent loot container** (e.g., `BARREL` or `CHEST` carrier backed by `PersistentDataContainer` / plugin crate store populating `crate_loot_table.json` once on first open).
-- **`carpet_block`** → Cancel fall damage (`0.0F` multiplier) when landing on it (matching `CarpetBlock.onLandedUpon`)!
-- **`drawing_marker`** → Resolved during worldgen into `arrow1..4` / `wall_small_1..2` / `AIR` (never left in world).
-- **LabPBR 1.3 Spec (critical!):**
-  - Never pack height into `_s.png` alpha — in LabPBR 1.3, `_s.png` alpha is **emissive** (`255` = non-emissive)!
-  - **Correct LabPBR 1.3 layout:**
-    - **`_n.png`:** `R` = normal X, `G` = normal Y, `B` = AO (optional, `255`), **`A` = height/POM map (`0..255`)**!
-    - **`_s.png`:** `R` = perceptual smoothness (`1 - roughness`), `G` = F0/reflectance (dielectric `0..229`, metal `230..255`), `B` = porosity (`0..64`) or SSS (`65..255`), **`A` = emissive (`0..254`, `255` = NO emission!)**.
-  - **Size budget:** Never ship duplicate `*_normal.png`, `*_height.png`, or `*_color.png` alongside `*_n.png`/`*_s.png`/base `.png`! Optimize/downsize oversized maps (e.g., raw multi-MB `bricks_normal.png` → crisp 512–1024px quantized LabPBR `< 1 MB`). Target total zipped resource pack **`< 25 MB`**.
-
-### 8.2 Complete 74-Block Upstream Table
-*(All 74 upstream blocks are unbreakable in survival, `luminance=0`, and auto-register a `BlockItem`. Exact sound groups: `SILENT`, `CARPET`, `CONCRETE`, `GRASS2`, `WALL`, `CEILING_TILE`.)*
-
-| Group | Blocks (IDs) & Key Properties / Special Behavior / Recommended Carrier Class |
+| Cat | Exact Upstream Block IDs (Properties / Visual States / `VoxelShape` / Sound Group / Special Notes) |
 |---|---|
-| **Void & Walls (6)** | `void_block` (solid), `wall_block` (`bottom_wall:bool`, L0 wallpaper — 2 cube carriers), `wall_block_2` (`bottom_wall:bool`, L1 Manilla — 2 cube carriers), `bricks` (PBR), `ceiling_tile` (PBR), `ghost_ceiling_tile` (**non-collidable** walk-through ceiling hole at `(0,25,0)` — `ItemDisplay` or pass-through glass w/ collision bypass; PBR) |
-| **Floors & Ground (6)** | `carpet_block` (`CARPET`, **0 fall dmg**, PBR), `dirt` (`GRASS2`, Inf Field), `road` (`CONCRETE`, PBR), `red_dirt` (`GRASS2`, L324 exit trigger), `floor_tiling` (`CONCRETE`, Id `26`, PBR, glossy SSR), `pavement` (`CONCRETE`, PBR) |
-| **Concretes & Slab (10)** | `concrete1`, `concrete2`, `concrete5`, `concrete6` (`CONCRETE`), `concrete7`, `concrete9`, `concrete9slab` (`type, waterlogged`), `concrete10`, `concrete11` (PBR), `concrete12` |
-| **Lights (5)** | `fluorescent_light` (`on, copy, blackout`; L0 warm `(255,240,100)` PointLight r=13; `ceiling_tile` swap if non-air below; **fix upstream bug: clear `blackout` on `ON`!**), `thin_fluorescent_light` (`facing[6], face, on, copy, blackout`; L0/L2 `(200,200,255)`, Poolrooms `(175,175,255)` r=18; twin button/display carrier + `LightLeaseRegistry`!), `tiny_fluorescent_light` (`on, copy, blackout`; 4×2×4 ceiling stub), `ceiling_light` (`stopped`; Poolrooms Id `15`, downward `AreaLight` 60.4°), `emergency_light` (`red_light, face, facing`; redstone 4t delay, spinning red 50° dual `AreaLight`s + alarm vol 10 dist 80) |
-| **Decals & Drawings (17)** | `arrow1..4`, `wall_small_1..2`, `wall_drawing_door`, `wall_drawing_window`, `wall_text_1..8`, `wall_text_99` — ALL `facing`, `nonOpaque`, **`collidable(false)`**, `SILENT` → **use `ItemDisplay` or transparent-entity wall signs** (never colliding trapdoors!) |
-| **Markers, Trim, Rugs (4)** | `drawing_marker` (`facing, type`; **resolved during gen**), `bottom_trim` (`facing, sides[1..4]`, non-colliding `SILENT` → wall sign variants), `rug1`, `rug2` (`nonOpaque, collidable(false)` → red/green carpet) |
-| **Pipes (8)** | `thin_pipe` (`facing[6], face`, non-colliding), `thin_pipe_corner` (`facing, type[0..1]`, non-colliding), `small_pipe_set` (`facing, type[0..6]`, non-colliding), `pipe`, `pipe_middle`, `big_pipe`, `big_pipe_middle` (`facing[6]`, **colliding** 12×12), `pipe_corner` (`facing, type[0..2]`, **colliding** `[1..15]`) |
-| **Poolrooms Blocks (4)** | `pool_sky` (glass → custom sky pass), `pool_tiles` (`CONCRETE`, Id `18`, SSR), `pool_tile_wall` (`facing, type[0..1]`, vertical slab/L-corner), `slope` (`facing, half, waterlogged`, 4-step diagonal ramp `CONCRETE` — `diorite_stairs` custom model) |
-| **Architecture & Props (14)** | `chain_fence` (`facing`, 1px pane, PBR → `iron_bars`/pane), `new_stairs` (`facing`, 3-step `CONCRETE` — note N/S swapped upstream!), `wooden_crate` (**27-slot loot container**, PBR, `barrel`/crate!), `power_pole` (Id `20`, 6×16×6), `power_pole_top` (6×16×6), `pole` (Id `24`, 4×16×4), `plastic` (Id `22`, SSR), `none_reflective_plastic`, `red_metal_casing` (Id `23`, **colliding!**), `pillar` (Id `22`, 12×16×14), `lamp` (`facing`, flat exterior fixture, no light BE), `window` (Id `25`, **colliding** glass pane, SSR!), `double_sided_shelf` (`facing, stuff[0..4]`, `CONCRETE`), `one_sided_shelf` (`facing, stuff[0..4]`, `WOOD` — uses `DoubleSidedShelfBlock` upstream; lock interaction!) |
+| **A (23)** | `void_block` (`STONE`), `wall_block` (`bottom_wall`, 2, `WALL`), `wall_block_2` (`bottom_wall`, 2, `WALL` — **Level 0 `megaroom4.nbt` ONLY, NOT L1!**), `carpet_block` (`CARPET`, **0 fall dmg**, PBR `z=1.25`), `ceiling_tile` (`CEILING_TILE`, PBR `z=1.0`), `bricks` (`STONE`, PBR `d=0.45, z=5.0`), `concrete1`, `concrete2`, `concrete5`, `concrete7`, `concrete9`, `concrete10`, `concrete11` (PBR `d=0.4, z=8.0`), `concrete12` (all `STONE`; `1/2/10/12` unused in NBTs), `concrete6` (`CONCRETE`), `pool_tiles` (`CONCRETE`, `Mat=18` SSR), `dirt` (`GRASS2`), `road` (`CONCRETE`, PBR `d=0.37, z=8.0`), `red_dirt` (`GRASS2`, L324 exit), `plastic` (`SHROOMLIGHT`, `Mat=22` SSR), `none_reflective_plastic` (`SHROOMLIGHT`), `floor_tiling` (`CONCRETE`, `Mat=26` SSR, PBR `d=0.37, z=8.0`), `pavement` (`CONCRETE`, PBR `d=0.37, z=8.0`). |
+| **B (1)** | `wooden_crate` (`OAK_PLANKS`, PBR `d=0.9, z=1.0`, virtual 27-slot loot container, `BLOCK_BARREL_OPEN/CLOSE` v=`0.5` p=`0.9..1.0`, 54 crates in 14 NBTs). |
+| **C (1)** | `pool_sky` (`SILENT`, `nonOpaque` glass, custom Poolrooms sky pass). |
+| **D (5)** | `fluorescent_light` (`on, copy, blackout`, 2 vis, `GLASS`, L0 swaps to `ceiling_tile` if `down != AIR`, latches `blackout=true`), `thin_fluorescent_light` (`facing[6], face[3], on, copy, blackout`, 24 vis / 16 geom, `16×2×4` or `2×16×4`, `GLASS`, ignores `OFF`), `tiny_fluorescent_light` (`on, copy, blackout`, 2 vis, `4×2×4` at `[6,14,6..10,16,10]`, `GLASS`, no server tick), `ceiling_light` (`stopped`, 1 vis, `GLASS`, `Mat=15`, unused in NBTs), `emergency_light` (`red_light, face[3], facing[4]`, 24 vis, `GLASS`, `Mat=19`, redstone 4t OFF delay, levers in `level0/megaroom5` & `level1/storage`). |
+| **E (2)** | `concrete9slab` (`type[3], waterlogged`, 3 vis, `STONE`), `slope` (`facing[4], half[2], waterlogged`, 8 vis, 4-step 4px ramp, `CONCRETE`, exact Blockbench `slope.json`). |
+| **F (17)** | `chain_fence` (`facing[4]`, 4 vis, 1px pane, `IRON_BLOCK`, PBR `d=0.21, z=2.8`), `new_stairs` (`facing[4]`, 4 vis, 3-step `CONCRETE`, **BOTH N/S & E/W swapped in `getOutlineShape`**!), `pipe`, `pipe_middle`, `big_pipe`, `big_pipe_middle` (`facing[6]`, 5 vis each, `SILENT`, E/W `14px` tall vs N/S `12px`), `pipe_corner` (`facing[6], type[0..2]`, 12 vis, `14×14×14`, `SILENT`, `facing=up,type=2` in NBTs), `pool_tile_wall` (`facing[4], type[0..1]`, 8 vis, 6.4px vertical slab / L-corner, `STONE`), `power_pole` (`6×16×6`, `OAK_PLANKS`, `Mat=20` smooth cylinder), `power_pole_top` (`6×16×6`, `OAK_PLANKS`), `pole` (`4×16×4`, `SHROOMLIGHT`, `Mat=24`), `red_metal_casing` (`facing[4]`, 4 vis, oversized `[-2.4..18.4]` thin plate, `METAL`, `Mat=23` SSR), `pillar` (`facing[4]`, 4 vis, `12×16×14`, `SHROOMLIGHT`, `Mat=22` SSR), `lamp` (`facing[4]`, 4 vis, `0..-1.6..6.4`, `METAL`), `window` (`facing[4]`, 4 vis, `1.6px` pane, `GLASS`, `Mat=25` SSR), `double_sided_shelf` (`facing[4], stuff[0..4]`, 20 vis, `14×16×14`, `CONCRETE`), `one_sided_shelf` (`facing[4], stuff[0..4]`, 20 vis — `stuff=5` unreachable upstream, `14×16×14`, `WOOD`). |
+| **G (24)** | `ghost_ceiling_tile` (1 vis, `collidable(false)`, `OAK_PLANKS`, PBR `z=1.0`, placed at `(0,25,0)` L0), `arrow1`, `arrow2`, `arrow3`, `arrow4`, `wall_small_1`, `wall_small_2`, `wall_drawing_door`, `wall_drawing_window`, `wall_text_1`, `wall_text_2`, `wall_text_3`, `wall_text_4`, `wall_text_5`, `wall_text_6`, `wall_text_7`, `wall_text_8` (unused), `wall_text_99` (17×4 = 68 vis, 1px wall decal, `SILENT`), `bottom_trim` (`facing[4], sides[1..4]`, 16 vis, 2px trim, `SILENT`), `rug1`, `rug2` (2 vis, 0.5px floor mat, `SILENT`), `thin_pipe` (`facing[6], face[3]`, 12 vis, `SILENT`), `thin_pipe_corner` (`facing[6], type[0..1]`, 8 vis, `SILENT`), `small_pipe_set` (`facing[4], type[0..6]`, 28 vis, 1px panel, `SILENT`). |
+| **H (1)** | `drawing_marker` (`facing[4], type:bool`, 8 JSON states → **0 runtime**, resolved during `MacroCell` worldgen). |
 
-*(Verify exact sum: `6+6+10+5+17+4+8+4+14 = 74`.)*
+### 8.3 LabPBR 1.3 Packing Rules (Critical!)
+- **NEVER** pack height into `_s.png` alpha — in LabPBR 1.3, `_s.png` alpha is **emissive** (`255` = non-emissive)!
+- **Exact LabPBR 1.3 channel layout generated by `resourcepack/generate.mjs`:**
+  - **`<tex>.png`:** Base sRGB albedo (sourced from `*_color.png` for the 10 PBR sets, stripping unused duplicate `*_color`/`*_normal`/`*_height` files).
+  - **`<tex>_n.png`:** `R` = Normal X (OpenGL +Y up — verify normal handedness of upstream PNGs in Phase 0!), `G` = Normal Y, `B` = Baked AO (`255`), **`A` = Height / POM map (`0..255`, sourced verbatim from upstream `*_height.png`!)**.
+  - **`<tex>_s.png`:** `R` = Perceptual smoothness (`1 - roughness`), `G` = F0/reflectance (dielectric `0..229`, metal `230..255`), `B` = Porosity (`0..64`) or SSS (`65..255`) — **plus reserved specular F0/porosity tags for glossy `ItemDisplay` props (`Mat 22/23/25`)**, **`A` = Emissive (`0..254` emissive strength; `255` = NO emission!)** (used on `fluorescent_light` ON, `thin`/`tiny_fluorescent_light` ON, `emergency_light` ON/red!).
 
-### 8.3 Custom Items & Loot Table
-- **`flashlight_off` / `flashlight_on`:** Dedicated pair of base items (e.g., `carrot_on_a_stick` / `warped_fungus_on_a_stick`) or distinct `item.properties` IDs with `item_model` textures (`1.21.4+`) + legacy `custom_model_data` overlay (`1.21.0–1.21.3`). Distinct base item IDs guarantee **Iris `heldItemId` instantly detects ON vs OFF** with zero client mods!
-- **`backshroom`:** `hunger = 3`, `saturation = 0.4f`, `NAUSEA (200t, amp 2, prob 0.1f)`, custom `item_model` + lore tooltip.
-- **`canned_food`:** `hunger = 5`, `saturation = 0.8f`, `POISON (200t, amp 2, prob 0.05f)`, custom `item_model` + lore tooltip.
-- **`crate_loot_table.json`:** 1 pool, `rolls: 1..2`, `bonus_rolls: 1`; `backshroom` (weight `10`, count `0..2`), `canned_food` (weight `5`). Populates the 14 crate-bearing NBTs on first open.
-- *(Note: `GasPumpItem` is unregistered upstream — do not include in MVP.)*
+### 8.4 Custom Items & Exact `crate_loot_table.json`
+- **`flashlight_off` / `flashlight_on`:** Distinct base items (**`carrot_on_a_stick`** = OFF, **`warped_fungus_on_a_stick`** = ON) with custom `item_model` (`1.21.4+`) + `custom_model_data` (`1.21.0–1.21.3`). Distinct base IDs ensure Iris `heldItemId` / `heldItemId2` detects ON vs OFF cleanly, backed up by `worldDay` bit `18`!
+- **`backshroom`:** `hunger = 3`, `saturation = 0.4f` (Paper `Consumable` / `FoodComponent`), `NAUSEA (200t, amp 2, prob 0.1f)`.
+- **`canned_food`:** `hunger = 5`, `saturation = 0.8f`, `POISON (200t, amp 2, prob 0.05f)`.
+- **`crate_loot_table.json` (Fixed v1.0 error!):** `rolls: 1..2`, `bonus_rolls: 1`; `backshroom` (weight `10`, `set_count 0..2` with **`"add": true` → actual drop count `1..3`!**), `canned_food` (weight `5`, count `1`).
 
 ---
 
-## 9. Complete Entity Specification (1:1 Vanilla-Client Implementations)
+## 9. Complete Entity, Server-Side FABRIK IK, BetterModel & SVC Specification
 
-All 3 monsters have **no natural biome spawns**.
+All 3 entities have zero natural biome spawns.
 
 ### 9.1 SkinWalker (`theback:skin_walker`)
 - **Hitbox & Stats:** `0.6 × 2.0`, `MAX_HEALTH = 10000`, `FOLLOW_RANGE = 1000`, `MOVEMENT_SPEED = 0.32`, `ATTACK_DAMAGE = 12.0`. Invulnerable in `trueForm`.
-- **Spawn (Capture Mechanic):** In Level 0 only, when `!done`, `activeSkinWalker == null`, `intercomCount >= 2`, and `players.size() > 1`. Picks alive player with lowest speaking time (or random if SVC absent), not currently speaking, with no other alive non-creative/spectator player within `50` blocks having LOS. Spawns at target's pos/vel/rot, sets target `SPECTATOR` camera-locked on entity, `beingCaptured = true`, `hasBeenCaptured = true`, `muted = true`, `done = true`.
-- **Visuals (Paper + BetterModel):**
-  - **Disguised:** Packet fake-player/NPC wearing captured player's exact `GameProfile` skin (slim vs default arm model!).
-  - **True form:** **BetterModel** (`toxicity188/BetterModel`, supports Paper `1.21.11`, `ItemDisplay` packets) rig built by **importing upstream GeckoLib `skin_walker_final_default.geo.json` + `skinwalker.animation.json` into Blockbench and exporting as `.bbmodel`** (verify pivots/Molang in Phase 0!) + `skinwalker_legs_texture.png` + glowing `skinwalker_eyes.png` + distorted `final_form_head_texture.png` + **4-leg IK gait** (segments `0.65, 0.9, 1.1, 0.9`, reach `3.55`, offsets `(±1.5, 0, ±2)`, `maxDist=1.5`, plays `skinwalker_footstep` vol `10.0`).
-- **Suspicion & Reveal:** `maxSuspicion = 1800 + 900 * (players - 1)`. Players within `15×15×15` looking at it decrement `lookDelay` (`60→0`), then `+1/t`; player damage adds `+100`. Triggers `beginReveal` at `age >= 2400 || suspicion > maxSuspicion`.
-  - **220t Reveal timeline:** `t=9` `skinwalker_bone_crack`, `t=39` `skinwalker_bone_crack_long`, `t=99` `skinwalker_reveal`, `t=110` L0 lights `FLICKER`, `t=195` lights `OFF` + flashlights OFF, `t=220` lights `ON` + `trueForm=true`.
-  - **Release:** After `trueFormTime >= 1200t` (60s) or player kill → `t=1` `FLICKER`, `t=80` `OFF` + black screen + `skinwalker_release` + restore `prevGameMode`/camera + flashlights OFF + discard, `t=105` lights `ON`. *(Fix upstream bug: reset `tick = 0` properly!)*
-- **AI:** Disguised (`FollowClosestPlayer` 5–15m range 200, sprints >15; `ActNaturalGoal` sneak/strafe/look/punch). True form (`FinalFormActiveTarget` range 100, **targets farthest visible player first!**; `FinalFormAttack` speed `1.15`; `FinalFormIdle` notices visible/loud players → `skinwalker_notice` + 4.3s → `skinwalker_chase`, else `ambience`/`sniff`; `FinalFormWander`).
-- **Jumpscare & Locks:** `0–2s` black screen + `jumpscare` audio, `2–12s` `creepy_face1`, `12–14s` `creepy_face2` + jitter — rendered via **Unicode font glyph `Title` overlay (works on vanilla!) + Iris `worldTime`-encoded shader overlay (enhanced!)**. Block chat/commands (except `/release`), block inventory, timed red/gold taunt messages at `100/135/300t`. *(Honest limit: vanilla ESC Disconnect button text cannot be changed server-side.)*
-- **Optional SVC Soft-Dep Module:** When Simple Voice Chat plugin is present, track speaking time, `db >= 0.8` loud-speech visibility trigger, clip recording (`40 < ticks < 200`, max 20/player), and `SpeakGoal` demonized replay (`25%` stutter, `25%` reverse, `50%` 8-bit bitcrush, `50%` recurse). Zero hard dependency when SVC isn't installed.
+- **Player Nametag Suppression (Critical!):** Add all players inside Backrooms to a Scoreboard team with `Option.NAME_TAG_VISIBILITY = OptionStatus.NEVER` (matching `EntityRendererMixin`), otherwise SkinWalker's fake-player disguise is instantly betrayed!
+- **Capture Preconditions (Level 0 only):** `!done`, `activeSkinWalker == null`, `intercomCount >= 2`, `players.size() > 1`. Picks alive player with lowest SVC `speakingTime` *(note: upstream has zero fallback if SVC absent — add configurable `skinwalker.capture-without-svc: true` random fallback for non-SVC servers!)*, not currently speaking (`speakingBuffer = 80t`), and **no other non-creative/spectator player within `50` blocks has LOS + frustum view** (server-side FOV cone `~70°` + block raycast replaces client `SeeActiveSkinwalkerSync`!).
+  - Action: spawns SkinWalker at target's pos/vel/rot, saves `prevGameMode`, sets target `SPECTATOR` camera-locked on entity (blocking Shift-dismount & spectator target-switching), `beingCaptured=true`, `hasBeenCaptured=true`, `muted=true`, `done=true`.
+- **Disguise & BetterModel True-Form Rig (Fixing the `512×512` UV Trap!):**
+  - **Disguised:** Packet fake-player NPC wearing captured player's exact `GameProfile` skin + slim/classic arm flag + head/body look (`SkinWalkerLookControl` `easeInOutCubic`, `|headYaw - bodyYaw| <= 50°`, `SlightlyBetterMobNavigation` direct-LOS bypass).
+  - **True Form (37 bones, 28 cubes, `skin_walker_final_default.geo.json`):**
+    - **CRITICAL `.bbmodel` Prep:** Upstream's `head`/`headwear` UVs are in `512×512` coords inside a `64×64` geo header and use 4 separate textures (`player skin 64×64`, `skinwalker_legs_texture.png 64×64`, `final_form_head_texture.png 512×512`, emissive `skinwalker_eyes.png 512×512`). Split into clean per-texture `.bbmodel` UV sheets, set `headwear` `ItemDisplay` `Brightness(15, 15)` (emissive eyes), and bake `skinwalker.animation.json`'s `transition` (`0..11.0s` = `220t`, replacing `variable.random` & `step` easing with 20fps keyframes or procedural Java bone jitter during `t=110..220`)!
+    - Apply true-form torso bob `(avg(4 limbs) - entityPos) * 0.2f` and `+35°` head pitch offset.
+    - **Server-side FABRIK IK (`TargetReachingIKChain`):** 4 legs (`base_leg1..4`, `seg1..4_leg1..4`), segment lengths `[0.65, 0.9, 1.1, 0.9]` (reach `3.55`), rest offsets `(±1.5, 0, ±2.0)`, `maxDist = 1.5`, `maxStandingStillDist = 0.1` (`20t` counter), vertical ground ray `(y+3 → y-10)`, adjacent-leg lock, **4-tick parabolic step** (`time += 0.3/t`, `h(t) = -2t² + (yOff + 2)t`), `skinwalker_footstep` (`HOSTILE`, vol `10.0`). Push world/local joint positions + `Quaternionf.rotateTo((0,0,1), segDir)` to BetterModel bone transforms every tick (`interpolation_duration = 1..2`).
+- **Suspicion, Reveal (`220t`) & Release (`1200t` / Kill):**
+  - `maxSuspicion = 1800 + 900 * (players - 1)`.
+  - Server-authoritative look check within `15×15×15` centered cube using **`6.0m` crosshair raycast** (matching `GameRendererMixin` extended reach!): decrements `lookDelay` (`60→0`), then `+1/t`; player melee hit adds `+100`.
+  - Triggers `beginReveal` at `age >= 2400 || suspicion > maxSuspicion`:
+    - `t=9` `skinwalker_bone_crack` (`10.0`), `t=39` `skinwalker_bone_crack_long` (`10.0`), `t=99` `skinwalker_reveal` (`100.0`), `t=110` L0 `FLICKER`, `t=195` L0 `OFF` + all L0 flashlights OFF, `t=220` L0 `ON` + `trueForm=true` + target `prevTarget` + looping `skinwalker_chase` (`HOSTILE`, vol `100.0`, fades over `80t` on stop).
+  - Release after `trueFormTime >= 1200t` OR player kill (fixing upstream `PlayerEntityMixin.onDeath` race & `WorldEvents.tick` reset bug!): `t=1` `FLICKER`, `t=80` `OFF` + blackScreen + `skinwalker_release` + restore `prevGameMode`/camera + all flashlights OFF + discard, `t=105` `ON` + clear capture flags + `tick = 0`.
+- **All 6 AI Goals (Exact Priorities):**
+  - Targets: `FinalFormActiveTargetGoal` (`prio 1`, range `100`, **farthest visible player first**, tracks `lastKnownTargetLocation`), `SkinWalkerActiveTarget` (`prio 2`, disguised, range `1000`).
+  - Goals: `FinalFormAttackGoal` (`prio 1`, speed `1.15`, moves to `lastKnownTargetLocation` if target lost), `FinalFormIdleGoal` (`prio 2`, notices `visibleToEntity` players within `100` → `skinwalker_notice` + **`4300ms`** delay → chase; else `1/30` per goal-tick 50/50 `ambience`/`sniff`), `FollowClosestPlayerGoal` (`prio 3`, `5..15m`, range `200`, sprints `>15m`), `ActNaturalGoal` (`prio 3`, sneak/strafe/look/punch), `SpeakGoal` (`prio 4`, active in **both** disguised & true form, pauses during reveal), `FinalFormWanderGoal` (`prio 5`).
+- **Jumpscare (`0..14s`), Locks & Post-Jumpscare Taunts:**
+  - `0..2s`: black screen + `jumpscare` (`1.0`, stops all other sounds!). `2..12s`: `creepy_face1`. `12..14s`: `creepy_face2` + jitter **`+ Rand.x` flash**. Dual-delivered via **Iris `worldDay` overlay (`3/4/5`)** AND **vanilla Unicode font glyph `Title`**!
+  - Locks: block chat (`AsyncChatEvent`), block commands except substring `"release"` (`PlayerCommandPreprocessEvent`), block inventory (`InventoryOpenEvent`/`ClickEvent`). *(Vanilla ESC Disconnect text cannot be modified server-side.)*
+  - Post-jumpscare (`hasBeenCaptured && !isBeingCaptured`) flavor text on blocked move/inv/chat; taunts ONLY after `textCount >= 2 && !shownTriedToChatText` at `t=100` RED `"Go ahead"`, `t=135` GOLD `"Try to call out to your friends (T)"`, `t=300` RED `"If it isn't already obvious your skin has been stolen. Don't be a jerk. Don't DM any of the other players"`.
+- **Optional Simple Voice Chat (SVC) Soft-Dep Module:**
+  - Tracks `speakingTime += 0.0001f`, mutes captured player, triggers `talkingTooLoud` (`20t` `visibleToEntity`) when **`dbToPerc(highestAudioLevel) >= 0.8`** (80% linear amplitude), records `40 < frames < 200` (~0.8–4.0s, max `20`/player, fixing upstream overwrite index bug!).
+  - `SpeakGoal`: replays unmodified clip while disguised; in `trueForm` runs `demonizeVoice` (`25%` 500/1000-sample stutter, `25%` reverse, `50%` 8-bit bitcrush, `50%` recurse) **PLUS server-side `0.8×` linear PCM resampling** to faithfully replicate upstream's client-side OpenAL `AL_PITCH = 0.8f` (`SkinWalkerVoicesPitchDown`)!
 
 ### 9.2 Smiler (`theback:smiler`)
 - **Hitbox & Stats:** `0.6 × 2.0`, `MAX_HEALTH = 1000`, immobile (`speed=0, knockbackRes=1000`).
-- **Visuals:** Camera-facing **billboard `ItemDisplay`** with 3 random emissive textures (`smiler1.png`, `smiler2.png`, `smiler.png`). **Alpha fade caveat:** Vanilla `ItemDisplay` has **no native opacity/alpha field** — implement the `30t` fade-in and `30t` fade-out by swapping **8–10 discrete alpha-baked texture/model frames** (`item_model` / `custom_model_data`) over 30 ticks!
-- **Spawn:** Level 1 during `Level1Blackout` (every `80t`, `1/10` per player, radius `15`, non-blocking spot; despawns immediately when lights return `ON`). Level 324 (every `80t` when `distSq((x,y,z),(0,64,0)) > 10000` && `y > 60`).
-- **Despawn:** `liveTime = 100t` (5s) + `20t` fade; or no player within `15m`; or any player within `expand(15,1,15)` with `flashlightOn && canSee && dot > 1.0 - 0.35 / dist` (Enderman stare cone!).
-- **Glitch & Damage (fixed!):** **Server-authoritative** LOS check within `expand(15,1,15)`: ramps per-player `glitchTick` (`0→80`, `glitchTimer = tick/80f`), plays `smiler_glitch`, sends Iris glitch signal, and deals `1.0f` damage/tick while `glitchTimer >= 0.25f` *(fixing upstream hysteresis typo and making it server-authoritative instead of trusting a raw C2S `"glitch"` packet)*.
+- **Visuals (NO BetterModel needed!):** Single **`ItemDisplay`** (`Billboard.VERTICAL` — Y-axis cylindrical only!, scale **`2.75 × 2.75`** blocks, `Brightness(15, 15)`), random 1 of 3 textures (`smiler1.png`, `smiler2.png`, `smiler.png`). Implement the **`30t` fade-in** (`opacity = age/30`) and **`20t` fade-out** (`opacity = (tick/30)*maxOpacity`, snapping `1.0 → 19/30`) by swapping **10 pre-baked alpha/brightness model frames**!
+- **Spawn Rules:**
+  - **Level 1 (`Level1Blackout`, `600t`):** Global `smilerSpawnDelay = 80`; when `< 0`, `1/10` chance per player at radius `15`, non-blocking spot, resets delay to `80` **only on successful spawn**; plays looping `smiler_laugh` (`0.5`). Immediately discards all Smilers when lights return `ON`.
+  - **Level 324:** Per-player every `80t` when `distSq((x,y,z), (0,64,0)) > 10000` (`>100m`) AND `y > 60` — **100% spawn attempt rate** (NO `1/10` roll!) at radius `15`.
+- **Despawn & Stare Dispel:** `liveTime = 100t` + `20t` fade (`finalTicks = 20`); OR no player within `15m`; OR any player in `expand(15, 1, 15)` with `flashlightOn && canSee && dot(lookDir, toSmilerDir) > 1.0 - 0.35 / dist`.
+- **Server-Authoritative Glitch & Damage (Fixed!):** Server checks `smiler.hasLineOfSight(player)` in `expand(15, 1, 15)` every tick: ramps `glitchTick` `0↔80` (`glitchTimer = tick/80f`), plays looping `smiler_glitch` (`vol = glitchTimer + 0.1f`), encodes `glitchTimer` into `worldDay` bits `8..12`, and deals `1.0f` **`theback:smiler`** damage/tick while `glitchTimer >= 0.25f` (fixing upstream's inverted `<= 0.75f` hysteresis bug and C2S trust exploit!).
 
 ### 9.3 Walker (`theback:walker`)
-- **Hitbox & Stats:** `2.0 × 2.0`, non-living/invulnerable summon-only entity (follows closest player within `100m` holding `Items.BONE` in main hand).
-- **Visuals & IK:** BetterModel `ItemDisplay` rig (import `walker.geo.json` via Blockbench → `.bbmodel`, verify in Phase 0; glowing `eyes` bone, **6-leg IK gait**: front `[0.7, 0.93, 1.98, 1.92, 2.0]` reach `7.53`; mid/rear `[0.7, 1.3, 2.1, 2.1, 1.98, 2.3]` reach `10.48`; offsets `(±2.984,0,1.219)`, `(±5.188,0,-1.25)`, `(±3.875,0,-3.875)`; plays `walker_footstep` vol `10.0`).
-- **Movement:** 26-ray obstacle avoidance (`3.0m`) + 26-ray surface tilting (`5.0m`), velocity capped at `speedSq < 16`.
+- **Hitbox & Stats:** `2.0 × 2.0`, invulnerable summon-only entity; follows closest player within `100m` holding `BONE` in main hand.
+- **BetterModel Rig (`walker.geo.json`, 52 bones, 47 cubes):** Preserve exact `±90°` local cube rotations so segments align along `+Z`; render `eyes` `ItemDisplay` at `Brightness(15, 15)` using **`walker.png`** UVs (NOT `walker_eyes.png`!). Drive `root` with `(yaw, pitch + 90, roll)` quaternion; compute `base_leg1..6` world anchors analytically from `root` transform!
+- **Server-Side 6-Leg `BendReachingIKChain`:** Front 1–2 (`[0.7, 0.93, 1.98, 1.92, 2.0]`, reach `7.53`), mid/rear 3–6 (`[0.7, 1.3, 2.1, 2.1, 1.98, 2.3]`, reach `10.48`), rest offsets `(±2.984375, 0, 1.21875)`, `(±5.1875, 0, -1.25)`, `(±3.875, 0, -3.875)`, `maxDist = 2.0`, `maxStandingStillDist = 0.2`, **9-ray ground probe fan** (1 straight along `-10*upDir` + 8 tilted rays in `upDirection` space), 4-tick parabolic steps (`a=2.0`), `walker_footstep` (`HOSTILE`, vol `10.0`).
+- **26-Ray Physics:** 26-ray obstacle avoidance (`3.0m`, fixing `/ 3 * 3` precedence bug optionally), 26-ray surface tilting (`5.0m`, `upDirection.nlerp(..., 0.6)`), velocity `rotVec * (dist * 0.01)` capped at `speedSq < 16`.
 
 ---
 
-## 10. World Events, Core Mechanics, Sessions & Complete Audio Spec
+## 10. Cutscene, Player Mechanics, World Events & Complete Audio Spec
 
-### 10.1 Level 0 Cutscene (Exact Timeline)
-1. Suffocation tick 1–39 (Overworld): `spb:glitch` loop; exiting wall cancels.
-2. Tick 40: durable inventory stash → clear inv → teleport to Level 0 → **spectator-locked invisible `ItemDisplay`/`ArmorStand` camera rail**:
-   - **Phase 1 (`pause`, `2900ms`):** `60t` black screen (`blindness` + glyph overlay), sounds paused.
-   - **Phase 2 (`Fall`, `7000ms`):** `spb:falling`, camera interpolates `(0.5, 220, 0.5) → (0.5, 27, 0.5)` (`easeInSine`), pitch `80→60→110`, yaw `0→120` *(note: vanilla packets cannot apply camera Z-roll)*.
-   - **Phase 3 (`BackroomsBySP`, `5000ms` after `2500ms` offset):** `50t` black screen, camera fixed `(3, 21, 1.5)`, yaw `5`, pitch `83`, title `"The Backrooms"` / `"A Mod By SpacePotato"`.
-   - **Phase 4 (`reset`):** `40t` black screen → detach spectator, `SURVIVAL`, place player at `(1.5, 22, 1.5)` inside Level 0, give `flashlight_off`.
+### 10.1 Level 0 Fall Cutscene (Exact 4-Phase Timeline — `cameraRotZ` Fixed!)
+> **Critical Upstream Verification:** In `GameRendererMixin.java` L70, `cameraRotZ` rotates around **`POSITIVE_Y` (YAW), NOT Z-roll**! Therefore vanilla spectator-camera packets can replicate **100%** of the cutscene camera angles, including the `+100°` yaw offset in `BackroomsBySP`!
+
+1. **Suffocation (`t=1..39` in Overworld):** Personal `theback:glitch` (`1.0, 1.0`); leaving wall sends stop-sound & resets. At `t=40`: durable inventory stash → clear inv → teleport to Level 0 `(1.5, 22, 1.5)` → lock into invisible spectator camera rail entity (`ItemDisplay` with `teleport_duration = 1` for silky smooth 20Hz interpolation; mute SVC if present).
+2. **Phase 1 — `pause` (`2900ms`):** `60t` (`3000ms`) black screen (pauses all sounds).
+3. **Phase 2 — `Fall` (`7000ms` = `140t`):** Play `theback:falling` (`1.0`). Camera starts `(1.5, 300, 1.5)` then interpolates:
+   - Position: `(0.5, 220, 0.5) → (0.5, 27, 0.5)` (`easeInSine`, 140t).
+   - Pitch (`RotX`): `80° → 60°` (`easeInOutSine`, 70t) → `110°` (`easeInOutSine`, 70t).
+   - **Effective Yaw (`RotY + cameraRotZ`):** `RotY: 0° → 120°` (`linear`, 140t) **+** `cameraRotZ: 20° → -20°` (`easeInOutSine`, 70t) → `0°` (`easeInOutSine`, 70t)!
+   - End (`7000ms`): `50t` (`2500ms`) black screen, snap camera to `(3, 21, 1.5, yaw=15, pitch=90)`.
+4. **Phase 3 — `BackroomsBySP` (`2500ms` black + `5000ms` title):** Fixed camera `(3, 21, 1.5)`, `pitch = 83°`, **effective `yaw = 5° + 100° = 105°`**! After the `50t` black screen ends, display Title `"The Backrooms"` (white) / Subtitle `"A Mod By "` (white) + `"SpacePotato"` (`GOLD`).
+5. **Phase 4 — `reset`:** `40t` (`2000ms`) black screen → detach spectator, set `SURVIVAL`, place at `(1.5, 22, 1.5)`, grant `flashlight_off` *(Paper adaptation since vanilla clients have no `R` flashlight keybind)*.
 
 ### 10.2 Exact Player Mechanics
-- **Stamina:** Range **`0..300`** (`15s` sprint at 20tps). Creative/spectator pinned `300`. Sprinting `-1/tick`; else `+1/tick` up to `300`. At `0`: `tired=true`, forces sprinting off, `addExhaustion(0.05f)/tick`, clears **only** when `stamina > 200`. **Speed modifier:** `MULTIPLY_TOTAL -0.2` (`0.8×` speed) whenever `(!sneaking && !sprinting) || tired` (removed when actively sprinting or sneaking while not tired!). Feedback: custom Unicode font stamina bar (0.2 scale feel, fades out after `1000ms` at `300`) via ActionBar.
-- **No-jump:** Set **`Attribute.JUMP_STRENGTH = 0`** inside Backrooms worlds unless `inWater || creative || spectator` (zero `PlayerMoveEvent` rubberbanding!). Restore original base value on exit/quit/disable.
-- **Visibility-to-entities:** Timer `15t` (moving unsneaked `-1/t`, sprinting `-2/t`; standing still resets to `15t`). At `<=0`: `visibleToEntity=true` for `20t`. Loud SVC voice (`>=0.8`) also flags `20t`.
-- **Carpet fall immunity:** Landing on `carpet_block` cancels fall damage (`0.0F`).
-- **Flashlight:** Right-click or `F` swap-offhand toggles `flashlight_off ↔ flashlight_on`. Blocked in Poolrooms & Infinite Grass with red message `"Your flashlight got wet. It no longer works"`, and during cutscene/blackscreen/capture. Plays `spb:flashlight_click` (vol `0.5`).
-- **Durable Session State Machine (crash & exploit safe):**
-  - Uses Paper `ItemStack.serializeAsBytes()` (full 1.21+ data components: main + armor + offhand) + atomic temp-file move.
-  - States: `ENTERING_FALL` → `ACTIVE` → `ESCAPED`.
-  - **Normal quit inside Backrooms:** **KEEP** Backrooms position & stashed Overworld backup (`ACTIVE`). Rejoining resumes cleanly inside Backrooms with zero item duplication!
-  - **Server shutdown/restart:** Do **NOT** restore Overworld items to players standing inside Backrooms! Persist `sessions.yml` cleanly.
-  - **Escape (`Inf Grass → Overworld`, `/spb leave`, or `/spb reset` evacuation):** Teleport to exit world **FIRST**, *then* restore full main+armor+offhand backup and remove session record!
+- **Stamina (`0..300`):** Config `stamina.backrooms-only: true` *(upstream runs globally; make Backrooms-only default so Overworld feels vanilla, with global toggle)*. Creative/Spectator pinned `300`. Sprinting `-1/t`, else `+1/t` up to `300`. At `0`: `tired=true`, forces sprint off, `addExhaustion(0.05f)/t`, clears at `stamina > 200` (`201`). Mirror `ContinuedSprintFix` (resume sprint automatically once `stamina > 200` if player didn't release sprint!).
+  - Speed modifier: `AttributeModifier(-0.2, MULTIPLY_TOTAL)` (`0.8×`) whenever `(!sneaking && !sprinting) || tired`.
+  - ActionBar Unicode stamina gauge fading linearly `0.25 → 0.0` **over `1000ms`** upon reaching `300`.
+- **No-Jump:** `Attribute.JUMP_STRENGTH = 0` inside Backrooms unless `inWater || creative || spectator` (zero rubberbanding!); restore on exit/quit/disable.
+- **Visibility-to-Entities:** Timer `15t` (moving unsneaked `-1/t`, sprinting `-2/t`; stationary resets to `15t`). At `<= 0`: `visibleToEntity = true` for `20t`. Loud SVC (`dbToPerc >= 0.8`) also flags `20t`.
+- **Carpet Fall Immunity:** `carpet_block` cancels `FALL` damage (`0.0F`).
+- **Acid Water:** In Poolrooms when `!isNoon()` (`timeOfDay == 0.25 || 0.75`), ANY entity touching water takes `1.0f/t` `theback:acid_water`.
+- **Flashlight:** Right-Click or `F` swap-offhand toggles `flashlight_off ↔ flashlight_on`. Always plays `theback:flashlight_click` (`0.5, 1.0`), **even when wet**! In Poolrooms & Infinite Grass, forces OFF and sends ActionBar `"Your flashlight got wet. "` (white) + `"It no longer works"` (`RED`). Blocked during cutscene/blackScreen/capture.
+- **Footsteps & Overworld-Safe Sound Suppression (Fixed Gap!):**
+  - Upstream volume split: walking **`0.15f`**, sprinting **`1.0f`**, falling **`1.0f`**; swim overrides `getSwimSound` → `theback:swim` (`+0.1f` vol).
+  - **The Vanilla Trap:** `sounds.json` overrides are global across dimensions, and vanilla clients play their own block step sounds client-side (no server packet to cancel!).
+  - **Clean Solution:** Because our full-cube Backrooms floors (`carpet_block`, `concrete6`, `pool_tiles`, `dirt`, `road`, `red_dirt`, `floor_tiling`, `pavement`) use **`note_block`** carriers (wood sound group), ONLY `block.wood.step` would double-play — **NOT** wool, stone, or grass! Even cleaner: use **`mushroom_stem` / `brown_mushroom_block` / `red_mushroom_block`** (also wood) OR accept silencing `block.wood.step` in `sounds.json` AND replaying vanilla `block.wood.step` server-side for players standing on wood in the Overworld (`distanceTracker`), while playing exact `carpet/concrete/grass_walk` (`0.15f`) & `_run` (`1.0f`) in Backrooms! Zero double-footsteps in Backrooms, 100% preserved wood/stone/wool/grass footsteps in Overworld!
 
-### 10.3 All 12 Active World Events (Initial delay `1800t` = 90s)
-Per-level `nextEventDelay()`: L0 `[1000,1500)`, L1 `[1000,1600)`, L2 `[500,800)`, Poolrooms `[800,1000)`, Inf Grass `[1000,1200)`, L324 `[1000,1200)`.
-- **L0 (`blackout` cap `<=2`):** `LightLevelBlackout` (`20t`, `lights_out`), `LightLevelFlicker` (`200t`), `Level0IntercomBasic` (`200t`/`800t` friend sequence: flicker `460`, off+`lights_out` `528`, on `656`, increments `intercomCount`), `Level0Music` (`980t` if `intercomCount>2` else intercom fallback).
-- **L1:** `Level1Blackout` (`600t` / 30s, `lights_out` → spawns Smilers every `80t` @ 1/10 → `lights_on` discards Smilers), `LightLevelFlicker` (`200t`), `Level1Ambience` (`1200t`, `level1_ambience1..4` distant `±300`).
-- **L2:** `Level2Warp` (`1200t`, sets `isWarping=true` → vertex Z-twist + `level2_warp_creaking_loop`), `Level2Ambience` (`200t`/`720t`, `Z ± 200` `creaking1/2` or `level2_ambience`).
-- **Poolrooms:** `PoolroomsSunset` (`200t`, `timeOfDay += 0.25`, 8s `easeInOutQuad` lerp; at `0.25`/`0.75` **water deals `1.0f` acid damage/tick**; plays `sunset_transition`/`midnight_transition`/`sunset_transition_end`), `PoolroomsAmbience` (`200t`, distant `splash1..2`/`drip1..2`).
-- **Inf Grass:** `InfiniteGrassAmbience` (`200t`, 50/50 far/near).
-- **L324:** `LightLevelFlicker` (`200t`), `ScreechSoundEvent` (`200t`, only when **0** players have `y > 60`, plays `walker_screech` distant).
+### 10.3 All 12 Active World Events (Initial Delay `1800t` = 90s)
+Per-level `nextEventDelay()` (exclusive upper): L0 `[1000,1500)`, L1 `[1000,1600)`, L2 `[500,800)`, Poolrooms `[800,1000)`, InfGrass `[1000,1200)`, L324 `[1000,1200)`.
+- **L0 (`blackoutCount <= 2`):**
+  - `LightLevelBlackout` (`20t`, `lights_out` vol `100.0`): **Upstream Latch Ruling:** Upstream intentionally latches loaded `fluorescent_light`s OFF permanently (no `lights_on` sound, `duration=20t`, capped at 2× per world). Preserve exact permanent-latch behavior by default (`events.level0-permanent-blackout-latch: true`), with optional timed-blackout (`600t` + `lights_on`) toggle for persistent public servers!
+  - `LightLevelFlicker` (`200t`, `FluorescentLight` `rand[1..5]t`, `ThinFluorescentLight` `rand[1..7]t`).
+  - `Level0IntercomBasic` (`200t` / `800t`): `count<=1` 50/50 `basic1/2`; `==2` `reversed`; `>=3` 100% `friend` (`800t`: `t=460` `FLICKER`, `t=528` `OFF`+`lights_out`, `t=656` `ON`). Plays via **`playSoundWithRandLocation` (5 packets/player at `y=25, ±20`, vol `100.0`)**. Increments `intercomCount`.
+  - `Level0Music` (`980t` if `intercomCount > 2`: 1/3 each `creepy_music1/2`/`far_crowd`; else `200t` intercom fallback).
+- **L1:**
+  - `Level1Blackout` (`600t`, `lights_out` → Smiler spawn loop every `80t`, `1/10` per player, resets delay on success, plays `smiler_laugh` → `lights_on` discards Smilers).
+  - `LightLevelFlicker` (`200t`), `Level1Ambience` (`1200t`, 1/4 `level1_ambience1..4` distant `±300` vol `1000.0`).
+- **L2:**
+  - `Level2Warp` (`1200t`, sets `isWarping=true` — **fixing upstream's missing sync!** — encodes `warpAngle` in `worldDay` bits `0..7` + looping `level2_warp_creaking_loop` vol `0.9` fading `-0.01/t`).
+  - `Level2Ambience` (`200t`/`720t`, 1/3 `creaking1`, 1/3 `creaking2`, 1/3 `level2_ambience` at `Z ± 200` vol `1000.0`; fix `/backroomsevent ambience` bug!).
+- **Poolrooms:**
+  - `PoolroomsSunset` (`200t`, `timeOfDay += 0.25` wrapping `1.0→0.0`, `8000ms` `easeInOutQuad` smooth `worldTime` update; plays `sunset_transition` at `0.0`, `midnight_transition` at `0.25` & `0.5`, `sunset_transition_end` at `0.75`; **`isNoon()` is `true` at `0.0` AND `0.5` midnight**, `false` + acid water at `0.25` & `0.75`!).
+  - `PoolroomsAmbience` (`200t`, 1/4 `splash1/2`, `drip1/2` distant `±300`).
+- **InfGrass:** `InfiniteGrassAmbience` (`200t`, 50/50 distant `_far` vs local).
+- **L324:** `LightLevelFlicker` (`200t`), `ScreechSoundEvent` (`200t`, only when **0** players have `y > 60`, distant `walker_screech`).
 
-### 10.4 Complete 65-Event `sounds.json` Inventory (`143 .ogg` files)
-- **Utility (5):** `silence`, `flashlight_click`, `zoomin` *(unused)*, `zoomout` *(unused)*, `emergency_light_alarm`
-- **Cutscene/Death (3):** `falling`, `glitch`, `noescape`
-- **Lights (5):** `fluorescent_light` (hum1), `fluorescent_light2` (hum2), `lights_out`, `lights_on`, `light_blink` (fix duplicate `light_blink8`!)
-- **L1/General (5):** `ambience`, `level1_ambience1..4`
-- **L0 Events (7):** `intercom_basic1`, `intercom_basic2`, `intercom_reversed`, `intercom_friend`, `creepy_music1`, `creepy_music2`, `far_crowd`
-- **L2 (6):** `water_pipe`, `gas_pipe`, `creaking1`, `creaking2`, `level2_ambience`, `level2_warp_creaking_loop`
-- **Poolrooms (10):** `swim`, `poolrooms_ambience_noon`, `poolrooms_ambience_sunset`, `poolrooms_splash1..2`, `poolrooms_drip1..2`, `sunset_transition`, `midnight_transition`, `sunset_transition_end`
-- **Inf Grass & L324 (4):** `infinite_grass_ambience`, `wind_tunnel_ambience`, `infinite_grass_soundevent`, `infinite_grass_soundevent_far`
-- **SkinWalker (10):** `skinwalker_ambience`, `skinwalker_sniff`, `skinwalker_footstep`, `skinwalker_chase`, `skinwalker_notice`, `skinwalker_bone_crack`, `skinwalker_bone_crack_long`, `skinwalker_reveal`, `jumpscare`, `skinwalker_release`
-- **Smiler & Walker (4):** `smiler_laugh`, `smiler_glitch`, `walker_footstep`, `walker_screech`
-- **Footsteps (6):** `carpet_walk`, `carpet_run`, `concrete_walk`, `concrete_run`, `grass_walk`, `grass_run` *(Note: suppress vanilla block step sounds via carrier `silence` or resource-pack sound overrides only inside Backrooms worlds — never break Overworld wool/stone/grass footsteps globally!)*
-
----
-
-## 11. Deep Dive: Porting Veil's Custom Shader Pipeline to Iris 1.21.11
-
-> **This is the hardest and most important section of the entire project.** Every formula below comes verbatim from `spb-revamped`'s 90 Pinwheel files and 21 Java render classes.
-
-### 11.1 What Actually Created the Original Mod's "Cinema" Look
-**Critical fact:** *SP-Backrooms Revamped* does **NOT** use CRT scanlines, tracking bars, heavy black vignette, or idle pixelation. What ACTUALLY gave it its surreal photorealism:
-1. **75-step Parallax Occlusion Mapping (POM) + normal mapping** on 10 block sets (`carpet`, `ceiling_tile`, `concrete11`, `bricks`, `chain_fence`, `wooden_crate`, `road`, `floor_tiling`, `pavement`).
-2. **Real deferred Point/Area lights** (warm yellow `(255,240,100)` L0 fluorescent tubes r=13, cool blue-white thin tubes r=18, downward `60.4°` Poolrooms ceiling spots, spinning red `50°` emergency lights) **plus zero vanilla block light clutter**.
-3. **Single `2048×2048` distorted shadow map** (`bias0 = 0.95`, Level 0 ceiling clip `y > 9`, Poolrooms dynamic sun angle) with 7×7 rotated PCF & DDA raymarched light shadows!
-4. **Screen-Space Reflections (SSR)** everywhere it matters: Poolrooms water (refraction + 3-tap scrolling normals + 175-step SSR + sun specular + triplanar caustics), **Level 1 & Level 324 wet floor puddles** (two-scale noise mask, sharp + rough SSR), and glossy blocks (`plastic`, `red_metal_casing`, `window`, `floor_tiling`, `pool_tiles`).
-5. **Real Volumetrics:** Poolrooms 150-step sun shafts, Level 1 `y=21.75` drifting 3D-noise floor mist, and Level 324's **9 exact hardcoded gas-station light cones** (`atan(0.5) ≈ 26.57°`).
-6. **High-threshold 5-octave bloom (`>= 1.0`)**, subtle horizontal CA (`0.003 * |uv.x - 0.5|`), **velocity motion blur** (`prevViewMat/prevProjMat`), **perspective-zoomed barrel distortion** (`1 / mix(1.0, 0.70, DistortionStrength)`), and **subtle YUV grain (`±0.05`) + rare white specks (`0.006%`) + scrolling `vhs_noise.png` chroma noise (`0.018`)**.
-7. **Level 2 Z-twist vertex warp** (`dist * 0.03 * sin(warpAngle * 200.0)` around `(0.5, 21.5, 0)`) and **dual-cone slerped Flashlight** (`14.32°` tight core + wide spill, distance `25`).
-8. **Procedural Poolrooms sky** (`SkyColor=(0.42,0.85,1.1)`, `SkyColor2=(1.0,0.8,0.2)`, dual clouds, sun disc/halo, stars, sunset cycle).
-9. **3D windswept grass** (`Infinite Grass` h=`1.0`, `L324` h=`1.5` excluding roads/gas station) and **boid bird flocks** (`Infinite Grass`).
-
-### 11.2 Zero-Mod Server → Iris Signaling Protocol (How Paper Controls Iris!)
-Without ANY client mod, Iris exposes these exact native channels:
-
-| Signal Channel | Type / Range | Used For | Scope / Caveat |
-|---|---|---|---|
-| **`dimension.properties`** + `theback:*` custom dimensions | Exact ID match | Switches shader folder per level (`level0/`, `level1/`, `level2/`, `poolrooms/`, `infinite_field/`, `level324/`, `overworld/`). **Zero Overworld pollution!** | Verify `ViaBackwards` fallback via wildcard + biome/time check. |
-| **`player.setPlayerTime(v, false)` → `worldTime`** | `0..23999` (~14.5 bits!) | **In `has_skylight: false` levels (L0, L1, L2):** private per-player packed state! Pack: `warpAngle` (8 bits), `glitchTimer` (4 bits), `overlayState` (3 bits: `0=none, 1=black, 2=youCantEscape, 3=jumpscareBlack, 4=creepyFace1, 5=creepyFace2, 6=staticFade`). **In Poolrooms:** actual `sunsetTimer` (`0..23999` mapped smoothly!). | Must verify in Phase 0 that omitting `fixed_time` lets `setPlayerTime` update `worldTime` cleanly with zero vanilla lighting artifacts on L0/L1/L2! |
-| **`item.properties` → `heldItemId` / `heldItemId2`** | `int` | Maps **base item registry IDs** (`carrot_on_a_stick` = `flashlight_off`, `warped_fungus_on_a_stick` = `flashlight_on`) — *not* `custom_model_data` floats! Verify `Old Hand Lighting` offhand fallback behavior in Phase 0. | Works on ALL GPUs including macOS! |
-| **`block.properties` → `mc_Entity`** | `int` per blockstate | Restores complete `BlockIdMap` (`15, 18, 19, 20, 22, 23, 24, 25, 26`) + emitter IDs (`100..110`) + ON/OFF state (`sea_lantern` vs `white_concrete`, button twins) + PBR block flags! | Essential for emitter voxelization & SSR/puddle/fog guards. |
-| **`voxelizeLightBlocks = true`** + **`shadow.culling = reversed`** | Built-in Iris (`ShaderDoc`) | Renders each invisible `minecraft:light` block as a **single centered degenerate quad** with its block ID, UV=`0`, and **`lmcoord.xy` = light emission level**! | Used in `shadow`/`shadowcomp` to track **other players' flashlights** & thin tubes. |
-| **`lightningBoltPosition`** | **`vec4`** (`.w == 1.0` active, `vec4(0.0)` inactive!) | Iris-exclusive built-in player-space position of active lightning bolt (random bolt if multiple). Drives `isLightning` flash / cutscene static impulse! **Never declare as `vec3`!** | Packet-spawned visual bolt near player (`y > 20`). |
-| **`darknessFactor`** / **`blindness`** | `float 0..1` | Smooth blackout fade (`blackScreen`) and glitch/panic darkening for both vanilla AND Iris clients! | Iris overrides harsh vanilla Warden pulse with clean cinematic blackout. |
-| **`rainStrength`** | `float 0..1` | Level 324 permanent storm & rain slant (`RAIN_TILT = 2.0`). | Client-side storm weather packet in L324. |
-| **`gbufferPreviousModelView` / `Projection` / `previousCameraPosition`** | Iris built-ins | Exact velocity-based motion blur + flashlight camera-inertia lag! | Replaces `PreviousUniforms.java` completely! |
-
-### 11.3 Complete Veil → Iris Stage Mapping & Effect Recipes
-
-#### Pipeline Framebuffers (Upgrade `RGBA8` → **`RGBA16F` HDR**!)
-| Iris Buffer | Format | Holds | Replaces Veil FBO |
-|---|---|---|---|
-| `colortex0` | `RGBA16F` | Scene HDR color (ping-pong through `deferred` → `composite` → `final`) | `minecraft:main`, `mixed`, `everything_*` |
-| `colortex1` | `RGBA16F` | G-buffer world/view normal + encoded specular/roughness/porosity | `veil:opaque` sampler 2 |
-| `colortex2` | `RGBA8` | G-buffer raw albedo (pre-lighting) + `matId` packed in alpha (`BlockIdMap` / 255!) | `veil:opaque` sampler 1 + 3 |
-| `colortex3` | `RGBA16F` | Lightmap / emissive / volumetric light accumulation | `veil:opaque_light`, `light_cones` |
-| `colortex4` | `R8` / `RG16F` | SSAO + water mask | `ssao`, `water` |
-| `colortex5` | `RGBA16F` | Bloom mip pyramid / highlights | `highlights`, `highlight_blur` |
-| `shadowtex0` / `shadowtex1` | `2048×2048` depth | Single distorted shadow map (`bias0 = 0.95`) + translucent-free depth | `spb-revamped:shadowmap` |
-| `SSBO` / `image3D` *(GL 4.3 only)* | Compute buffer | Voxelized emitter positions (fluorescent/thin/tiny/ceiling/emergency lights) + shadow volume | Veil `LightRenderer` instance buffers |
-
-#### Effect-by-Effect Exact Recipes
-1. **LabPBR 1.3 + 75-Step POM (`gbuffers_terrain.fsh`):**
-   - Decode `_n.png` (XY normal, **A = height**) and `_s.png` (R smoothness, G F0, B porosity/SSS, A emissive).
-   - **High/Cinema:** Exact parallax occlusion raymarch along view tangent dir (up to `75` steps, per-block `depthMultiplier` from `PbrRegistry`: `concrete11=0.4`, `bricks=0.45`, `chain_fence=0.21`, `wooden_crate=0.9`, `road/floor_tiling/pavement=0.37`), **fixing** old Veil UV zoom scale bugs cleanly using block-atlas tile UVs!
-   - **Medium/macOS/Perf:** Flat normal-mapping (1 tap, zero raymarch).
-   - Write `matId` (`BlockIdMap`) cleanly to `colortex2.a`.
-2. **Deferred Fluorescent / Area / Emergency Lights (`shadowcomp` + `deferred.fsh`):**
-   - **GL 4.3 (`Cinema` / `High`):** In `shadowcomp` (with `shadow.culling = reversed`, `voxelDistance = 48–64`), collect every emitter block tagged by `block.properties` (`fluorescent_light`, `thin_fluorescent_light`, `tiny_fluorescent_light`, `ceiling_light`, `emergency_light`) into a fixed-cap **SSBO emitter list** (e.g., 256 nearest lights sorted/bucketed per frame!) OR stamp directly into a **`64×32×64` 3D radiance/occlusion voxel grid**! Then `deferred.fsh` evaluates exact Veil colors/radii/angles:
-     - `fluorescent_light`: PointLight `(1.0, 0.941, 0.392)`, `radius = 13`, `y - 1`
-     - `thin`/`tiny_fluorescent_light`: PointLight `(0.784, 0.784, 1.0)` (L0/L2) or `(0.686, 0.686, 1.0)` (Poolrooms), `radius = 18` *(fixing upstream's 0–255 unnormalized bug & switch fallthrough!)*
-     - `ceiling_light` (Poolrooms): downward `AreaLight` `60.4°`, `distance = 15`, `brightness = 2.58`
-     - `emergency_light` (`red_light=true`): 2 rotating red `50°` `AreaLight`s (`worldTime`/`frameTimeCounter` × `20°/t`, `+180°`) + red `PointLight` `r=15`!
-     - Shadows: **FIXED `ddaRayMarch`** (`stepSizes` unsigned positive!) tracing the voxel occlusion grid (`20–32` steps) — zero `NaN`, soft blue-noise jittered penumbra!
-   - **GL 4.1 Fallback (`macOS` / `Medium` / `Perf`):** Use Iris lightmap + **emissive screen-space bounce / bloom** + per-level lightmap tinting (warm yellow L0, cold industrial L1/L2, teal-white Poolrooms) + local LabPBR specular highlight estimation. Compiles cleanly on OpenGL 4.1 Core with **zero SSBOs/compute**!
-3. **Dual-Cone Flashlight (`deferred.fsh`, ALL GPUs including macOS!):**
-   - Active when `heldItemId == ID_FLASHLIGHT_ON || heldItemId2 == ID_FLASHLIGHT_ON`.
-   - Exact upstream feel: **wide spill cone** + **tight core cone (`angle = 0.25 rad ≈ 14.32°`)**, `distance = 25`, smooth quadratic/no-cusp attenuation, **LabPBR GGX specular reflection** off carpet/wet concrete/tiles/pipes!
-   - Camera lag/sway: smooth direction offset using frame delta between `gbufferModelViewInverse` and `gbufferPreviousModelViewInverse`!
-   - Screen-space contact shadow march (`16` depth steps) so flashlight doesn't shine cleanly through foreground walls!
-   - **Other players' flashlights:** Illuminated via server-side leased `minecraft:light` blocks (`voxelizeLightBlocks = true`) + vanilla lightmap.
-4. **Shadow Map (`shadow.{vsh,fsh}`):**
-   - `shadowMapResolution = 2048`, single ortho map (`halfPlane = 160`, `near = 0.05`, `far = 256`), `distort()` (`bias0 = 0.95`, `bias1 = 0.05`, Z × `0.2`).
-   - Level 0 ceiling clip: `if (worldPos.y > 9.0) discard;` / `gl_ClipDistance[0]`, sun angle fixed `90°`.
-   - Poolrooms dynamic sun angle matching `PoolroomsDayCycle` (`85°→160°→200°→70°→220°→20°→85°`) and `shadowColor` (`white → (0.941,0.816,0.580) → (0.3,0.3,0.580)`).
-   - 7×7 rotated PCF (`SHADOW_SAMPLES = 3`, `SHADOW_STRENGTH = 0.5`, NdotL wrap `0.2..1.0`, gamma `2.2`/`1/2.2`).
-5. **SSAO (`deferred1.fsh` → `colortex4.r` + bilateral blur):**
-   - Execute in **UNDISTORTED view space** (so halos never misalign with barrel distortion).
-   - Radius `0.5`, 10 hemisphere samples (`SSAOSamples` distribution) rotated by `rnoisedir.png`, skip sky (`depth >= 0.9999`), hands, entities, and `pool_sky` (`matId == 15`).
-   - Bilateral depth-aware blur (never bleeds dark halos across doorway edges!).
-6. **Procedural Poolrooms Sky (`gbuffers_skybasic` + `sky.glsl`):**
-   - Exact `SkyColor = vec3(0.42, 0.85, 1.1)`, `SkyColor2 = vec3(1.0, 0.8, 0.2)`, sunset red `vec3(0.9921, 0.3686, 0.3254) - 0.1`.
-   - Dual-layer clouds (`clouds1.png` **or** `puddle_noise.png` + `clouds2.png`), sun disc (`smoothstep(0.998, 1.0)`), halo (`0.7..1.0 × 0.6`), stars (`stars.png`), exact piecewise `sunsetTimer` curve!
-7. **Poolrooms Water (`gbuffers_water` + `composite0.fsh`):**
-   - Refraction distortion (`0.02`), 3-tap scrolling `water_normal.png`, teal tint `vec3(0.0, 1.2, 1.2)`, **175-step SSR** (progressive step + edge fade `smoothstep(0.4, 0.55)`), sunset/sunrise tint shift, sun specular `pow(dot, 100.0) * 5.0`, **triplanar caustics** (`caustics3.png`, 2 scrolling layers, masked by `shadow >= 1.0`).
-   - Note: For `LEVEL324`, dim water `× 0.2`.
-8. **Wet Puddles & Glossy Block Reflections (`composite0.fsh`, `puddles.glsl`):**
-   - Exact Level 1 (`y = 21`, gates `0.5 / 0.8 / 0.85`) and Level 324 (`y = 1` w/ **16 exact puddle centers**, gates `0.4 / 0.7 / 0.75`; `y = 65` excluding gas station interior `z ∈ (0,27), x ∈ (33,56)`, gates `0.4 / 0.9 / 0.95`).
-   - Two-scale puddle noise (`puddle_noise.png` `0.02×0.8` + `puddle_noise2.png` `0.5×0.8`), sharp SSR (`jitter = 0.02`) + rough SSR (`jitter = 0.4`) + wet darkening (`-0.015`).
-   - Glossy blocks (upward normals, sky/entity excluded): `pool_tiles (18)`, `plastic/pillar (22)`, `red_metal_casing (23)`, `window (25)`, `floor_tiling (26)` — fix upstream's `mix()/strength` darkening bug!
-9. **Volumetrics (`composite1.fsh`):**
-   - **Poolrooms sun shafts:** 150-step Bayer-dithered march (`0.01` lit / `0.2` unlit), cap `brightness <= 0.2`, tinted by `shadowColor`. *(Reduce steps to 48 on Medium/Perf!)*
-   - **Level 1 volumetric floor mist:** SDF plane `y - 21.75`, march `<= 100` steps + `0.1` inside mist using 3D-interpolated `super_noise.png`, color `vec3(0.8)`, max `50m`.
-   - **Level 324 gas-station light cones:** Only when `camY > 40`. Exact **9 positions**: `(10.5,71.5,13.5)`, `(10.5,71.5,21.5)`, `(22.5,71.5,5.5)`, `(10.5,71.5,5.5)`, `(22.5,71.5,13.5)`, `(22.5,71.5,21.5)`, `(31.5,70.5,23.5)`, `(31.5,70.5,13.5)`, `(31.5,70.5,3.5)`. Cone half-angle `atan(0.5) ≈ 26.57°`, plus ground haze near `(13, 12)` below `y=66`.
-   - **Linear level fog (sky-safe! skip `depth >= 0.9999`!):** `infinite_field`: `linear_fog(-10, 90, vec3(0.8))`; `level324`: `linear_fog(-10, 90, vec3(0.0))` *(and **warm subtle gloom** on L0, dark haze on L1/L2, cool haze on Poolrooms matching upstream's actual lightfall — NOT pitch-black `vec3(0)` on Level 0!)*.
-   - **Lightning bypass:** When `lightningBoltPosition.w > 0.5`, flash unshadowed/unfogged albedo (matching upstream `isLightning == 1`)!
-10. **HDR Highlights & True 5-Octave Bloom (`composite2..4.fsh`):**
-    - Threshold `dot(rgb, (0.2126, 0.7152, 0.0722)) >= 1.0`.
-    - **Proper separable Gaussian/Kawase 5-level downsample→upsample bloom** (fixes upstream's `texelBlur` `/81×25` + `i/5 == 0` bugs!).
-    - Horizontal chromatic aberration: `0.003 * |uv.x - 0.5|`.
-11. **Authentic VHS Post & Velocity Motion Blur (`final.fsh`):**
-    - **Perspective-zoomed aspect-corrected barrel distortion** (`zoom = 1.0 / mix(1.0, 0.70, DistortionStrength)`, single pass ONLY!).
-    - **Velocity motion blur:** Iris `gbufferPreviousModelView`, `gbufferPreviousProjection`, `previousCameraPosition` (skip hand depth; configurable taps `8/16/32`, slider `MotionBlurStrength = 0.5`).
-    - **Authentic VHS noise (NO forced scanlines/tracking bars/black vignette!):**
-      - Multiplicative YUV hash grain `±0.05`
-      - Rare white impulse specks `+10.0` (clamped to HDR/tonemap) at `0.006%` probability (`step(0.99994, hash12(...))`)
-      - Scrolling chroma U/V noise from `vhs_noise.png` (`× 0.018`)
-    - Optional `shaders.properties` toggles (default **OFF** for 1:1 fidelity): `SCANLINES`, `TRACKING_BARS`, `VIGNETTE`.
-12. **Glitch Pass & Level 2 Z-Twist Warp:**
-    - `glitchTime == 0` → **zero distortion, zero pixelation**! When `> 0`: `octave` horizontal jitter, barrel warp, pixelation `1000→700`, CA `0.005 * glitchTime`.
-    - `gbuffers_terrain.vsh` & `gbuffers_entities.vsh` (L2 only): `pos.z * 0.03 * sin(warpAngle * 200.0)` rotated around `(0.5, 21.5, 0.0)`.
-13. **3D Grass & Boid Birds (Honest Iris Adaptation!):**
-    - Iris does **NOT** expose Veil's arbitrary `VertexBuffer#glDrawElementsIndirect` draw call into the G-buffer.
-    - **3D Grass (`Cinema`/`High` Windows/Linux — NOT default on `macOS`!):** Iris officially supports `.gsh` in `gbuffers_terrain.gsh` (`ShaderDoc`), so emit tapered double-sided windswept grass blades per `grass_block`/`dirt` top face in `infinite_field` (h=`1.0`, green gradient `(0,0.3,0) → (0.6,0.7,0)*0.8`) and `red_dirt` in `level324` (h=`1.5`, dry rust gradient `(0.3,0.2,0.1) → (0.4,0.2,0)*0.8`, excluding roads & gas station interior!), distance-culled at `90m`, wind via `puddle_noise.png`! **macOS warning:** Apple's frozen OpenGL 4.1 drivers are fragile with terrain geometry shaders + Sodium, so **`gbuffers_terrain.gsh` MUST be omitted/disabled in the `macOS`/`Performance` pack/profile!**
-    - **Boid Birds (`infinite_field`):** Procedural animated sky-pass silhouette flock in `gbuffers_skybasic.fsh` (zero entity overhead, works on ALL GPUs including macOS!), with optional sparse packet `ItemDisplay` birds for vanilla players.
-14. **SkinWalker Jumpscare / `youCantEscape` / Distorted Head / `StaticTimer`:**
-    - Encoded via Level 0 `worldTime` channel → `final.fsh` renders `you_cant_escape.png` + `octave` RGB split, `creepy_face1.png`, `creepy_face2.png` + `Rand` jitter, and `StaticTimer` noise.
-    - Vanilla clients simultaneously receive the same visuals via **resource-pack Unicode font glyph `Title` overlays**!
-
-### 11.4 Hardware Profiles & `shaders.properties` Contract
-| Profile | OpenGL Req | Key Features Enabled |
-|---|---|---|
-| **`Cinema` (Default Win/Linux)** | **4.3+** | 75-step POM, SSBO/3D-grid deferred fluorescent/area/emergency lights + DDA shadows, 2048px shadows, full SSR water/puddles/blocks, 150-step sun shafts, L1 mist, 9 cones, 5-octave HDR bloom, 32-tap motion blur, 3D grass, VHS grain/chroma |
-| **`High`** | 4.3+ | 32-step POM, 16-sample deferred lights, 1024px shadows, SSR water/puddles, 64-step shafts, 16-tap motion blur |
-| **`Medium` / `macOS`** | **4.1 Core** | **Zero `.csh` / Zero SSBO / Zero `gbuffers_terrain.gsh`!** Normal maps (no POM), lightmap + bloom emissive glow, local dual-cone flashlight, 1024px shadows, SSR water/puddles, bilateral SSAO, VHS grain/chroma |
-| **`Performance`** | 4.1 Core | Flat PBR normals, no `.gsh`/SSR/volumetrics/motion blur, clean lightmap + bloom + flashlight + VHS grain |
-
-*(Every `#version 430` / compute shader / `shadowcomp` / `.gsh` stage is selected statically by Iris at pack load, not dynamically toggled by GL version — so plan **two clean shader pack zips**: `TheBack-Shaders-Cinema-GL43.zip` [Windows/Linux] and `TheBack-Shaders-Compat-GL41.zip` [macOS/low-end, zero `.csh`/SSBO/`.gsh`], sharing the exact same `/lib/` GLSL source at build time!)*
-
-### 11.5 Shader Engineering Guardrails (Avoid Common Iris Port Pitfalls)
-- ❌ Never put Level 0 & Level 324 in the same `worldTime >= 15000` fog branch.
-- ❌ Never duplicate logic across `composite.fsh`, `world0/`, `world-1/` — use `#include "/lib/..."`.
-- ❌ Never compute SSAO on undistorted UVs and multiply onto barrel-distorted color.
-- ❌ Never apply barrel distortion twice (`composite` + `final`), or skip aspect ratio correction.
-- ❌ Never apply constant pixelation (`glitchTime > 0.001`) when idle.
-- ❌ Never crush vignette corners to pure black or fog sky pixels (`depth >= 0.9999`).
-- ❌ Never declare `lightningBoltPosition` as `vec3` (it's **`vec4`**, check `.w`).
-- ❌ Never pollute vanilla Overworld with Backrooms fog or VHS (unless user enables option).
-- ❌ Never ship `#version 120` legacy spaghetti without `shaders.properties` profiles & `glslangValidator` CI across every macro combination.
-- ❌ Never pack LabPBR height into `_s.png` alpha (it belongs in **`_n.png` alpha**!).
-
-### 11.6 Honest 1:1 Fidelity Scorecard
-| System | With Paper + RP Only (Vanilla) | With Paper + RP + Iris | Gap Remaining (Mod-Only) |
-|---|---|---|---|
-| Worldgen & 6 levels | **~99–100%** | **~99–100%** | Exact quirks configurable |
-| Portals, transitions, L324 | **~98%** | **~98%** | — |
-| 74 blocks, audio, crates | **~90–95%** | **~95–98%** | Minor carrier hitbox limits |
-| SkinWalker / Smiler / Walker | **~85–90%** (BetterModel) | **~90–95%** | SVC mimicry needs optional SVC plugin; ESC Disconnect text can't change |
-| PBR / POM / Reflections / Water | **~25%** (flat textures) | **~92–98%** | — |
-| Fluorescent / Area / Spot Lights | **~55%** (vanilla block light) | **~85–95%** (GL 4.3) / **~70%** (macOS) | Distant light count capped by budget |
-| Flashlight | **~60%** (leased light blocks) | **~95%** (local cone + other players' blocks) | Other players' directional cones approx. |
-| Volumetrics, Sky, Mist, 9 Cones | **~15%** | **~95–100%** | — |
-| VHS, Bloom, Motion Blur, Glitch, Warp | **~10%** (glyph overlays) | **~95–100%** | — |
-| Grass & Boid Birds | **~10%** | **~80–90%** | Geometry-shader grass + sky flock vs compute indirect |
-| Camera Z-Roll / Disable F3 / Hide HUD | **~30%** | **~40%** | True camera roll & blocking F3 require client mod |
+### 10.4 Complete Audio System & Server-Emulated Looping Ambience
+- All **65 `sounds.json` keys** / **143 `.ogg` files** validated at startup (deduping `light_blink8`'s 2 duplicate entries).
+- **Server-side looping ambience manager (`AmbienceScheduler`):** Since vanilla clients can't run custom `MovingSoundInstance` loops, the plugin tracks exact `.ogg` clip durations (read at build time into `sound-durations.json`) and re-triggers per-player ambient/positional loops seamlessly with `stopSound` on transition/blackout/jumpscare:
+  - `ambience` (L1/L2, v=`0.5`), `water_pipe` (L2 `(1.5, 20.5, pz)`, v=`0.3`), `gas_pipe` (L2 `(1.5, 22.5, pz)`, v=`0.1`), `level2_warp_creaking_loop` (L2 warp, v=`0.9`), `poolrooms_ambience_noon` / `_sunset` (v=`0.5`), `smiler_laugh` (L1 blackout, v=`0.5`), `smiler_glitch` (v=`glitchTimer + 0.1`), `infinite_grass_ambience` (InfGrass + L324 `y > 20`, v=`0.85`), `wind_tunnel_ambience` (L324 `y < 20`, v=`0.85`), `fluorescent_light` (nearest ON L0 bulb `<16m`, v=`0.4`), `fluorescent_light2` (nearest ON thin/tiny bulb `<15m`, v=`0.2`), `emergency_light_alarm` (`<80m`, v=`10.0`), `skinwalker_chase` (v=`100.0`).
 
 ---
 
-## 12. Automated Verification & Real-Client Release Gates
+## 11. Deep-Dive: Porting Veil's Photorealistic Pipeline to Iris `1.21.11` (The Cinema Core)
 
-Every phase must pass objective gates before advancing:
-1. **Artifact size budgets:** Plugin jar **`< 5 MB`**; each of the 3 resource pack zips (`v1_21_9_plus`, `v1_21_4_to_8`, `Legacy`) **`< 25 MB`** (target `< 15 MB`); each shader pack zip `< 5 MB`.
+> **This section is the heart of TheBack.** Every single constant, equation, texture scale, light color, and quirk below was extracted line-by-line from `upstream/`'s 90 Pinwheel shaders and 21 Java render classes, then mapped onto **verified Iris `1.21.11` ShaderDoc APIs** (`shaders.properties`).
+
+### 11.1 What Actually Created Found Footage's Photorealistic "Cinema" Look
+Prior attempts (like `LiteBedrock`) failed because they slapped generic CRT scanlines, dark vignettes, and flat block textures onto vanilla lighting. **Here are the ACTUAL 10 mathematical ingredients that made `spb-revamped` look jaw-droppingly real:**
+1. **Multi-Block World-Space PBR Tiling (`mod(worldPos, Zoom) / Zoom`):** Concrete (`zoom = 8.0`), Road (`8.0`), Pavement (`8.0`), Floor Tiling (`8.0`), Bricks (`5.0`), Chain Fence (`2.8`), and Carpet (`1.25`) do **NOT** repeat every 1×1 Minecraft block! They span **5×5 to 8×8 blocks** continuously across walls and floors using `accurateuv.glsl`, completely erasing Minecraft's blocky grid!
+2. **75-Step POM + Normal Mapping** on 7 deep materials (`concrete11`, `bricks`, `chain_fence`, `wooden_crate`, `road`, `floor_tiling`, `pavement`) + normal-only PBR on `carpet_block` and `ceiling_tile` (`enableHeight = false`!), with depth self-shadowing `(1.0 - dist * 5.0)`.
+3. **Zero Vanilla Light Clutter + True Deferred Point & Half-Lambert Area Lights:**
+   - **PointLights (`point.fsh`)** use clamped Lambertian + a subtle `10%` additive specular floor: `albedo * diffuseColor * 0.9 + diffuseColor * 0.1`.
+   - **AreaLights (`area.fsh` — Flashlight, Poolrooms CeilingLight, EmergencyLight)** use **Half-Lambert** `(dot(N, L) + 1.0) * 0.5` — giving the flashlight and overhead pools their soft, wrap-around cinematic bounce!
+   - **Exact Effective HDR Light Colors:** L0 warm yellow `(1.0, 0.9412, 0.3922)` r=13; L0/L2 **HDR blue thin tubes `(1.0, 1.0, 1.275)`** r=18; Poolrooms thin tubes `(0.6125, 0.6125, 0.8925)` r=18; L1 thin tubes `(0.612, 0.612, 0.612)` r=18; L0 emissive unlit `vec4(1,1,1,1)` bulb geometry + `Mat 19` pure-red `(1,0,0,1)` Emergency Lights driving bloom!
+4. **Hard-Edged & Raymarched Light Shadows:** Level 0 lights cast crisp maze-wall shadows (upstream: top-down 2048px heightmap + 20-step DDA; **Iris upgrade: true 3D `128×64×128` voxel occupancy DDA**!). Poolrooms casts dynamic sun shadows (`2048×2048` distorted `0.95` + 7×7 rotated PCF).
+5. **Reflective Wet Surfaces with `20×` HDR Highlight Boost:** Level 1 (`Y=21`) and Level 324 (`Y=1` + `Y=65`) puddles, glossy blocks (`pool_tiles`, `plastic`, `pillar`, `red_metal_casing`, `window`, `floor_tiling`), and Poolrooms water (refraction + 3-tap scrolling normals + 175-step SSR + doubled cyan glow + sun specular + triplanar caustics). Whenever a reflection hits `luminance >= 1.0`, `puddles.glsl` boosts it by **`20.0×`**, creating razor-bright wet floor reflections of overhead fluorescent tubes!
+6. **Full-Weight 5-Octave HDR Bloom (`>= 1.0`) + Subtle Diagonal CA (`0.003 * |uv.x - 0.5|`):** Upstream's `i / 5 == 0` integer division gives all 5 Gaussian LODs (`2, 4, 8, 16, 32`) full `1.0` weight, creating that unmistakable wide, atmospheric halation around fluorescent bulbs and Poolrooms sunlight.
+7. **Real Level-Specific Volumetrics:** Poolrooms 150-step Bayer-dithered sun shafts (cap `0.2`), Level 1 `Y=21.75` drifting 3D-noise ground mist (`super_noise.png`), and Level 324's **9 exact gas-station light cones** + ground haze (`camY > 40`).
+8. **Authentic Clean VHS Optics (NO scanlines/tracking bars/black vignette!):** `1.4286×` zoomed barrel distortion (`1 / mix(1.0, 0.70, DistortionStrength)`), **51-tap velocity motion blur** (skipping hand), multiplicative YUV hash grain `±0.05`, rare white impulse specks `+10.0` (`0.006%`), and scrolling `vhs_noise.png` chroma noise (`× 0.018`).
+9. **Procedural Poolrooms Sky & 6-Phase Sunset Cycle** + **Level 2 Corridor Z-Twist Warp** (`0.03 * sin(warpAngle * 200)` around `(0.5, 21.5, 0)`) + **Dual-Cone Slerped Flashlight** (`d=25`, wide + `14.32°` tight core).
+10. **Dense Windswept 3D Grass (`Y=31` / `Y=65`) & Swooping Boid Bird Flocks (`Infinite Field`)**.
+
+---
+
+### 11.2 Zero-Mod Server → Iris Signaling Protocol (`worldDay` 23-Bit Channel!)
+> **Fixes BOTH v1.0 bugs:** Zero `24,000` overflow AND zero `shadowModelView` spinning!
+
+When Paper calls `player.setPlayerTime(encodedDay * 24000L + timeOfDay, false)` (on worlds with `has_fixed_time: false` and `doDaylightCycle = false`):
+- **`uniform int worldTime;`** (`dayTime % 24000`, `0..23999`) stays **100% pure for lighting/sun angles:**
+  - L0, L1, L2, Infinite Field, Level 324: pinned at **`6000`** (fixed overhead noon — zero shadow jitter!).
+  - Poolrooms: smoothly encodes **`sunsetTimer ∈ [0.0, 1.0)` → `0..23999`** (8000ms `easeInOutQuad` transitions!).
+- **`uniform int worldDay;`** (`dayTime / 24000`, full 32-bit `int` in Iris!) carries **23 completely independent per-player bits across ALL 6 dimensions** (max `worldDay = 8,388,607`, `dayTime ≈ 2.01 × 10¹¹` — zero float precision loss, zero sun movement!):
+
+| `worldDay` Bits | Width | Field | Exact Meaning |
+|---|---:|---|---|
+| `0..7` | 8 bits (`0..255`) | `warpAngle` | Level 2 warp phase `[0 .. 0.03141592]` (256 smooth steps; `0` when not warping). |
+| `8..12` | 5 bits (`0..31`) | `glitchTimer` | Smiler / L2→Poolrooms / L324 glitch intensity (`0..31`; mapped `0..1.0` normally, `0..4.0` on L324 `GREEN_WOOL`!). |
+| `13..15` | 3 bits (`0..7`) | `overlayState` | `0=none`, `1=blackScreen`, `2=youCantEscape`, `3=jumpscareBlack`, `4=creepyFace1`, `5=creepyFace2`, `6=respawnEntityStatic`, `7=reserved`. |
+| `16..17` | 2 bits (`0..3`) | `lightState` | Active level light state: `0=ON`, `1=FLICKER`, `2=OFF`, `3=BLACKOUT`. |
+| `18` | 1 bit | `flashlightOn` | Server-authoritative flashlight ON flag (works regardless of main/offhand `heldItemId` / Old Hand Lighting quirks!). |
+| `19` | 1 bit | `isCutscene` | Suppresses Level 0 shadow-map artifacts & locks cutscene camera exposure. |
+| `20..22` | 3 bits (`0..7`) | `levelId` | `0=Overworld`, `1=L0`, `2=L1`, `3=L2`, `4=Poolrooms`, `5=InfField`, `6=L324`. **Guarantees exact level isolation even if ViaBackwards breaks `dimension.properties`!** |
+
+**Additional Native Iris Channels Used:**
+- **`dimension.properties`:** Maps `theback:level0..level324` → dedicated subfolders (`level0/`..`level324/`), `minecraft:overworld` → `overworld/` (clean passthrough unless user opts into Overworld VHS), `*` → `world_fallback/` (reads `worldDay` `levelId`!).
+- **`block.properties` (`mc_Entity`):** Maps every `note_block` / copper / `tinted_glass` carrier state to exact material IDs (`15, 18, 19, 20, 22, 23, 24, 25, 26`), PBR `Zoom`+`Depth` profiles (`200..209`), and emitter ON/OFF types (`100..115`)!
+- **`item.properties` (`heldItemId` / `heldItemId2`):** Maps `carrot_on_a_stick` (`flashlight_off`) vs `warped_fungus_on_a_stick` (`flashlight_on`) as immediate zero-latency backup alongside `worldDay` bit `18`.
+- **`voxelizeLightBlocks = true` + `shadow.culling = reversed`:** Iris renders every server-leased `minecraft:light` block (other players' flashlights & thin/tiny fluorescent fixtures!) as a centered degenerate quad with `at_midBlock = 0` and `lmcoord.xy` = light level!
+- **`uniform vec4 lightningBoltPosition;`** *(Iris-exclusive — MUST be `vec4`, check `.w > 0.5`!)*: Drives Level 324's raw un-fogged lightning flash (`isLightning == 1`)!
+- **`darknessFactor` / `blindness` / `rainStrength`:** Smooth vanilla+Iris blackout synchronization & Level 324 permanent storm (`RAIN_TILT = 2.0`).
+- **`gbufferPreviousModelView` / `gbufferPreviousProjection` / `previousCameraPosition`:** Native Iris matrices replacing `PreviousUniforms.java` for exact 51-tap motion blur & flashlight camera-inertia lag!
+
+---
+
+### 11.3 Core-Profile GLSL Rules & `shaders.properties` Contract (Why This Pack WILL Load Cleanly!)
+1. **Strict Core Profile Everywhere:**
+   - **GL 4.3 Cinema Pack:** `#version 430 core` across ALL `.vsh`, `.fsh`, `.csh`.
+   - **GL 4.1 Compat Pack (macOS / low-end):** `#version 410 core` across ALL `.vsh`, `.fsh` (**ZERO `.csh`, ZERO SSBOs, ZERO `image3D`, ZERO `.gsh`**).
+   - Use **exclusively Iris Core attributes & matrices** (`in vec3 vaPosition; in vec4 vaColor; in vec2 vaUV0; in ivec2 vaUV2; in vec3 vaNormal; in vec4 at_tangent; in vec4 at_midBlock; in vec3 mc_Entity; in vec2 mc_midTexCoord; uniform vec3 chunkOffset; uniform mat4 modelViewMatrix; uniform mat4 projectionMatrix;`). **Never** use `gl_Vertex`, `gl_ModelViewMatrix`, `gl_MultiTexCoord0`, `ftransform()`, or `gl_FragColor`.
+2. **Exact Verified `shaders.properties` Directives (Cinema GL 4.3):**
+   ```properties
+   # Feature flags
+   iris.features.required = CUSTOM_IMAGES SSBO COMPUTE_SHADERS REVERSED_CULLING BLOCK_EMISSION_ATTRIBUTE
+   shadow.culling = reversed
+   voxelizeLightBlocks = true
+   oldHandLight = false
+   oldLighting = false
+   separateAo = true
+
+   # 3D Voxel Occupancy Grid (128 x 64 x 128 centered on player, auto-cleared every frame!)
+   # Stores: bit 0 = opaque blocker, bits 1..7 = material/emitter class
+   image.voxelImg = voxelSampler red r16ui unsigned_short true false 128 64 128
+
+   # SSBO 0: Active Deferred Emitter List (16-byte header [uint count, pad3] + 256 * 48-byte Emitter structs = 12,304 B)
+   bufferObject.0 = 16384
+   # SSBO 1: Persistent Boid Bird Buffer (Infinite Field: 4096 birds * 32 bytes [vec4 pos, vec4 rot] = 131,072 B, std430-safe!)
+   bufferObject.1 = 131072
+
+   # Static upstream shader textures bound cleanly via shaders.properties (no colortex waste via custom stages)
+   texture.deferred.colortex8  = textures/rnoisedir.png
+   texture.composite.colortex8 = textures/puddle_noise.png
+   texture.composite.colortex9 = textures/puddle_noise2.png
+   texture.composite.colortex10 = textures/water_normal.png
+   texture.composite.colortex11 = textures/water_noise.png
+   texture.composite.colortex12 = textures/caustics3.png
+   texture.composite.colortex13 = textures/super_noise.png
+   texture.composite.colortex14 = textures/clouds2.png
+   texture.composite.colortex15 = textures/stars.png
+   texture.final.colortex8  = textures/vhs_noise.png
+   texture.final.colortex9  = textures/you_cant_escape.png
+   texture.final.colortex10 = textures/creepy_face1.png
+   texture.final.colortex11 = textures/creepy_face2.png
+   ```
+   *(Verify in Phase 0 whether Iris's `customTexture.<stage>.<sampler>` arbitrary named sampler syntax is preferred over `colortex8..15` so all `colortex` slots stay clean!)*
+3. **Debugging & CI Guard:** Always launch test clients with `-Dshaders.debug.save=true` (dumps Iris's exact preprocessed shaders to `shaderpacks/debug/`) and run `tools/glsl-matrix-check.sh` (`glslangValidator`) across every program × every dimension × every profile before testing in-game.
+
+---
+
+### 11.4 Framebuffer Layout & Complete Veil → Iris Stage Map
+
+#### Active Render Targets (`RGBA16F` HDR Pipeline!)
+| Iris Buffer | Format | Purpose | Replaces Veil FBO |
+|---|---|---|---|
+| `colortex0` | `RGBA16F` | Main HDR scene color (ping-ponged `deferred` → `composite0..5` → `final`) | `minecraft:main`, `mixed`, `everything_*`, `light_cones` |
+| `colortex1` | `RGBA16F` | G-buffer view-space normal (`xyz`, POM-perturbed) + LabPBR packed smoothness (`w`) | `veil:opaque:2` |
+| `colortex2` | `RGBA8` | G-buffer raw albedo (`rgb`, pre-lighting, POM self-shadowed) + `matId / 255.0` (`a`) | `veil:opaque:1` + `:3` |
+| `colortex3` | `RGBA16F` | LabPBR packed (`R`=F0, `G`=porosity/SSS, `B`=emissive, `A`=blockLight/skyLight pack) / Deferred light accumulation | `veil:opaque_light` |
+| `colortex4` | `RGBA16F` | `R`=SSAO, `G`=water/reflective mask, `B`=hand mask, `A`=refraction/depth aux | `ssao`, `water` |
+| `colortex5` | `RGBA16F` | Bloom highlight & separable Kawase/Gaussian 5-octave pyramid | `highlights`, `highlight_blur` |
+| `colortex6` | `RGBA16F` | Previous-frame / translucent water buffer (`UnderWaterBuffer` + water normal) | `veil:transparent` |
+| `shadowtex0` / `shadowtex1` | `2048×2048` depth | Distorted `0.95` shadow map (Poolrooms sun + optional L0 2D fallback) | `spb-revamped:shadowmap` |
+| `voxelImg` (`image3D`, GL 4.3) | `128×64×128` `r16ui` | Real-time 3D voxel occupancy & emitter class grid around player | Veil shadowmap heightmap (upgraded to true 3D!) |
+| `bufferObject.0` (SSBO, GL 4.3) | `16 KB` | Active emitter list (up to 256 nearest Point/Area/Emergency lights) | Veil `LightRenderer` instance VBOs |
+
+#### Exact Stage Execution Order
+1. **`shadow.{vsh,fsh}` (`const float voxelDistance = 64.0; shadowDistance = 160.0;`):**
+   - **GL 4.3 Voxelization + Emitter Harvesting (in `shadow.vsh` on `gl_VertexID % 4 == 0`):**
+     - Computes exact integer block center: `ivec3 blockPos = ivec3(floor(worldPos + at_midBlock.xyz / 64.0));` → `ivec3 vPos = blockPos - ivec3(floor(cameraPosition)) + ivec3(64, 32, 64);`.
+     - If inside `[0..127, 0..63, 0..127]`: writes opaque blocker flag to `voxelImg` via `imageStore(voxelImg, vPos, uvec4(voxelFlags))` (skipping `pool_sky`, water, non-colliding blocks, and light fixtures themselves!).
+     - If `mc_Entity` is an active emitter (`FLUORESCENT_ON`, `THIN_ON`, `TINY_ON`, `CEILING_LIGHT`, `EMERGENCY_WHITE`, `EMERGENCY_RED`, or voxelized `minecraft:light` block!): uses **`imageAtomicCompSwap` dedup** on `voxelImg` bit 15 so each emitter block appends **EXACTLY ONCE** into `bufferObject.0` (`uint idx = atomicAdd(emitterCount, 1);`) with its world pos, type, facing/orientation, and level color!
+   - **Poolrooms Sun Shadow Depth:** Standard `2048×2048` ortho (`halfPlane = 160`, `distort(0.95)`).
+   - **Level 0 2D Shadow Fallback (for GL 4.1 Compat):** Top-down `90°` ortho (`worldTime = 6000`) with **`if (worldPos.y >= 25.0) discard;`** in `shadow.fsh` (fixing v1.0's `worldPos.y > 9.0` bug!).
+2. **`shadowcomp.csh` (GL 4.3 only):** Resets/clamps `emitterCount <= 256` and sorts/keeps the nearest emitters around camera + precomputes Emergency Light rotation matrices (`frameTimeCounter * 400°/s`).
+3. **`gbuffers_terrain.{vsh,fsh}`:** Multi-block world-space PBR (`mod(worldPos, Zoom) / Zoom` mapped cleanly into each block's exact atlas sprite rect!) + 75-step POM + LabPBR 1.3 `_n`/`_s` decode + Level 2 Z-twist vertex warp (`WARP`) + `matId` output.
+4. **`gbuffers_water.{vsh,fsh}`:** Captures water surface normal/mask (`colortex4.g`), passes refracted underwater scene cleanly to `composite0`.
+5. **`gbuffers_entities.{vsh,fsh}`:** Renders BetterModel `ItemDisplay` props (reading LabPBR `_s` for glossy `Mat 22/23/25` reflections!), Smiler emissive billboard, SkinWalker true-form `distorted_entity` head jitter, Level 2 entity warp, and respawned player **`StaticTimer` (`0→1`)** static materialization!
+6. **`gbuffers_skybasic.{vsh,fsh}` & `gbuffers_hand.{vsh,fsh}`:** Procedural Poolrooms sky (6-phase sunset + dual clouds + sun disc/halo + stars — fixing `Mat == 15` bleed!) and hand depth mask (`colortex4.b`, so motion blur & barrel lighting handle held flashlight cleanly).
+7. **`deferred0.fsh`:** View-space SSAO (undistorted! 16-tap hemisphere rotated by `rnoisedir.png`, skipping sky/hand/entities/`pool_sky`) → `colortex4.r`.
+8. **`deferred1.fsh`:** **THE DEFERRED LIGHTING CORE!**
+   - Bilateral SSAO blur + Poolrooms 7×7 rotated PCF sun shadows (`SHADOW_STRENGTH = 0.5`, N·L wrap `0.2..1.0`).
+   - **GL 4.3:** Evaluates EVERY harvested emitter in `bufferObject.0` using **exact Veil `point.fsh` / `area.fsh` math** (Lambertian + `10%` floor for PointLights; **Half-Lambert** for AreaLights!) with **3D DDA voxel shadow raymarching through `voxelImg`** (fixed unsigned positive `stepSizes` + `<=` tie-breaking, 32 steps, blue-noise soft penumbra)!
+   - **GL 4.1 Fallback (macOS / Performance):** Evaluates Iris lightmap tinted per-level (warm yellow L0, HDR cool blue L2, industrial neutral L1, teal-white Poolrooms) + local LabPBR specular highlight estimation + 2D top-down shadowmap DDA in L0!
+   - **Dual-Cone Slerped Flashlight (ALL GPUs, GL 4.3 AND GL 4.1!):** Evaluates exact wide + `14.32°` tight core Half-Lambert `AreaLight` (`distance = 25`), camera-inertia lag via `gbufferPreviousModelViewInverse`, LabPBR GGX wet specular reflection, and 16-step screen-space contact shadows so the beam never bleeds through walls!
+   - **Distance Fog & Lightning Bypass:** InfField white fog `(-10..90)`, L324 black fog `(-10..90)` (skipping sky `depth >= 0.9999`!), bypassed when `lightningBoltPosition.w > 0.5`!
+9. **`composite0.fsh`:** Poolrooms water (refraction `0.02`, 3-tap scrolling normals, **175-step SSR** with fixed view-space normal & `max(dot,0)` specular, doubled cyan sunset glow, triplanar `caustics3.png` masked by shadow), Poolrooms `pool_tiles (18)` SSR, L324 dark water (`* 0.2`).
+10. **`composite1.fsh`:** Wet puddles (Level 1 `Y=21`, Level 324 `Y=1` 16 centers + `Y=65` gas-station exclusion; sharp `0.02` + rough `0.4` SSR + **`20.0×` HDR reflection boost**!) + glossy block/prop reflections (`Mat 22/23/25/26` + LabPBR `_s` glossy `ItemDisplay`s) + emissive overrides (`fluorescent_light` ON, `Mat 19` Emergency Light).
+11. **`composite2.fsh`:** **Volumetrics + 3D Grass + Boid Birds:**
+    - Poolrooms 150-step Bayer sun shafts (`cap 0.2`, tinted `shadowColor`).
+    - Level 1 `Y=21.75` 100-step 3D-noise ground mist (`super_noise.png`, max `50m`).
+    - Level 324 125-step **9 exact gas-station light cones** + ground haze (`camY > 40`).
+    - **Raymarched / Shell-Layered 3D Windswept Grass** over flat `Y=31` (InfField, `H=1.0`, green) and `Y=65` (L324, `H=1.5`, rust, excluding road & gas station) — **ZERO `.gsh` needed, works on Windows, Linux, macOS, Sodium, AND Vulkan 26.4!**
+    - **Boid Birds (InfField):** GL 4.3 SSBO compute (`composite2.csh`, fixed 32B `vec4` stride!) ray-splatted/projected, OR procedural animated sky-flock silhouette on GL 4.1!
+12. **`composite3..5.fsh`:** True HDR `>= 1.0` highlight extraction + 5-octave separable Gaussian/Kawase bloom pyramid (tuned to match upstream's full-weight wide halation!) + diagonal edge chromatic aberration (`0.003 * |uv.x - 0.5|`).
+13. **`final.{vsh,fsh}`:**
+    - Perspective-zoomed aspect-corrected barrel distortion (`zoom = 1.0 / mix(1.0, 0.70, DistortionStrength)`, single pass ONLY!).
+    - **51-tap (configurable 8/16/32/51) velocity motion blur** using `gbufferPreviousModelView` / `gbufferPreviousProjection` / `previousCameraPosition` (skipping hand mask `colortex4.b > 0.5`, normalized `1/N` weight!).
+    - Overlays decoded from `worldDay` `overlayState`: `1` solid black, `2` `you_cant_escape.png` + `octave` RGB split, `3` jumpscare black, `4` `creepy_face1.png`, `5` `creepy_face2.png` + jitter **`+ Rand.x` flash**.
+    - Authentic VHS pass (optional toggles `SCANLINES`, `TRACKING_BARS`, `VIGNETTE` **OFF by default**): YUV grain `±0.05`, `0.006%` white specks `+10.0`, scrolling `vhs_noise.png` chroma `× 0.018`.
+    - Smiler / transition / L324 `GREEN_WOOL` Glitch pass (`glitchTime == 0` → **zero distortion, zero pixelation**; `> 0` → `octave` jitter, barrel warp, pixelation `1000→700`, diagonal CA `0.005 * glitchTime`).
+
+---
+
+### 11.5 Exact Mathematical Reference for Hard-to-Get-Right Effects
+
+#### A. Multi-Block World-Space PBR & POM in Iris (`gbuffers_terrain.fsh`)
+How to replicate `pbr.fsh`'s `mod(worldPos, Zoom) / Zoom` inside Minecraft's single block atlas without tiling seams:
+1. In `gbuffers_terrain.vsh`, compute each quad's exact sprite bounding box inside the block atlas from `vaUV0` and `mc_midTexCoord`:
+   - `vec2 spriteHalfSize = abs(vaUV0 - mc_midTexCoord);`
+   - `vec2 spriteMin = mc_midTexCoord - spriteHalfSize;`
+   - `vec2 spriteSize = spriteHalfSize * 2.0;`
+   *(Pass `flat out vec2 vSpriteMin; flat out vec2 vSpriteSize;` to `.fsh`!)*
+2. Look up the block's exact upstream `PbrRegistry` tuple from `mc_Entity`:
+   | Block | `enableHeight` | `depthMultiplier` | `zoom` | Notes |
+   |---|---:|---:|---:|---|
+   | `carpet_block` | `false` | `0.0` | `1.25` | Normal-mapped only! |
+   | `ceiling_tile`, `ghost_ceiling_tile` | `false` | `0.0` | `1.0` | Normal-mapped only! |
+   | `concrete11` | `true` | `0.40` | `8.0` | 8×8 seamless slabs! |
+   | `bricks` | `true` | `0.45` | `5.0` | 5×5 seamless wall! |
+   | `chain_fence` | `true` | `0.21` | `2.8` | 2.8×2.8 mesh! |
+   | `wooden_crate` | `true` | `0.90` | `1.0` | Clamp POM so dark crevices never discard! |
+   | `road`, `floor_tiling`, `pavement` | `true` | `0.37` | `8.0` | 8×8 seamless asphalt/tile! |
+3. Compute `vec3 repWorldPos = mod(worldPos, zoom) / zoom;` and project with exact `getAccurateUV(repWorldPos, worldNormal)`.
+4. Map `faceUV ∈ [0, 1]²` into the atlas with half-texel inset (prevents mipmap bleed from neighbor atlas sprites!):
+   `vec2 atlasUV = vSpriteMin + clamp(faceUV, 0.001, 0.999) * vSpriteSize;`
+   Sample explicit `textureGrad(gtexture, atlasUV, dFdx(faceUV)*vSpriteSize, dFdy(faceUV)*vSpriteSize)` (and same for `normals` `_n` and `specular` `_s`) so mipmaps never glitch at `fract()` wrap boundaries!
+5. When `enableHeight`: raymarch up to 75 steps (32 on High, 0 on Medium/Compat) sampling `normals.a` (LabPBR height!), applying upstream's self-shadowing `albedo *= (1.0 - dist * 5.0)`.
+
+#### B. Exact Veil Light Table (Effective GPU Values Preserved!)
+| Emitter | Type | Offset from Block Center | Effective Linear RGB (`color * brightness`) | Radius / Dist | Cone / Geometry |
+|---|---|---|---:|---:|---|
+| `fluorescent_light` (L0) | PointLight | `(0, -1.0, 0)` | `(1.0, 0.9412, 0.3922)` | `13.0` | Unit cube emissive `vec4(1,1,1,1)` |
+| `thin_fluorescent_light` | PointLight | Wall-aligned (`±0.5` fixed) | L0/L2: **`(1.0, 1.0, 1.275)`**; Pool: `(0.6125, 0.6125, 0.8925)`; L1: `(0.612, 0.612, 0.612)` | `18.0` | Emissive tube `16×2×4` |
+| `tiny_fluorescent_light` | PointLight | `(0, 0, 0)` | Same effective RGB as Thin | `18.0` | Emissive stub `4×2×4` |
+| `ceiling_light` | AreaLight | `(-0.5, -0.06, 0)` | `(2.58, 2.58, 2.58)` | `15.0` | Downward `60.4°` (`1.0542 rad`), `size=(0.9, 0)` |
+| `emergency_light` (`red=false`) | PointLight | `(0, -0.15625, 0)` | `(1.0, 1.0, 1.0)` | `15.0` | Static white |
+| `emergency_light` (`red=true`) | 2× Area + 1× Point | `±0.28125` along mount axis | Area: `(1, 0, 0)`; Point: `(0.5, 0, 0)` | `15.0` | 2 opposed `50°` (`0.8727 rad`) cones rotating **`400°/s`** + emissive red `(1,0,0,1)` |
+| `flashlight` (Local) | 2× AreaLight | `cameraPosition` | `(1.0, 1.0, 1.0)` (both) | `25.0` | Wide spill + tight core `0.25 rad` (`14.32°`), Half-Lambert, slerp lag `alpha = clamp(0.7 * frameTime * 20, 0, 1)` |
+
+#### C. Flat-Plane Raymarched / Shell-Layered 3D Grass (`composite2.fsh`, Zero `.gsh`!)
+Because Infinite Field (`Y=31`) and Level 324 (`Y=65`) are **100% flat horizontal planes**:
+- Whenever a pixel's ray intersects the horizontal slab `y ∈ [groundY, groundY + grassHeight]` (`1.0` InfField, `1.5` L324) closer than `depth` and within `90m` of camera:
+- Step through `N` horizontal shells (`32` Cinema / `16` High / `8` Medium) top-down from `groundY + grassHeight` to `groundY`:
+  - At each slice `y = groundY + h * grassHeight`, compute exact intersection XZ `pXZ`, skip L324 road (`mod(pXZ.x, 1000.0) < 8.0`) and gas station (`pXZ.x ∈ (8, 56) && pXZ.z ∈ (0, 27)`).
+  - Reverse-advect `pXZ` by exact upstream wind offset: `wind = (texture(puddleNoise, pXZ * 0.03 + frameTimeCounter * 0.5).r - 0.3) * windStrength`, `pAdvected = pXZ + 2.0 * h * h * wind * grassHeight`.
+  - Evaluate dense Voronoi/grid blade cell height modulated by upstream `heightTexture = clamp(tex(pXZ*0.1).r * tex(pXZ*0.01).r, 0, 1)`.
+  - First shell where `bladeHeight >= h` hits! Shade with exact upstream vertical gradient:
+    - InfField: `mix(vec3(0.0, 0.3, 0.0), vec3(0.48, 0.56, 0.0), h) * clamp(h, 0.2, 1.0)`.
+    - L324: `mix(vec3(0.3, 0.2, 0.1), vec3(0.32, 0.16, 0.0), h) * clamp(h, 0.2, 1.0)`.
+- **Result:** Infinite `ULTRA`-equivalent swaying 3D grass density, ~0.3ms GPU cost, **100% compatible with Sodium, macOS GL 4.1, and Vulkan 26.4!**
+
+---
+
+### 11.6 Upstream Shader Bug Disposition Table (All 17 Audited Bugs)
+| # | Upstream File | Bug Found | TheBack Ruling |
+|---|---|---|---|
+| 1 | `spbrevamped/warp_solid.json` | Missing `"POOLROOMS"` define → lightmap `multiplier=3.0` never ran | **PRESERVE** (`multiplier=1.0`, visually verify in Phase 6) |
+| 2 | `ClientWrapper.java:532` | Missing `break;` in `ThinFluorescentLight` switch | **FIX** wall-mount offset cleanly |
+| 3 | `ClientWrapper.java:551` | Passes `0..255` RGB into `0..1` color × tiny brightness | **NORMALIZE** preserving exact effective RGB (`(1.0,1.0,1.275)`, etc.) |
+| 4 | `common.glsl:78` (`ddaRayMarch`) | Negative `rayLengths` marches `rayPos` backwards; strict `<` stalls | **FIX** unsigned positive `stepSizes` + `<=` tie-break in 3D voxel DDA |
+| 5 | `area.fsh:104` | Missing `ShouldRender` guard runs DDA on stale shadowmap in L1/L2 | **FIX** (3D voxel DDA works cleanly in ALL levels!) |
+| 6 | `shadowmap/block.vsh:21` | `plane(0,-1,0,9)` clips chunk-local `Position.y > 9` (`worldY >= 25`) | **FIX** explicitly to `worldPos.y >= 25.0` in 2D L0 shadow fallback |
+| 7 | `PoolroomsDayCycle.java:70` | Divides `(t-0.25)/0.15` instead of `0.10` (stops at `200°` not `220°`) | **FIX** (`0.10f` smooth sunset→midnight) |
+| 8 | `mixed.fsh:78` + `SSAOSamples` | `blur*2.0` lifts unoccluded brightness by `8/7 = 1.143×`; 10/50 samples | **FIX** bilateral SSAO & tune exposure intentionally to match upstream |
+| 9 | `bloom.fsh:39` | `float(i / 5)` integer division keeps all 5 bloom LODs at weight `1.0` | **PRESERVE** wide-radius full-weight halation look intentionally |
+| 10 | `water.fsh:192,198,206` | View/world normal mix; `+=` doubles brightness; `pow(neg, 100)` UB | **FIX** normal space & `max(dot,0.0)`; keep bright cyan glow |
+| 11 | `SPBRevampedClient` + `pbr.fsh` | `Mat=25` (`window`) & `Mat=26` (`floor_tiling`) SSR were dead code | **FIX** (enable glossy reflections via LabPBR `_s`!) |
+| 12 | `mixed.fsh:80` | `Mat==15` overloaded across sky, ceiling lights, grass, birds | **FIX** separate material IDs so sun/stars never draw onto grass/birds |
+| 13 | `BirdRenderer` + `positions.comp` | **24B vs 32B `std430` SSBO overflow!** Self-alignment bug; `int` div | **MUST FIX** (`vec4` 32B stride, neighbor rotation, `float()`) |
+| 14 | `GrassRenderer` + `grass.vsh` | `3.151592` pi typo; double fractional `camPos` sub | **FIX** cleanly in shell-raymarched grass |
+| 15 | `VanillaLightRenderer.java:16` | Sets `0.9f` then overwrites with directional `getBrightness` | **PRESERVE** directional shading in Poolrooms |
+| 16 | `GameRendererMixin.java:158` | Restores entity shader during shadowmap pass | **FIX** (Iris shadow pass cleanly separated) |
+| 17 | `vhs_post.fsh:81` + `VertexFormats` | 51 taps × `0.02 = 1.02` (+2% lift); `FLOAT` attr with `putInt` | **FIX** normalize `1/N` & strict Core Profile integer types |
+
+---
+
+### 11.7 Hardware Profiles & Honest 1:1 Fidelity Scorecard
+Ship **two cleanly generated zips** sharing 100% of `/shaders/lib/`:
+- **`TheBack-Shaders-Cinema-GL43.zip`** (Windows/Linux OpenGL 4.3+): Full `128×64×128` 3D voxel grid + 256-emitter SSBO deferred lights + 3D DDA voxel shadows + 75-step multi-block POM + 2048px shadows + full SSR + 150-step sun shafts + L1 mist + 9 cones + shell 3D grass + SSBO boid birds + 5-octave bloom + 51-tap motion blur + VHS. Includes `Cinema` (default) & `High` presets.
+- **`TheBack-Shaders-Compat-GL41.zip`** (macOS OpenGL 4.1 Core / Low-End / Vulkan-safe): **Zero `.csh`, zero SSBO, zero `image3D`, zero `.gsh`!** Keeps multi-block normal-mapped PBR, per-level tinted lighting + emissive bloom, **full dual-cone slerped flashlight**, 2D L0 & Poolrooms shadows, SSR water/puddles, bilateral SSAO, Poolrooms sky, shell 3D grass (8–16 shells), procedural sky birds, L2 warp, VHS, glitch & overlays. Includes `Medium` & `Performance` presets.
+
+| System | Vanilla Client (Paper + RP) | Paper + RP + Iris (`Cinema GL4.3`) | Paper + RP + Iris (`Compat GL4.1`) | Mod-Only Residual Gap |
+|---|---|---|---|---|
+| Worldgen & 6 levels | **99–100%** | **99–100%** | **99–100%** | — |
+| Portals, transitions, L324 | **99%** | **99%** | **99%** | — |
+| 74 blocks, audio, crates | **95%** | **98%** | **98%** | Zero Overworld bleed |
+| SkinWalker / Smiler / Walker | **90%** (BetterModel+IK) | **95%** | **95%** | SVC mimicry needs optional SVC plugin; ESC button text |
+| Multi-block PBR / POM / SSR / Water | **25%** | **95–98%** | **80–85%** | — |
+| Deferred Fluorescent / Area / Emergency Lights | **55%** (leased lights) | **90–95%** (3D voxel DDA!) | **75%** | Distant emitters capped at 256 within 64m |
+| Flashlight (local + others) | **60%** | **95–98%** | **95%** | Other players' cones approx. via leased lights |
+| Volumetrics, Sky, Mist, 9 Cones | **15%** | **98–100%** | **90%** | — |
+| VHS, Bloom, Motion Blur, Glitch, Warp, Overlays | **20%** (glyphs) | **98–100%** | **98–100%** | — |
+| 3D Grass & Boid Birds | **10%** | **90–95%** | **85%** | Shell-raymarched flat-plane grass vs indirect mesh |
+| Fall Cutscene (`cameraRotZ` = yaw!) | **95%** | **98%** | **98%** | True camera Z-roll (strafe/look tilt) & F3 block require client mod |
+
+---
+
+## 12. Upstream Non-Shader Bug Disposition Table
+
+| Area | Upstream Bug | Default TheBack Behavior | Configurable Parity Mode? |
+|---|---|---|---|
+| **Worldgen (L0)** | `isNearMegaRooms` order-dependent & misses `megaroom3..6`; roofs spawn before mega-rooms on edge chunks | Deterministic 2-phase priority + roofs always after mega-rooms | `source-replay` mode for parity harness |
+| **Worldgen (L324)** | Road stride `(i + abs(x*16)) % 1000` uses `chunkX*256` instead of `chunkStartX` | Fixed to `floorMod(x+i, 1000) < 8` (aligns w/ poles & grass) | `world.level324.fix-road-alignment` |
+| **Transitions** | `BackroomsLevel.checkForTransition` only teleports `.get(0)` in party mode | Solo by default; `party-mode: true` properly transfers all players | `transitions.party-mode` |
+| **Transitions** | `InfGrass → Overworld` restores inventory at `t=1` before `stuck_in_the_backrooms` check at `t=0` | Fixed: check gamerule BEFORE restoring inventory | Always fixed (exploit!) |
+| **Transitions** | `L324` server `RED_WOOL` preempts client `GREEN_WOOL` glitch ramp | Configurable: instant `y-64` (upstream) vs glitch-ramp `y-65` | `transitions.level324-green-wool-ramp` |
+| **Inventory** | `PlayerComponent.writeToNbt` overwrites `inventoryOffHand` with armor | Fixed: binary `ItemStack.serializeAsBytes()` `SessionStore` | Always fixed (data loss!) |
+| **Death / Void** | `PlayerEntityMixin` NPE when `activeSkinWalker == null`; inverted void `Optional.get()` crash | Fixed: null-safe + clean void rescue | Always fixed (crash!) |
+| **Events (L0)** | `FluorescentLight` permanently latches `blackout=true` (`duration=20t`) | **PRESERVED** (1:1 behavior!) | `events.level0-permanent-blackout-latch` |
+| **Events (L2)** | `Level2BackroomsLevel.setWarping` forgets `justChanged()` sync | Fixed: always syncs via `worldDay` bits `0..7` | Always fixed |
+| **Entities** | `Smiler` inverted glitch hysteresis (`>=0.25` start, `<=0.75` stop) & raw C2S `"glitch"` | Fixed: server-authoritative LOS + damage while `>= 0.25` | Always fixed (exploit!) |
+| **Entities** | `SkinWalker` `WorldEvents.tick` never resets to `0`; kill races release timeline | Fixed: resets `tick=0` and runs full 105t release | Always fixed |
+| **Networking** | `SyncServerComponent` trusts raw C2S booleans (`flashlight`, `glitch`, `cutscene`, etc.) | Server-authoritative state machine only | Always fixed (security!) |
+| **Commands** | `/backroomsevent ambience` in L2 runs `Level1Ambience`; `/gimmmiemyinventoryback` returns after 1st target | Fixed both; `/casttothebackrooms` registered cleanly | Always fixed |
+| **Audio** | `light_blink8` listed 3× in `sounds.json` | Deduplicated cleanly | Always fixed |
+
+---
+
+## 13. Automated Verification & Real-Client Release Gates
+
+Every phase must pass objective automated + manual gates before advancing:
+1. **Artifact budgets:** Plugin jar **`< 5 MB`**; each of the 3 Core RP zips **`<= 150 MB`** (1:1 fidelity first; shrink post-1:1); each shader zip `< 15 MB`.
 2. **Contract tests (JUnit 5, JDK 21):**
-   - `CarrierManifest` uniqueness, collision flags, O(1) registry, NBT palette fail-closed validation across all 285 templates.
-   - `SoundCatalog` matches `sounds.json` 100% (zero missing keys, zero duplicates).
-   - `FlashlightDDA` zero-axis, integer-eye-coord, pass-through block, unloaded-chunk safety, and concurrent `LightLeaseRegistry` tests.
-   - `FixtureIndex` + overlapping blackout scopes + clean unload/shutdown restore.
-   - `SessionStore` binary round-trip + quit-inside-Backrooms + server-restart + escape-teleport-before-restore tests.
-   - Exact stamina `0..300`, `0.8×` speed, `Attribute.JUMP_STRENGTH = 0`, carpet `0` fall dmg, all 9 transitions + `stuck_in_the_backrooms`.
-   - SkinWalker suspicion/reveal/release timeline, Smiler stare cone & glitch dmg, Walker bone-follow & ray tests.
-3. **Worldgen parity gate:** Fixed-seed Fabric reference vs Paper candidate snapshot diff (**120+ fixtures**, fail-closed if references missing, zero order dependence under parallel chunk gen).
-4. **Shader CI (`tools/glsl-matrix-check.sh`):** Run `glslangValidator` across **every** `.vsh`/`.gsh`/`.fsh`/`.csh` × every level macro × every profile (`Cinema`, `High`, `Medium/macOS`, `Performance`) — **zero errors**!
-5. **Live headless Paper self-test:** Boot clean Paper `1.21.11` server, assert **actual measured light levels** (`15` → falloff), Moonrise relight ON/OFF/restore, chunk generation across all 6 levels, zero tick spikes `> 5ms` during blackout.
-6. **Mandatory Real-Client Visual QA Matrix (`docs/visual-qa-matrix.md`):**
-   - Vanilla `1.21.11` client: pack prompt/accept/reject, all 6 levels, decals, `window`/`red_metal_casing` collision, `wooden_crate` loot, footsteps (no double sounds!), cutscene, flashlight, Smiler/SkinWalker/Walker, `/spb leave`.
-   - Iris `1.21.11` client (tested live, reloaded with `R`!): Overworld clean (no VHS leak!), L0 warm yellow glow + POM + shadows + dustless VHS, L1 puddles + mist + blackout + Smiler, L2 warp + pipes + cool lights, Poolrooms sky + sunset + water SSR + caustics + sun shafts, Inf Grass 3D grass + birds + fog, L324 rain + 9 gas-station cones + puddles, cutscene static, `youCantEscape` + jumpscare.
-   - Cross-version smoke: `1.21.1` (ViaBackwards + legacy pack), `1.21.4`, `1.21.11`, and latest `26.x` (ViaVersion + modern pack).
+   - `CarrierManifest` uniqueness (74 blocks, 333 states, zero Overworld vanilla block hijacks), O(1) registry, fail-closed NBT palette validation across all 285 templates.
+   - `SoundCatalog` 100% match vs `sounds.json` + duration index for all 15 looping ambience tracks.
+   - `worldDay` 23-bit encoder/decoder round-trip tests (all bitfields independent, `worldTime` untouched!).
+   - `FlashlightDDA` zero-axis, integer-eye, unloaded-chunk, and concurrent `LightLeaseRegistry` tests.
+   - `SessionStore` binary round-trip + quit-in-Backrooms + server-restart + `stuck_in_the_backrooms` no-leak + escape-teleport-before-restore tests.
+   - Exact stamina `0..300` + `ContinuedSprintFix`, `JUMP_STRENGTH = 0`, carpet `0` fall dmg, Poolrooms `totalLight == 0` trigger, acid water (`0.25`/`0.75` only), all 9 transitions.
+   - SkinWalker 6m reach suspicion/reveal/release + FABRIK solver + SVC 0.8× pitch DSP; Smiler 30t/20t fade + stare cone + server glitch dmg; Walker 6-leg 9-ray IK + 26-ray avoidance.
+3. **Worldgen parity gate:** Fixed-seed Fabric 1.20.1 reference vs Paper `source-replay` snapshot diff (**120+ fixtures**, fail-closed if references missing) PLUS parallel order-independence stress test!
+4. **Shader Compilation CI (`tools/glsl-matrix-check.sh`):** Runs `glslangValidator` across **every** `.vsh`/`.fsh`/`.csh` × every dimension macro × every profile (`Cinema`, `High`, `Medium/Compat`, `Performance`) — **zero errors, zero warnings**!
+5. **Live Headless Paper Self-Test:** Boots Paper `1.21.11`, verifies datapack dimension loading, measures real block/sky light propagation across all 6 levels, tests Moonrise relight ON/OFF/restore, asserts `< 5ms` tick cost during blackouts and zero chunk worker exceptions.
+6. **Mandatory Real-Client Visual QA Matrix (`docs/visual-qa-matrix.md` — NO EXCEPTIONS!):**
+   - **Vanilla `1.21.11`:** Stacked multi-pack push (Core + BetterModel), Overworld 100% visually & aurally clean (no corrupted barrels/stairs/footsteps!), all 6 levels, Fall cutscene (exact `+100°` yaw title!), `wooden_crate` loot (`1..3` backshrooms), footsteps (no doubling!), flashlight, Smiler/SkinWalker/Walker rigs, death `youCantEscape`, `/spb leave`.
+   - **Iris `1.21.11` (`Cinema GL4.3` AND `Compat GL4.1`, live-reloaded with `R`!):** Zero Iris log errors (`-Dshaders.debug.save=true` clean!); Overworld untouched; L0 warm yellow glow + 3D voxel shadows + seamless carpet/bricks + dustless VHS; L1 8×8 seamless concrete + `20×` glossy puddles + `Y=21.75` mist + blackout + Smiler; L2 warp + HDR blue thin tubes; Poolrooms 6-phase sunset sky + water SSR/caustics + 150-step sun shafts + acid water; InfField shell 3D grass + boid birds + white fog; L324 storm + lightning flash + 9 gas-station cones + puddles + rust grass; respawn player `StaticTimer`; `youCantEscape` + jumpscare (`CreepyFace1/2` + flash).
+   - **Cross-version smoke:** `1.21.1` (ViaBackwards + legacy pack + `worldDay` `levelId` fallback), `1.21.4`, `1.21.11`, and latest `26.x` (ViaVersion).
 
 ---
 
-## 13. Phased Execution Roadmap
+## 14. Phased Execution Roadmap
 
-### Phase 0 — Feasibility Spikes (Throwaway Proofs, 1–2 Days)
-**Why:** De-risk the 3 hardest unknowns *before* writing the real codebase!
-1. **Paper `1.21.11` custom dimension spike:** Load `theback:level0` (`has_skylight: false`, verified 1.21.11 `skybox` / `cardinal_light` / `attributes` schema) with custom `ChunkGenerator`; **empirically test `player.setPlayerTime()` updates Iris `worldTime`** cleanly; test ViaBackwards down-translation to `1.21.1` / `1.21.4`.
-2. **Iris `1.21.11` shader spike:** Minimal pack proving `dimension.properties` switches cleanly between `minecraft:overworld` and `theback:level0`, `item.properties` (`heldItemId`) distinguishes `flashlight_on`/`off` (including main vs offhand "Old Hand Lighting" behavior), `voxelizeLightBlocks = true` (`lmcoord.xy` output), `shadow.culling = reversed`, `vec4 lightningBoltPosition.w`, `shadowcomp` SSBO emitter collection (GL 4.3), and `gbuffers_terrain.gsh` grass perf.
-3. **Entity spike:** Import upstream `walker.geo.json` & `skin_walker_final_default.geo.json` + `skinwalker.animation.json` into Blockbench → `.bbmodel`, verify **BetterModel** renders them as `ItemDisplay` packets on Paper `1.21.11`, test 8-frame alpha-baked `Smiler` fade, and benchmark `ItemDisplay` wall-decal density.
-- **Exit gate:** Written spike report confirming exact APIs, Iris reload check, and GL 4.3 vs unified GL 4.1 pack decision.
+> **Scope honesty:** Phases 1–8 constitute a major multi-month engineering build. **Phase 6 (the Veil → Iris deferred cinema shader port) is roughly half the total effort** — never rush it, and never skip Phase 0 spikes.
 
-### Phase 1 — Clean Scaffold, Datapack, Carrier Manifest v2 & Lean Resource Pack
-- Scaffold `theback-plugin/`, `datapack/`, `resourcepack/`, `tools/`; source all raw assets strictly from `upstream/` (`SpacePotatoee/MinecraftFoundFootage`).
-- Author `carrier-manifest.json` v2 fixing every collision/opacity/marker bug; convert PBR sets to **true LabPBR 1.3** (`_n` alpha = height, `_s` alpha = emissive!), dedupe/compress PNGs; build Modern + Legacy zips + `pack.mcmeta` overlays + font glyph overlays + 65 `sounds.json` events (fix duplicate `light_blink8`).
-- Auto-generate `docs/carrier-fidelity.md`.
-- **Exit gate:** Plugin jar `< 5 MB`, RP zips `< 25 MB` each, zero manifest/JSON/PNG/OGG validation errors.
+### Phase 0 — Feasibility Spikes (Throwaway Proofs, 2–4 Days)
+De-risk EVERY hard technical unknown *before* writing production code:
+1. **Paper `1.21.11` Custom Dimension & Lighting Spike:** Validate exact `1.21.11` (`94.1`) `dimension_type` JSON (`skybox`, `cardinal_light`, `has_fixed_time: false`, `timelines`, `attributes`) + `base_backrooms_biome` silent `mood_sound`; prove attaching a Java `ChunkGenerator` to `theback:level0`; verify whether standard Paper `block.setBlockData(data, true)` already propagates Moonrise light updates cleanly without reflection; verify `player.setPlayerTime(encodedDay * 24000L + 6000L, false)` cleanly updates Iris **`worldDay`** while keeping **`worldTime = 6000`** fixed!
+2. **Iris `1.21.11` Core-Profile Shader Spike:** Minimal `#version 430 core` pack proving: `dimension.properties` isolation, `worldDay` 23-bit decoding, `shadow.vsh` + `at_midBlock` + `shadow.culling = reversed` writing `128×64×128` `voxelImg` (`imageStore`) + `bufferObject.0` SSBO emitter list (`atomicAdd`), `voxelizeLightBlocks = true`, multi-block `mod(worldPos, 8.0)/8.0` atlas-sprite UV mapping via `mc_midTexCoord` (with zero mipmap seams!), `vec4 lightningBoltPosition.w`, and flat-plane shell-raymarched 3D grass perf on Sodium + Iris! Also test GL 4.1 Compat profile load cleanly.
+3. **BetterModel + Carrier Spike:** Import split-UV `skin_walker_final_default` (4 textures) & `walker` (52 bones) into Blockbench → `.bbmodel`; prove Adventure stacked multi-pack delivery (`Core + BetterModel`, `replace = false`) on Paper `1.21.11` + `1.21.1` ViaBackwards; benchmark 20 TPS per-bone FABRIK packet bandwidth + chunk `ItemDisplay` decal density + `note_block` carrier client-prediction behavior.
+- **Exit gate:** Written spike report with real Iris `1.21.11` proof screenshots and zero unresolved unknowns.
 
-### Phase 2 — Core Engine, Custom Dimensions, Worldgen & 120-Fixture Parity Gate
-- `TheBackConfig`, `CarrierRegistry` (`EnumSet`), anti-grief/protection, NBT translator, deterministic RNG/noise + Caffeine LRU caches, all 6 exact generators, `LevelDefinition`s + datapack dimension registration, `LightEngine` (Moonrise hook), unified `LightLeaseRegistry`, `/spb` commands, `SelfTest`, snapshot exporter/comparator.
-- **Exit gate:** All unit tests green, `SELFTEST RESULT: PASS` (real measured light!), 120/120 parity gate green.
+### Phase 1 — Clean Scaffold, Datapack, Carrier Manifest v2 & 1:1 Resource Pack
+- Scaffold `theback-plugin/`, `datapack/`, `resourcepack/`, `models/`, `tools/`; source all raw assets strictly from `upstream/` (including `src/main/generated/` blockstates!).
+- Author `carrier-manifest.json` (74 blocks, 333 states, zero Overworld block hijacks); pack true LabPBR 1.3 (`_n` alpha = height, `_s` alpha = emissive + glossy `ItemDisplay` tags); build all 3 protocol zips (`v1_21_9_plus`, `v1_21_4_to_8`, `Legacy`, `<= 150 MB`) + BetterModel packs + font glyphs + deduplicated `sounds.json` + `sound-durations.json`.
+- **Exit gate:** Plugin jar `< 5 MB`, RP zips `<= 150 MB`, zero manifest/JSON/PNG/OGG validation errors.
 
-### Phase 3 — Session State Machine, Cutscene, Flashlight & Indexed Flicker
-- `SessionStore` (binary `ItemStack.serializeAsBytes()`, resume-safe quit/restart!), `CutsceneManager` (spectator camera rail, exact 4-phase timeline), `FlashlightManager` (NaN-free DDA, pass-through list, `flashlight_on`/`off` item swap, `LightLeaseRegistry`), `FlickerEngine` (chunk-section `FixtureIndex`, scoped blackouts, clean unload/shutdown restore).
-- **Exit gate:** Zero duplication/stranding in quit/crash/escape tests; zero DDA/lease edge failures; `< 5ms` blackout spikes.
+### Phase 2 — Virtual Macro-Cell Worldgen Engine, Custom Dimensions & 120-Fixture Parity Gate
+- `TheBackConfig`, `CarrierRegistry`, `NoteBlock` protection, `DisplayChunkIndex`, NBT translator, Caffeine-cached virtual `MacroCell` engine (`80×80` + overlap), all 6 exact generators (`parallel-deterministic` + `source-replay`), `LightLeaseRegistry`, `/spb` commands, headless `SelfTest`, and 120-fixture Fabric ↔ Paper parity gate.
+- **Exit gate:** Unit tests green, `SELFTEST: PASS`, 120/120 parity gate green, parallel order-independence test green.
 
-### Phase 4 — Core Mechanics, Audio, Crates & All Portals/Transitions
-- Stamina (`0..300`, `0.8×` modifier, font ActionBar), `Attribute.JUMP_STRENGTH = 0`, carpet `0` fall dmg, `FootstepSystem` (Euclidean, non-doubled), real 27-slot `wooden_crate` loot containers, `backshroom`/`canned_food` items, `SoundCatalog` + all 12 world events, all 9 transitions + L324 wool teleporters + `stuck_in_the_backrooms` + death/void/youCantEscape.
-- **Exit gate:** Full vanilla walkthrough across all 6 levels & transitions passes cleanly.
+### Phase 3 — Durable Session Store, Fall Cutscene, Flashlight & Indexed Flicker
+- Binary `SessionStore` (resume-safe quit/restart), 4-phase `CutsceneManager` (including exact `cameraRotZ`-as-yaw `+100°`!), `FlashlightManager` (NaN-free DDA + item swap + `worldDay` bit 18 + `LightLeaseRegistry`), `FlickerEngine` (chunk-section `FixtureIndex`, L0 permanent-latch parity + optional timed mode, scoped blackouts).
+- **Exit gate:** Zero dupe/stranding failures; exact cutscene alignment verified visually; `< 5ms` blackout spikes.
 
-### Phase 5 — Entities (SkinWalker, Smiler, Walker) + Optional SVC Mimicry
-- BetterModel `ItemDisplay` rigs + 4-leg/6-leg IK, fake-player SkinWalker disguise, capture/suspicion/reveal/release state machine + locks + glyph overlays, Smiler billboard + stare-cone dispel + server-authoritative glitch damage, Walker bone-follow + 26-ray physics, optional SVC soft-dependency plugin for voice detection & demonized replay.
-- **Exit gate:** All 3 entities verified live on vanilla client (and SkinWalker mimicry verified with 2 SVC clients).
+### Phase 4 — Mechanics, Audio Loops, Crates & All 9 Transitions + L324
+- Stamina (`0..300` + `ContinuedSprintFix` + ActionBar fade), `JUMP_STRENGTH = 0`, carpet `0` fall dmg, Overworld-safe footsteps (`1.0f`/`0.15f`) + swim (`+0.1f`), virtual 27-slot `wooden_crate` (`1..3` backshroom loot), `backshroom`/`canned_food`, `AmbienceScheduler` (all 15 looping tracks) + all 12 world events, all 9 transitions (fixed Poolrooms `totalLight == 0`!) + L324 wool teleporters + `stuck_in_the_backrooms` + death/`youCantEscape` + custom damage types.
+- **Exit gate:** Full vanilla walkthrough across Overworld → L0 → L1 → L2 → Poolrooms → InfGrass → Overworld & L324 passes cleanly.
 
-### Phase 6 — Iris Shader Pack (Cinema Build + GL 4.1 Fallback)
-- Build modular `shaderpack/` shared `/lib/` core + `dimension.properties` + `block.properties` + `item.properties` + `shaders.properties` presets + all 14 rendering recipes (Section 11.3).
-- Run `tools/glsl-matrix-check.sh` across every file × macro × profile.
-- **Iterate directly against real Iris `1.21.11` client** (using live `R` reload!) until screenshots match the original Found Footage mod's feel across every level & event!
-- **Exit gate:** Zero GLSL errors across matrix; signed-off Iris screenshot matrix (`docs/visual-qa-matrix.md`).
+### Phase 5 — Entities (SkinWalker, Smiler, Walker), Server-Side FABRIK IK & Optional SVC
+- Server-side `TargetReachingIKChain` & `BendReachingIKChain` + BetterModel bone drivers, packet fake-player SkinWalker + player nametag hiding + 6m suspicion + 220t reveal + 1200t release + jumpscare/locks/taunts, `Billboard.VERTICAL` `2.75m` Smiler (30t/20t alpha frames, stare dispel, server-authoritative glitch damage), Walker 26-ray physics + 9-ray 6-leg IK, optional SVC plugin (`dbToPerc >= 0.8`, clip recorder, `demonizeVoice` + `0.8×` PCM pitch-down).
+- **Exit gate:** All 3 entities verified live on vanilla client (+ 2-client SVC SkinWalker mimicry test).
 
-### Phase 7 — Cross-Version Testing (`1.21.x` → `26.x`) & Performance Hardening
-- Verify ViaVersion/ViaBackwards `v5.x` + dynamic 3-zip (`v1_21_9_plus` / `v1_21_4_to_8` / `Legacy`) resource-pack push, protocol caveats, multi-player load test (10–20 concurrent flashlights, overlapping blackouts, rapid chunk exploration cache cap, pack reject/bad-hash UX, stale world metadata boot).
+### Phase 6 — Iris Cinema Shader Pack (`Cinema GL4.3` + `Compat GL4.1`)
+- Implement modular Core-Profile `shaderpack/` in incremental vertical slices, testing live in Iris `1.21.11` with `R` reload after EVERY slice:
+  - **6A:** Pipeline skeleton (`dimension.properties`, `worldDay` decoder, `gbuffers_*`, `final.fsh` clean passthrough) — loads with zero errors.
+  - **6B:** Multi-block world-space PBR (`mod(worldPos, Zoom)/Zoom`) + 75-step POM + LabPBR 1.3.
+  - **6C:** `shadow.vsh` `128×64×128` 3D voxelization + `bufferObject.0` SSBO emitter list + `deferred1.fsh` exact Veil PointLight/AreaLight + 3D voxel DDA shadows + dual-cone slerped flashlight.
+  - **6D:** Poolrooms sun shadowmap + 7×7 PCF + procedural 6-phase sky + water refraction/175-step SSR/caustics.
+  - **6E:** Level 1 & L324 wet puddles (`20×` HDR boost) + glossy block/prop reflections + SSAO.
+  - **6F:** Volumetrics (Poolrooms 150-step shafts, L1 `Y=21.75` mist, L324 9 cones + lightning flash) + shell-raymarched 3D grass + boid birds.
+  - **6G:** 5-octave full-weight HDR bloom + diagonal CA + `1.4286×` zoomed barrel + 51-tap motion blur + clean YUV VHS grain/specks/chroma + Level 2 warp + Smiler glitch + overlays + respawn entity `StaticTimer`.
+  - **6H:** `Compat GL4.1` build & verification.
+- **Exit gate:** `tools/glsl-matrix-check.sh` 100% green; signed-off side-by-side Iris screenshot matrix (`docs/visual-qa-matrix.md`) matching upstream Found Footage!
+
+### Phase 7 — Cross-Version Testing (`1.21.x` → `26.x`) & Multi-Player Load Hardening
+- Verify ViaVersion/ViaBackwards `v5.x` + stacked multi-pack push across `1.21.1`, `1.21.4`, `1.21.11`, `26.x`; load-test 10–20 concurrent flashlights, overlapping blackouts, rapid chunk exploration Caffeine bounds, pack reject/bad-hash UX, and server restart mid-session.
 - **Exit gate:** Full automated + manual QA matrix green.
 
 ### Phase 8 — Release Packaging & Documentation
-- Reproducible `build.ps1` / `build.sh`, accurate `README.md`, player setup guide (resource pack + optional Iris install + `R` reload note), operator config guide, `GPL-3.0` attribution (noting `fabric.mod.json`'s `LGPL-3.0-only` mismatch).
-- **Exit gate:** Clean build from scratch + clean server deploy smoke test = **1:1 Baseline Complete!**
+- Reproducible `build.ps1` / `build.sh`, accurate `README.md`, player guide (resource pack + optional Iris install + `R` reload note), operator config guide, `GPL-3.0` attribution.
+- **Exit gate:** Clean from-scratch build + fresh server deploy smoke test = **1:1 Baseline Complete!**
 
 ### Post-1:1 Roadmap (Strictly After Phase 8)
-- Lobby hub, party matchmaking, instanced single-player/co-op campaign runs, escape leaderboards, optional server-mode survival modules (properly designed Battery, Almond Water/Liquid Pain, Sanity with real HUDs/audio), extra community levels (Level 3, 4, !, 37), and optional Fabric enhanced bridge (`theback:bridge`) for camera Z-roll / F3 suppression / hidden HUD.
+- Resource pack size engineering (lossless/near-lossless Ogg re-encoding + PBR atlas optimization to bring packs under `25 MB`), lobby hub, party matchmaking, instanced solo/co-op runs, leaderboards, optional server-mode survival modules (Battery, Sanity, Almond Water/Liquid Pain), extra Backrooms levels, and optional lightweight Fabric bridge mod (`theback:bridge`) for camera Z-roll / F3 suppression / HUD polish.
 
 ---
 
-## 14. Licensing, Attribution & Upstream Source
-- **License:** **`upstream/LICENSE` is `GPL-3.0`** (*GNU General Public License v3*), while `upstream/src/main/resources/fabric.mod.json` declares `"license": "LGPL-3.0-only"`. Comply with **`GPL-3.0`** (stricter copyleft) and preserve full credit to **SpacePotato** (*SpacePotatoee*), **Herr Chaos**, and **MetaOne** in `LICENSE`, `plugin.yml`, `pack.mcmeta`, `shaders.properties`, and `README.md`. Request SpacePotatoee's blessing before any public redistribution of bundled textures/audio.
-- **Sole upstream source:** `https://github.com/SpacePotatoee/MinecraftFoundFootage` (cloned locally at [`upstream/`](upstream/), commit `0c46c83`, `mod_version=1.1.8`).
-- **Workspace hygiene:** The prior `LiteBackrooms/` local clone has been deleted so zero fork code or modified assets contaminate **TheBack**.
+## 15. Licensing, Attribution & Upstream Source
+- **License:** `upstream/LICENSE` is **`GPL-3.0`** (*GNU General Public License v3*), while `upstream/src/main/resources/fabric.mod.json` declares `"license": "LGPL-3.0-only"`. Comply with **`GPL-3.0`** (stricter copyleft) and preserve full credit to **SpacePotato** (*SpacePotatoee*), **Herr Chaos**, and **MetaOne** in `LICENSE`, `plugin.yml`, `pack.mcmeta`, `shaders.properties`, and `README.md`. Obtain SpacePotatoee's blessing before any public redistribution of bundled textures or audio.
+- **Sole upstream source:** `https://github.com/SpacePotatoee/MinecraftFoundFootage` (cloned locally at [`upstream/`](upstream/), commit `0c46c83`, `mod_version = 1.1.8`).
+- **Workspace hygiene:** Zero code or assets from prior forks/rewrites (`LiteBedrock` / `LiteBackrooms`) may enter **TheBack**.
