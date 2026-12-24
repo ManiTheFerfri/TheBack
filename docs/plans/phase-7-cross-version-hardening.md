@@ -86,7 +86,7 @@ git commit --no-verify -m "feat: add ResourcePackStatusListener, SHA-1 validatio
 
 - [ ] **Step 3: Fix any defects surfaced by the stress tests, verify all tests PASS, and commit**
 
-Run: `Push-Location theback-plugin; try { .\gradlew.bat test jar verifyJarBudget } finally { Pop-Location }`
+Run: `Push-Location theback-plugin; try { .\gradlew.bat test shadowJar verifyJarBudget } finally { Pop-Location }`
 Expected: ALL tests PASS (including stress tests within latency budgets!).
 
 ```powershell
@@ -105,7 +105,7 @@ git commit --no-verify -m "test: add 20-player load, cache-bound, mid-session re
 
 ## Phase 7 Test Gate
 
-1. `Push-Location theback-plugin; try { .\gradlew.bat test jar verifyJarBudget } finally { Pop-Location }` → ALL unit + load + restart tests PASS, zero leaked light leases, `< 2 ms` 20-flashlight tick, `< 5 ms` blackout tick.
+1. `Push-Location theback-plugin; try { .\gradlew.bat test shadowJar verifyJarBudget } finally { Pop-Location }` → ALL unit + load + restart tests PASS, zero leaked light leases, `< 2 ms` 20-flashlight tick, `< 5 ms` blackout tick.
 2. `docs/cross-version-qa.md` completed with real test results for `1.21.1`, `1.21.4`, `1.21.11`, and `26.x`.
 
 ## Phase 7 Review Gate

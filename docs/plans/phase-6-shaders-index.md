@@ -39,7 +39,7 @@ const int colortex2Format = RGBA8;   // Raw albedo (rgb) + matId / 255.0 (a)
 const int colortex3Format = RGBA16F; // LabPBR (R=F0, G=porosity/SSS, B=emissive, A=(blockLight*16+skyLight)/255 lightmap pack)
 const int colortex4Format = RGBA16F; // R=SSAO (deferred.fsh), G=isEntity (1.0 from gbuffers_entities), B=handMask (written before deferred!), A=reserved
 const int colortex5Format = RGBA16F; // G-buffer sampled vanilla lightmap rgb carried into deferred1.fsh; overwritten by HDR bloom highlight & 2-pass blur in composite3..5
-const int colortex6Format = RGBA16F; // Translucent color (rgb) + signed alpha (a>0: water vBlockId==207, a<0: non-water translucency), written AFTER deferred1!
+const int colortex6Format = RGBA16F; // Translucent color (rgb) + signed alpha (a>0: water vBlockId==207, a<0: non-water translucency; alpha<0.001 discarded), written AFTER deferred1!
 const bool colortex4Clear = true;
 const bool colortex5Clear = true;
 const bool colortex6Clear = true;
@@ -57,7 +57,7 @@ const bool colortex6Clear = true;
 | Sky & Hand (opaque) | `gbuffers_skybasic.{vsh,fsh}`, `gbuffers_hand.{vsh,fsh}` | `gbuffers_skybasic`: `colortex0,2,5` (Poolrooms sky `mat=15`, `colortex5=vec4(1.0)`); `gbuffers_hand`: `colortex0,1,2,3,4,5` (`SHOW_HANDS 1` default — `DontRenderHandMixin` only hides bare empty arm, NOT held items; `colortex4.b = 1.0` hand mask, BEFORE `deferred`!) | 6A / 6D |
 | SSAO | `deferred.fsh` (`deferred0`) | `colortex4.r` (view-space hemisphere SSAO, preserving `colortex4.gba`!) | 6E |
 | Deferred Lighting | `deferred1.fsh` | `colortex0` (14-tap unit SSAO blur, `getShadow`/`shadowtex0` gated strictly to `levelId == 4` and `(levelId == 1 && USE_WORLDTIME_FALLBACK == 0)`, SSBO Point/Area + 48-step 3D DDA, `colortex5.rgb` fallback ONLY when `shadowPassRan == 0u`, persistent-lagged dual-cone flashlight, distance fog + lightning bypass) | 6C / 6D / 6E |
-| Water G-buffer (translucent, AFTER `deferred1`!) | `gbuffers_water.{vsh,fsh}` (`blend.colortex6=off`) | **`colortex6` ONLY** (`rgb` vanilla translucent color, signed `a`: `> 0` for `vBlockId == 207` water, `< 0` for non-water translucency; uses native `depthtex0` vs `depthtex1` so `colortex0`/`4` are untouched!) | 6A / 6D |
+| Water G-buffer (translucent, AFTER `deferred1`!) | `gbuffers_water.{vsh,fsh}` (`blend.colortex6=off`) | **`colortex6` ONLY** (`if (vanillaWater.a < 0.001) discard;`, then `rgb` vanilla translucent color + exact signed `a`: `vBlockId == 207 ? vanillaWater.a : -vanillaWater.a` so `a > 0` for water and `a < 0` for non-water translucency; uses native `depthtex0` vs `depthtex1` so `colortex0`/`4` are untouched!) | 6A / 6D |
 | Water & Pool Tiles | `composite.fsh` (`composite0`) | `colortex0` (Poolrooms water refraction, 175-step SSR, cyan glow, specular, caustics `mult=0.1*brightness`, `Mat 18` SSR, L324 dark water) | 6D |
 | Puddles & Gloss | `composite1.fsh` | `colortex0` (L1 `Y=21` & L324 `Y=1`/`65` puddles + `20×` HDR boost + `REFLECTIVITY=0.6`, `Mat 22/23/25/26` + LabPBR glossy `ItemDisplay` SSR, emissive overrides) | 6E |
 | Volumetrics, Grass & Birds | `composite2.csh` (`workGroups = ivec3(64,1,1)`) + `composite2.fsh` | `birdMaskImg` (splatted boids) → `colortex0` (Poolrooms 150-step shafts, L1 `Y=21.75` mist, shell 3D grass, O(1) bird mask) | 6F |

@@ -298,7 +298,7 @@ git commit --no-verify -m "feat: implement TransitionService (all 9 routes + L32
 
 ## Phase 4 Test Gate
 
-1. `Push-Location theback-plugin; try { .\gradlew.bat test jar verifyJarBudget } finally { Pop-Location }` → ALL Phase 1–4 JUnit tests PASS, jar `< 5 MB`.
+1. `Push-Location theback-plugin; try { .\gradlew.bat test shadowJar verifyJarBudget } finally { Pop-Location }` → ALL Phase 1–4 JUnit tests PASS, jar `< 5 MB`.
 2. **Full Vanilla `1.21.11` Walkthrough Test:**
    - Start in Overworld with armor + offhand + hotbar items → suffocate → Fall Cutscene → explore L0 → open a `wooden_crate` (verify `1..3` backshrooms / `1` canned food + barrel sounds) → sprint until stamina `0` (verify tired + exhaustion + auto-resume after `201`) → jump (verify `JUMP_STRENGTH=0`) → descend stairwell L0 → L1 → L2 → walk `300m` → Poolrooms → verify acid water hurts ONLY during sunset/sunrise (`0.25`/`0.75`) → enter dark exit (`totalLight == 0`) → InfGrass → climb exit → return to Overworld with full original armor/offhand/hotbar intact!
    - Test `/level level324`: verify storm, wool teleporters (`YELLOW_WOOL` +64, `RED_WOOL` -64), puddle teleport (`(300, 0)`), and `red_dirt` exit (`>= 100m`).
