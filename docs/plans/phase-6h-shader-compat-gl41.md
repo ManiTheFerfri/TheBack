@@ -29,7 +29,7 @@ Assert:
 1. `TheBack-Shaders-Cinema-GL43.zip` and `TheBack-Shaders-Compat-GL41.zip` both exist and each is **`< 15 * 1024 * 1024` bytes**.
 2. `Compat-GL41.zip` contains:
    - **ZERO** `.csh` files and **ZERO** `.gsh` files.
-   - **ZERO** occurrences of `bufferObject.`, `image.`, `CUSTOM_IMAGES`, `SSBO`, `COMPUTE_SHADERS`, `REVERSED_CULLING`, `voxelizeLightBlocks`, `shadow.culling = reversed`, `#version 430`, `imageStore`, `atomicAdd`, `imageAtomicOr` in `shaders.properties` and in every shipped `.vsh`/`.fsh`/`.glsl` (after GL43 block stripping).
+   - **ZERO** occurrences of `bufferObject.`, `image.`, `CUSTOM_IMAGES`, `SSBO`, `COMPUTE_SHADERS`, `REVERSED_CULLING`, `voxelizeLightBlocks`, `shadow.culling = reversed`, `#version 430`, `imageStore`, `atomicAdd`, `imageAtomicOr` in `shaders.properties` and in every shipped `.vsh`/`.fsh`/`.glsl` (after GL43 block stripping; assert on directive/code lines — shared-lib comments may mention the word "SSBO" without using one).
    - Every `.vsh`/`.fsh` entry stub begins with `#version 410 core` followed immediately by `#define GL41_COMPAT` (and ZERO occurrences of `GL43_CINEMA`).
    - GPL-3.0 & SpacePotato/Herr Chaos/MetaOne credit header in `shaders.properties`.
 3. `Cinema-GL43.zip` contains `begin.csh`, `shadowcomp.csh`, `composite2.csh`, `image.voxelImg` (`r32ui`) & `image.birdMaskImg` (`r8`, 2 `<= 16`), `bufferObject.0` (`16384`) and `bufferObject.1` (`262144`, indices `<= 12`), and every `.vsh`/`.fsh`/`.csh` entry stub begins with `#version 430 core` followed immediately by `#define GL43_CINEMA`.

@@ -30,7 +30,7 @@
      vec3 sUv = distortShadowPos(sc.xyz / sc.w) * 0.5 + 0.5;
      sUv.z -= 0.0001;
      ```
-     If `sUv.z < texture(shadowtex0, sUv.xy).r`: `brightness += 0.0002; dist += 0.01;`, else `dist += 0.2;`; cap `brightness = min(brightness, 0.2)`.
+     If `sUv.z < texture(shadowtex0, sUv.xy).r`: `brightness += 0.0002; dist += 0.01;`, else `dist += 0.2;`; cap `brightness = min(brightness, 0.2)` and `if (brightness >= 0.2) break;` (exact `shadows.glsl:158-161`).
    - Add `brightness * getPoolroomsLightColor(sunsetTimer)` in linear space (`pow(2.2)` → `pow(1/2.2)`).
 2. **Level 1 `Y=21.75` 100-step 3D-noise ground mist (`levelId == 2`):**
    - Guarded by `#if LEVEL1_FOG == 1` (`#define LEVEL1_FOG 1 // [0 1]`).
@@ -77,7 +77,7 @@
   - `grassH  = (levelId == 5) ? 1.0  : 1.5;`
   - `windStr = (levelId == 5) ? 1.0  : 1.5;`
 - Intersect view ray `worldRayDir` from `cameraPosition` with horizontal slab `y ∈ [groundY, groundY + grassH + 1.75]` (upstream `grass.vsh:117` raises each blade by `heightTexture * grassGradient`, so the tallest blades reach `groundY + grassH + 1.75`). Skip if ray never enters slab, intersection is behind `depthDist`, or `length(hitXZ - cameraPosition.xz) >= 90.0` (exact single camera subtraction — fixing Bug #14b!).
-- Step top-down across `#define GRASS_SHELLS 32 // [8 16 32]` (`32` Cinema / `16` High / `8` Medium/Compat):
+- Step top-down across `#define GRASS_SHELLS 32 // [8 16 32]` (`32` Cinema / `16` High & Medium / `8` Performance & Compat — aligned with 6H profiles):
   - At slice `y`, compute exact `pXZ = cameraPosition.xz + worldRayDir.xz * tSlice`.
   - **L324 road & gas-station exclusion (`levelId == 6`):** skip if `(mod(pXZ.x, 1000.0) < 8.0) || (pXZ.z > 0.0 && pXZ.z < 27.0 && pXZ.x > 8.0 && pXZ.x < 56.0)`.
   - Exact upstream wind & height modulation (`puddleNoiseTex`, including the `(grassHeight + heightTexture)` sway amplitude from `grass.vsh:113-118`!):
@@ -86,7 +86,7 @@
     - Per-blade effective height `H_eff = grassH + hMod`, normalized height `h = (y - groundY) / H_eff` (blade exists only for `h ∈ [0, 1]`).
     - `wind = texture(puddleNoiseTex, worldPosXZ * 0.03 + getGameTime() * 100.0 + hash12(WorldPosXZ) * 0.1).r - 0.3;` (the `rand * 0.1` per-blade phase from `grass.vsh:113`; `rand = hash12(WorldPos.xz)` is NOT floored)
     - `pAdv = pXZ + 2.0 * h * h * (wind * windStr) * H_eff;`
-  - Evaluate dense Voronoi/grid blade mask (`cell = floor(pAdv * 7.0)`, tapered blade width `(1.0 - h) * 0.42`, per-blade height `0.35 + 0.65 * hash12(cell) * hMod`).
+  - Evaluate dense Voronoi/grid blade mask (`cell = floor(pAdv * 7.0)`, tapered blade width `(1.0 - h) * 0.42`, per-blade height `0.35 + 0.65 * hash12(cell) * hMod` — documented approximation of upstream `H_eff = grassHeight + heightTexture`, see §11.5 C).
   - First hit where `bladeHeight >= h`: shade with exact upstream vertical gradient + AO:
     - InfField: `mix(vec3(0.0, 0.3, 0.0), vec3(0.48, 0.56, 0.0), h) * clamp(h, 0.2, 1.0)` + distance fog `linearFog(-10..90, vec3(0.8))`!
     - L324: `mix(vec3(0.3, 0.2, 0.1), vec3(0.32, 0.16, 0.0), h) * clamp(h, 0.2, 1.0)` + distance fog `linearFog(-10..90, vec3(0.0))` (bypassed on lightning!).

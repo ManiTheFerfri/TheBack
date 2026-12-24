@@ -170,7 +170,7 @@ vec3 applyLevel2Warp(vec3 playerPos, float warpAngle) {
 In `gbuffers_entities.fsh`:
 ```glsl
 // SkinWalker true-form head distortion (tagged via LabPBR _s.png porosity = 254/255 ONLY on final_form_head_texture!)
-if (specTex.b > 0.992 && specTex.b < 0.998) {
+if (abs(specTex.b - 254.0 / 255.0) < 0.001) { // exact 254/255 sentinel; 253/255 = 0.992157 must NOT match
     // Exact upstream distorted_entity.fsh:27 (vertexDistance = fog distance; vertex jitter lives in gbuffers_entities.vsh)
     albedo.rgb += fract(sin(vVertexDistance) * 10000.0) / 20.0;
     albedo *= vertexColor * ColorModulator; if (albedo.a < 0.1) discard; albedo.rgb = linear_fog(albedo.rgb, vVertexDistance, FogStart, FogEnd, FogColor);
