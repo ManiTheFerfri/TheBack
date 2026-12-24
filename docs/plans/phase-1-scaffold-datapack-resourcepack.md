@@ -273,13 +273,14 @@ Using `pngjs`, load generated textures from `resourcepack/build/textures/theback
 3. For glossy `ItemDisplay` props (`pillar_s.png`, `red_metal_casing_s.png`, `window_s.png`):
    - Assert `_s.png` `R` (smoothness) and `G` (F0) match our exact LabPBR glossy table (e.g. `pillar`: `R=230, G=120, A=255`; `red_metal_casing`: `R=190, G=235 (metal), A=255`; `window`: `R=245, G=100, A=255`).
 4. Assert ZERO raw `*_color.png`, `*_normal.png`, `*_height.png` files exist in `resourcepack/build/textures/`.
+5. Assert `assets/minecraft/optifine/texture.properties` exists in `v1_21_9_plus` and `v1_21_4_to_8` and contains exactly `format=lab-pbr/1.3` (Iris `TextureFormatLoader.java:17,36-68` only enables LabPBR mipmap/sampler semantics and `MC_TEXTURE_FORMAT_LAB_PBR_1_3` when this file is present — without it `_s` channels blend linearly across mip levels and the specular sampler is linear!).
 
 - [ ] **Step 2: Implement `resourcepack/pack-pbr.mjs`**
 
 Exact LabPBR 1.3 pixel loop for each of the 10 PBR sets:
 ```javascript
 // Exact LabPBR 1.3 packing:
-// _n.png: R = nx, G = (flipY ? 255 - ny : ny), B = 255 (baked AO), A = height (0..255, clamped >= 1 so POM never hits 0-alpha discard)
+// _n.png: R = nx, G = (flipGreen ? 255 - ny : ny), B = 255 (baked AO), A = height (0..255, clamped >= 1 so height 0 is distinguishable from missing height / avoids degenerate zero-thickness POM)
 // _s.png: R = perceptualSmoothness, G = f0, B = porosity, A = 255 (NO emission)
 for (let i = 0; i < w * h * 4; i += 4) {
     const nx = normalPng.data[i];
@@ -364,9 +365,10 @@ Pure Node Ogg Vorbis parser (~45 lines):
 - [ ] **Step 3: Implement `resourcepack/generate.mjs`**
 
 1. Run `pack-pbr.mjs` if textures not built.
-2. Rewrite all upstream block/item models (`spb-revamped:` → `theback:`), generate smooth 32-sided cylinder model for `power_pole`, generate 30 Smiler alpha-prebaked billboard models (`smiler_{1,2,3}_a{01..10}.json` using 10 pre-baked alpha-multiplied PNGs from `smiler1.png`, `smiler2.png`, `smiler.png`!).
+2. Rewrite all upstream block/item models: **first rewrite PBR texture paths `spb-revamped:block/pbr/<dir>/<file>_color` → `theback:block/<file>` for the 10 sets (`bricks`, `carpet`, `ceiling_tile`, `ceiling_tile_glitched`, `chain_fence`, `concrete`, `crate`, `floor_tiling`, `pavement`, `road`)**, then rewrite remaining `spb-revamped:` → `theback:` (assert no model JSON in any built zip contains `block/pbr/` or `_color` in a `textures` value, and every referenced `theback:block/<set>` exists as `<set>.png`), generate smooth 32-sided cylinder model for `power_pole`, generate 30 Smiler alpha-prebaked billboard models (`smiler_{1,2,3}_a{01..10}.json` using 10 pre-baked alpha-multiplied PNGs from `smiler1.png`, `smiler2.png`, `smiler.png`!).
 3. Generate `assets/minecraft/blockstates/{note_block,tinted_glass,waxed_oxidized_cut_copper_slab,waxed_weathered_cut_copper_stairs,waxed_exposed_cut_copper_stairs}.json` directly from `carrier-manifest.json`.
-4. Generate custom item definitions:
+4. Emit `assets/minecraft/optifine/texture.properties` with `format=lab-pbr/1.3` into `v1_21_9_plus` and `v1_21_4_to_8` (required for Iris LabPBR 1.3 mipmap/sampler semantics + `MC_TEXTURE_FORMAT_LAB_PBR_1_3`).
+5. Generate custom item definitions:
    - `1.21.4+` (`v1_21_9_plus` & `v1_21_4_to_8`): standalone `assets/theback/items/*.json` referenced directly via `DataComponentTypes.ITEM_MODEL` (`theback:flashlight_off`, `theback:flashlight_on`, `theback:backshroom`, `theback:canned_food`, `theback:prop/<id>`, `theback:smiler_<v>_a<f>`) — ZERO collision with vanilla items or BetterModel!
    - `Legacy` (`1.21.0–1.21.3`): `assets/minecraft/models/item/{carrot_on_a_stick,warped_fungus_on_a_stick,paper,mushroom_stew,cooked_beef}.json` with sorted `custom_model_data` overrides matching the deterministic CMD IDs stored in `carrier-manifest.json` (`1000..1999`, leaving `>= 50000` exclusively for BetterModel!).
 5. Copy all 143 `.ogg` files into `assets/theback/sounds/` (keeping the 4 unused `.ogg`s out of the zip or documented — copy all 139 referenced `.ogg`s, log the 4 upstream-unreferenced `.ogg`s cleanly), rewrite `assets/theback/sounds.json` with deduplicated `light_blink8` PLUS the two unmuted Overworld replay events (`vanilla_wood_step` → `minecraft:step/wood1..6`, `vanilla_copper_step` → `minecraft:block/copper/step1..6`), compute `resourcepack/sound-durations.json`, copy `lang/en_us.json` remapped to `theback` + exact death messages (`death.attack.acid`, `death.attack.smiler`, `death.attack.skin_walker`).

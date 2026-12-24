@@ -109,7 +109,7 @@ Exact multi-block PBR & POM (`#define POM_STEPS 75 // [0 32 75]`):
 
 - [ ] **Step 3: Support LabPBR `_n`/`_s` + remaining 2 PBR `ItemDisplay`s (`chain_fence` & `ghost_ceiling_tile`) inside `gbuffers_entities.fsh`**
 
-Ensure `ItemDisplay` custom blocks (`chain_fence` [PBR set #9, `zoom=2.8` baked into its prop UVs + LabPBR `_n`/`_s`], `ghost_ceiling_tile` [PBR set #10, normal-only LabPBR `_n`/`_s`], `pillar`, `red_metal_casing`, `window`, `thin_fluorescent_light`, `tiny_fluorescent_light`) decode LabPBR `normals` & `specular` (`smoothness`, `f0`, `porosity`, `emissive`) into `colortex1` and `colortex3` with **`blend.gbuffers_entities.colortex{1,2,3} = off`** in `shaders.properties` so normals/albedo/`matId`/LabPBR are NEVER corrupted by GL alpha blending!
+Ensure `ItemDisplay` custom blocks (`chain_fence` [PBR texture set `chain_fence`, `zoom=2.8` baked into its prop UVs + LabPBR `_n`/`_s`], `ghost_ceiling_tile` [reuses the `ceiling_tile` + `ceiling_tile_glitched` texture sets via model `block/ceiling_tile`, normal-only LabPBR `_n`/`_s`], `pillar`, `red_metal_casing`, `window`, `thin_fluorescent_light`, `tiny_fluorescent_light`) decode LabPBR `normals` & `specular` (`smoothness`, `f0`, `porosity`, `emissive`) into `colortex1` and `colortex3` with **`blend.gbuffers_entities.colortex{1,2,3} = off`** in `shaders.properties` so normals/albedo/`matId`/LabPBR are NEVER corrupted by GL alpha blending!
 
 - [ ] **Step 4: Compile check & live Iris `1.21.11` verification**
 
@@ -142,7 +142,7 @@ git commit --no-verify -m "feat(shaders): implement Phase 6B multi-block world-s
 ## Phase 6B Test Gate
 
 1. `pwsh -File tools/glsl-matrix-check.ps1` → exits `0` (`0 errors, 0 warnings`).
-2. Live Iris `1.21.11` (`R` reload, `-Dshaders.debug.save=true`) → zero errors in `logs/latest.log`.
+2. Live Iris `1.21.11` (`R` reload, `enableDebugOptions=true` in `config/iris.properties`) → zero errors in `logs/latest.log`.
 
 ## Phase 6B Review Gate
 

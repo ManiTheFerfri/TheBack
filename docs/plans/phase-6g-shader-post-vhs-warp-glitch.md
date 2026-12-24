@@ -11,11 +11,11 @@
 ### Task 6G.1: 5-Octave Full-Weight HDR Bloom (True 2-Pass Separable Blur), Diagonal CA & Post-Bloom L324 Cones (`composite3..6.fsh`)
 
 **Files:**
-- Create: `shaderpack/shaders/lib/bloom.glsl` (`weight2[9]` exact Gaussian weights `{0.0002, 0.0060, 0.0606, 0.2417, 0.3829, 0.2417, 0.0606, 0.0060, 0.0002}`; declares `#define BLOOM_FALLOFF_TUNE 0.0 // [0.0 1.0]` — default `0.0` = explicit full weight `1.0` for all 5 octaves, per Bug #9)
-- Create: `shaderpack/shaders/composite3.{vsh,fsh}` (extract `luminance(colortex0) >= 1.0` into horizontal 5-octave strip in `colortex5`: `scale = 2, 4, 8, 16, 32` at `offset = 0.0, 0.5, 0.75, 0.875, 0.9375`!)
-- Create: `shaderpack/shaders/composite4.{vsh,fsh}` (**Pass 1 of separable blur: 9-tap HORIZONTAL Gaussian blur ONLY** over `colortex5` → `colortex5`, clamped inside each octave's horizontal bounds so adjacent octaves never bleed!)
-- Create: `shaderpack/shaders/composite5.{vsh,fsh}` (**Pass 2 of separable blur: 9-tap VERTICAL Gaussian blur ONLY** over `colortex5` → `colortex5` — together `composite4` + `composite5` form an exact 2D 81-tap Gaussian in 18 taps, NEVER a `+` cross!)
-- Create: `shaderpack/shaders/composite6.{vsh,fsh}` (diagonal edge CA `chromAbb = 0.003 * abs(uv.x - 0.5)` on `colortex0` + sum all 5 octaves at explicit full weight `1.0` preserving upstream wide halation look [Bug #9!] + call **`applyLevel324Cones(...)`** POST-BLOOM from `volumetrics.glsl`, matching `upstream/vhs.json:45-53`!)
+- Create: `shaderpack/shaders/lib/bloom.glsl` (`weight2[9]` exact Gaussian weights `{0.0002, 0.0060, 0.0606, 0.2417, 0.3829, 0.2417, 0.0606, 0.0060, 0.0002}`; declares `#define BLOOM_FALLOFF_TUNE 0.0 // [0.0 1.0]` — default `0.0` = explicit full weight `1.0` for all 5 octaves, per Bug #9; **exact upstream `texelBlur` gain: each 1D pass uses `weight2[i] / 9.0` so the 2D kernel sums to `1/81`, then `× 25.0` → effective `25/81 ≈ 0.3086×` a normalized Gaussian, Bug #20**)
+- Create: `shaderpack/shaders/composite3.{vsh,fsh}` (exact upstream `highlights.fsh`: sum 5 octaves of `colortex0` at `uv = (texCoord - offset) * scale` with `scale = 2, 4, 8, 16, 32` and `offset = 0.0, 0.5, 0.75, 0.875, 0.9375` (out-of-range octave samples = `0`), threshold the **sum** `dot(sum, vec3(0.2126, 0.7152, 0.0722)) >= 1.0`, output `clamp(sum, 0, 1)` else `0` into `colortex5` — Bug #21!)
+- Create: `shaderpack/shaders/composite4.{vsh,fsh}` (**Pass 1 of separable blur: 9-tap HORIZONTAL Gaussian blur ONLY** over `colortex5` → `colortex5`, weights `weight2[i] / 9.0`, clamped inside each octave's horizontal bounds so adjacent octaves never bleed!)
+- Create: `shaderpack/shaders/composite5.{vsh,fsh}` (**Pass 2 of separable blur: 9-tap VERTICAL Gaussian blur ONLY** over `colortex5` → `colortex5`, weights `weight2[i] / 9.0` — together `composite4` + `composite5` form an exact 2D 81-tap Gaussian in 18 taps, NEVER a `+` cross!)
+- Create: `shaderpack/shaders/composite6.{vsh,fsh}` (diagonal edge CA `chromAbb = 0.003 * abs(uv.x - 0.5)` on `colortex0` + sum all 5 octaves of `highlight_blur` at `(uv.x + offset * scale, uv.y) / scale` at explicit full weight `1.0` [Bug #9!], clamped to `[0, 1]` [LDR parity!] + call **`applyLevel324Cones(...)`** POST-BLOOM from `volumetrics.glsl`, matching `upstream/vhs.json:45-53`!)
 
 **Interfaces:**
 - Consumes: HDR `colortex0`, `colortex5`, `volumetrics.glsl`.
@@ -23,25 +23,36 @@
 
 - [ ] **Step 1: Implement `bloom.glsl` and `composite3..6.{vsh,fsh}`**
 
-Exact combine in `composite6.fsh`:
+Exact upstream chain (`highlights.fsh` → `highlight_blur.fsh` → `bloom.fsh`), with RGBA8 clamping points preserved:
 ```glsl
+// composite3.fsh (highlights): 5-octave SUM of colortex0, threshold the sum, clamp to [0,1]
+vec3 sum = vec3(0.0);
+float scales[5]  = float[](2.0, 4.0, 8.0, 16.0, 32.0);
+float offsets[5] = float[](0.0, 0.5, 0.75, 0.875, 0.9375);
+for (int i = 0; i < 5; i++) {
+    vec2 octUv = (uv - vec2(offsets[i], 0.0)) * scales[i];
+    if (all(greaterThanEqual(octUv, vec2(0.0))) && all(lessThanEqual(octUv, vec2(1.0)))) sum += texture(colortex0, octUv).rgb;
+}
+float bright = dot(sum, vec3(0.2126, 0.7152, 0.0722));
+outColor = vec4(bright >= 1.0 ? clamp(sum, 0.0, 1.0) : vec3(0.0), 1.0);
+
+// composite4.fsh (H) / composite5.fsh (V): 9-tap Gaussian, weights weight2[i] / 9.0 per pass (total 1/81), then * 25.0, clamp [0,1]
+// (composite5.fsh output) outColor = vec4(clamp(blurred * 25.0, 0.0, 1.0), 1.0);
+
+// composite6.fsh (bloom): CA + sum 5 octaves of highlight_blur (weight 1.0), clamp [0,1], then L324 cones
 float chromAbb = 0.003 * abs(uv.x - 0.5);
 vec3 baseCol;
 baseCol.r = texture(colortex0, uv + vec2(chromAbb)).r;
 baseCol.g = texture(colortex0, uv - vec2(chromAbb)).g;
 baseCol.b = texture(colortex0, uv).b;
-
-// 5 octaves at explicit full weight (preserving upstream wide halation, Bug #9 documented)
 vec3 bloomSum = vec3(0.0);
-float scales[5]  = float[](2.0, 4.0, 8.0, 16.0, 32.0);
-float offsets[5] = float[](0.0, 0.5, 0.75, 0.875, 0.9375);
 for (int i = 0; i < 5; i++) {
-    vec2 octUv = vec2(offsets[i] + uv.x / scales[i], uv.y / scales[i]);
+    vec2 octUv = vec2(uv.x + offsets[i] * scales[i], uv.y) / scales[i];
     // Ordered GLSL smoothstep edges (edge0 < edge1) inverted to avoid GLSL UB!
     float w = mix(1.0, 1.0 - smoothstep(0.1, 0.5, float(i) / 5.0), BLOOM_FALLOFF_TUNE); // BLOOM_FALLOFF_TUNE = 0.0 default (1:1 full weight!)
     bloomSum += texture(colortex5, octUv).rgb * w;
 }
-vec3 combined = baseCol + bloomSum * 0.35;
+vec3 combined = clamp(baseCol + bloomSum, 0.0, 1.0);
 if (levelId == 6) combined = applyLevel324Cones(combined, uv, viewPos, worldPos);
 outColor = vec4(combined, 1.0);
 ```
@@ -49,9 +60,9 @@ outColor = vec4(combined, 1.0);
 **Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` with `bloom.glsl` and `composite{3,4,5,6}.{vsh,fsh}` passing `glslangValidator`.
 
 **Task Review Checklist:**
-- [ ] Highlight extraction uses luminance threshold `>= 1.0` (`dot(rgb, vec3(0.2126, 0.7152, 0.0722)) >= 1.0`).
-- [ ] Separable blur runs in **TWO** passes (`composite4` H → `composite5` V), never 1-pass `+` cross.
-- [ ] All 5 octaves (`2, 4, 8, 16, 32`) contribute at explicit full weight (`BLOOM_FALLOFF_TUNE = 0.0` default) and L324 9 cones run POST-BLOOM in `composite6.fsh`.
+- [ ] Highlight extraction thresholds the **5-octave sum** (`dot(sum, vec3(0.2126, 0.7152, 0.0722)) >= 1.0`) and outputs `clamp(sum, 0, 1)` else `0` (exact upstream `highlights.fsh`, Bug #21).
+- [ ] Separable blur runs in **TWO** passes (`composite4` H → `composite5` V), weights `weight2[i] / 9.0` per pass (total `1/81`), `× 25.0` then clamp `[0,1]` (exact upstream `texelBlur * 25.0` gain `25/81`, Bug #20).
+- [ ] All 5 octaves (`2, 4, 8, 16, 32`) contribute at explicit full weight (`BLOOM_FALLOFF_TUNE = 0.0` default), `base + bloomSum` is clamped to `[0,1]` (LDR parity), and L324 9 cones run POST-BLOOM in `composite6.fsh`.
 - [ ] Diagonal edge CA uses exact `0.003 * abs(uv.x - 0.5)`.
 
 ---
@@ -62,7 +73,7 @@ outColor = vec4(combined, 1.0);
 - Create: `shaderpack/shaders/lib/vhs.glsl` (`barrelDistort`, normalized NDC-velocity `motionBlur`, `applyOverlay`, `applyVhsNoise`)
 - Create: `shaderpack/shaders/lib/glitch.glsl` (`applyGlitch` sampling post-VHS `colortex0` neighbors!)
 - Create: `shaderpack/shaders/composite7.{vsh,fsh}` (`vhs_post` → `colortex0`: barrel zoom, 51-tap NDC motion blur, overlays `1..5`, clean YUV VHS!)
-- Modify: `shaderpack/shaders/final.{vsh,fsh}` (`#include "/lib/buffers.glsl"` + `glitch` pass ONLY — reads post-VHS `colortex0` neighbors so pixelation/CA/warp distort the VHS grain cleanly just like upstream `vhs_post → swap → glitch`!)
+- Modify: `shaderpack/shaders/final.{vsh,fsh}` (`glitch` pass ONLY — `#include "/lib/buffers.glsl"` stays in `gbuffers_terrain.fsh` because Iris does not scan `final.fsh` for `const` directives — reads post-VHS `colortex0` neighbors so pixelation/CA/warp distort the VHS grain cleanly just like upstream `vhs_post → swap → glitch`!)
 
 **Interfaces:**
 - Consumes: `colortex0`, `colortex4.b` (`handMask`), `depthtex0`, `gbufferPreviousModelView`, `gbufferPreviousProjection`, `previousCameraPosition`, `vhsNoiseTex`, `youCantEscapeTex`, `creepyFace1Tex`, `creepyFace2Tex`, `WorldDayState`.
@@ -113,8 +124,8 @@ outColor = vec4(combined, 1.0);
    ```
    *(Optional user toggles `#define OPTIONAL_SCANLINES 0 // [0 1]`, `#define OPTIONAL_VIGNETTE 0 // [0 1]` default strictly `0`!)*
 5. **Glitch Pass (`final.fsh` + `glitch.glsl`, skipped completely when `ws.glitchTime <= 0.0001`!):**
-   - Samples post-VHS `colortex0`! `float g = ws.glitchTime;` `float g01 = clamp(g, 0.0, 1.0);`
-   - Octave + hash jitter (`uv2`, `off`), barrel warp `len = length(pos) / 2.0; pos += pos * len * len; off = mix(uv, 0.5*(pos+1), g01);`, pixelation `pixelCount = mix(1000.0, 700.0, g01)` (`ratio = vec2(pixelCount, pixelCount * (1080.0 / 1920.0))`), diagonal CA `chromAbb = 0.005 * g`!
+   - Samples post-VHS `colortex0`! `float g = ws.glitchTime;` (unclamped — exact upstream `glitch.fsh:34-50`, Bug #34: L324 green wool can reach `4.0`, giving `pixelCount = mix(1000, 700, 4) = -1800` → mirrored/pixelated output)
+   - Octave + hash jitter (`uv2`, `off`), barrel warp `len = length(pos) / 2.0; pos += pos * len * len; off = mix(uv, 0.5*(pos+1), g);`, pixelation `pixelCount = mix(1000.0, 700.0, g)` (`ratio = vec2(pixelCount, pixelCount * (1080.0 / 1920.0))`), diagonal CA `chromAbb = 0.005 * g`!
 
 **Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` with `vhs.glsl`, `glitch.glsl`, `composite7.{vsh,fsh}`, and `final.{vsh,fsh}` passing `glslangValidator`.
 
@@ -129,7 +140,7 @@ outColor = vec4(combined, 1.0);
 
 **Files:**
 - Create: `shaderpack/shaders/lib/warp.glsl` (exact Level 2 Z-twist around world `(0.5, 21.5, 0.0)`!)
-- Modify: `shaderpack/shaders/gbuffers_terrain.vsh` & `gbuffers_entities.vsh` (apply `applyLevel2Warp` ONLY when **`levelId == 3 && !ws.isCutscene && ws.overlayState != 6 && ws.warpAngle > 0.00001`** so respawning during `Level2Warp` pauses vertex warp cleanly instead of twisting by `staticProgress`! — **CRITICAL:** in `gbuffers_entities.vsh`, convert entity-local `vaPosition` into feet/player space via `(gbufferModelViewInverse * (modelViewMatrix * vec4(vaPosition, 1.0))).xyz` FIRST, warp it, then re-project via `gbufferProjection * gbufferModelView`!)
+- Modify: `shaderpack/shaders/gbuffers_terrain.vsh` & `gbuffers_entities.vsh` (apply `applyLevel2Warp` ONLY when **`levelId == 3 && !ws.isCutscene && ws.overlayState != 6 && ws.warpAngle > 0.00001`** so respawning during `Level2Warp` pauses vertex warp cleanly instead of twisting by `staticProgress`! — **CRITICAL:** in `gbuffers_entities.vsh`, convert entity-local `vaPosition` into feet/player space via `(gbufferModelViewInverse * (modelViewMatrix * vec4(vaPosition, 1.0))).xyz` FIRST, warp it, then re-project via `gbufferProjection * gbufferModelView`! — **AND add the exact upstream `distorted_entity.vsh:31` SkinWalker vertex jitter**: when `textureLod(specular, vaUV0, 0.0).b` is in `(0.992, 0.998)` (the LabPBR `_s.b` `254/255` sentinel), offset the entity-local position by `(fract(sin(vaPosition.x) * 100000.0) / 3.0) - 0.2` before projection!)
 - Modify: `shaderpack/shaders/gbuffers_entities.fsh` (apply one-shot `StaticTimer` RGB hash static ONLY on `entityId == 1001` [`minecraft:current_player` in `entity.properties`!] when `ws.overlayState == 6` using **`ws.staticProgress`** decoded cleanly by `worldday_decode.glsl` — works identically in both `NATIVE_WORLDDAY` and `FALLBACK_WORLDTIME_NON_SUNLIT` on non-sunlit levels; on sunlit levels (Poolrooms/Infinite Field) it is native-`worldDay`-only because the sky is visible and `worldTime` must stay a valid solar time (the fallback deliberately does not carry `overlayState == 6` there) — NEVER affects other players, NEVER fullscreen, NEVER corrupts `warpAngle`! — and apply SkinWalker `distorted_entity` shimmer ONLY where LabPBR `_s.png` porosity sentinel `specTex.b > 0.992 && specTex.b < 0.998` [`254/255`] — NEVER tag `minecraft:item_display` in `entity.properties`!)
 
 **Interfaces:**
@@ -158,8 +169,8 @@ In `gbuffers_entities.fsh`:
 ```glsl
 // SkinWalker true-form head distortion (tagged via LabPBR _s.png porosity = 254/255 ONLY on final_form_head_texture!)
 if (specTex.b > 0.992 && specTex.b < 0.998) {
-    // Exact upstream distorted_entity.fsh:27 + micro UV jitter (without breaking other ItemDisplays!)
-    albedo.rgb += fract(sin(length(vViewPos)) * 10000.0) / 20.0;
+    // Exact upstream distorted_entity.fsh:27 (vertexDistance = fog distance; vertex jitter lives in gbuffers_entities.vsh)
+    albedo.rgb += fract(sin(vVertexDistance) * 10000.0) / 20.0;
 }
 // Exact upstream warp_player.fsh:31-35 (local current_player ONLY, exact one-shot 0->1 fade via ws.staticProgress!)
 if (entityId == 1001 && ws.overlayState == 6) {
@@ -205,7 +216,7 @@ git commit --no-verify -m "feat(shaders): implement Phase 6G 2-pass HDR bloom, p
 ## Phase 6G Test Gate
 
 1. `pwsh -File tools/glsl-matrix-check.ps1` → exits `0` (`0 errors, 0 warnings`).
-2. Live Iris `1.21.11` (`R` reload, `-Dshaders.debug.save=true`) → zero log errors.
+2. Live Iris `1.21.11` (`R` reload, `enableDebugOptions=true` in `config/iris.properties`) → zero log errors.
 
 ## Phase 6G Review Gate
 

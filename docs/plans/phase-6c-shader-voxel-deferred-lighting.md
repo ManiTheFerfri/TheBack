@@ -50,16 +50,16 @@ layout(std430, binding = 0) buffer EmitterBuffer {
      if (laggedFlashlightDir.w < 0.5) {
          laggedFlashlightDir = vec4(camFwd, 1.0);
      } else {
-         float alpha = clamp(1.0 - exp(-12.0 * max(frameTime, 0.0001)), 0.0, 1.0);
+         float alpha = clamp(0.7 * max(frameTime, 0.0001) * 20.0, 0.0, 1.0); // upstream FlashlightRenderer: 0.7f * getLastFrameDuration() (ticks)
          laggedFlashlightDir.xyz = normalize(mix(laggedFlashlightDir.xyz, camFwd, alpha));
      }
      ```
-2. **`shadow.vsh`** (declares **`const float voxelDistance = 64.0;`** paired with `shadow.culling = reversed`, guarded by `#ifdef GL43_CINEMA`, **`if (gl_VertexID % 4 == 0 && (renderStage == MC_RENDER_STAGE_TERRAIN_SOLID || renderStage == MC_RENDER_STAGE_TERRAIN_CUTOUT || renderStage == MC_RENDER_STAGE_TERRAIN_CUTOUT_MIPPED))`** so entities/props NEVER voxelize solid blockers onto the player's own head!):
+2. **`shadow.vsh`** (includes `/lib/consts.glsl`; **`shadow.fsh`** declares **`const float voxelDistance = 64.0;`** — Iris scans only fragment sources for `const` directives — paired with `shadow.culling = reversed`, guarded by `#ifdef GL43_CINEMA`, **`if (gl_VertexID % 4 == 0 && (renderStage == MC_RENDER_STAGE_TERRAIN_SOLID || renderStage == MC_RENDER_STAGE_TERRAIN_CUTOUT || renderStage == MC_RENDER_STAGE_TERRAIN_CUTOUT_MIPPED))`** so entities/props NEVER voxelize solid blockers onto the player's own head!):
    - Compute exact **player-floor-relative** block coordinate:
      ```glsl
      vec3 feetPos     = vaPosition + chunkOffset;
      vec3 worldPos    = feetPos + cameraPosition;
-     vec3 blockCenter = floor(worldPos + at_midBlock.xyz / 64.0) + 0.5;
+     vec3 blockCenter = floor(worldPos + at_midBlock.xyz / 64.0) + 0.5; // use only .xyz: at_midBlock.w is emission 0..15 on Sodium, -1 on vanilla
      vec3 relPos      = blockCenter - floor(cameraPosition); // MATCHES ddaVoxelOccluded space!
      ivec3 vPos       = ivec3(floor(relPos)) + ivec3(64, 32, 64);
      ```
@@ -91,7 +91,7 @@ Expected: PASS (0 errors, 0 warnings).
 **Task Review Checklist:**
 - [ ] `voxelImg` is strictly **`r32ui`** (`RED_INTEGER r32ui unsigned_int`, `layout(r32ui)` — NEVER `r16ui`!).
 - [ ] Both `begin.csh` and `shadowcomp.csh` declare **`const ivec3 workGroups = ivec3(1, 1, 1);`**.
-- [ ] `shadow.vsh` declares `const float voxelDistance = 64.0;`, gates on terrain `renderStage`, stores **floor-relative `relPos`**, and deduplicates emitters via `imageAtomicOr(voxelImg, vPos, 0x8000u)`.
+- [ ] `shadow.fsh` declares `const float voxelDistance = 64.0;` (Iris scans only fragment sources), `shadow.vsh` gates on terrain `renderStage`, stores **floor-relative `relPos`**, and deduplicates emitters via `imageAtomicOr(voxelImg, vPos, 0x8000u)`.
 - [ ] `shadow.fsh` discards `pool_sky (15)`, `water (207)`, and `minecraft:light (102, 103)`.
 
 ---
@@ -150,19 +150,39 @@ bool ddaVoxelOccluded(vec3 originRelFloorCam, vec3 targetRelFloorCam, vec3 world
 
 - [ ] **Step 2: Write exact Veil `attenuate_no_cusp`, `evalPointLight`, `evalAreaLight` & `evalFlashlight` in `deferred1.fsh` / `flashlight.glsl`**
 
-Exact Veil formulas (from `point.fsh:35-44`, `area.fsh:36-76`):
+Exact Veil formulas (verified against Veil `light.glsl` + upstream `point.fsh:35-44`, `area.fsh:36-76`):
 ```glsl
 const float MINECRAFT_AMBIENT_LIGHT = 0.4;
 
+// Exact Veil light.glsl attenuate_no_cusp: (1 - s)^3, NOT (1-s^2)^2/(1+s^2)!
 float attenuateNoCusp(float dist, float radius) {
     float s = dist / radius;
     if (s >= 1.0) return 0.0;
-    float s2 = s * s;
-    return (1.0 - s2) * (1.0 - s2) / (1.0 + s2);
+    float oneMinusS = 1.0 - s;
+    return oneMinusS * oneMinusS * oneMinusS;
+}
+
+// Exact upstream area.fsh acos approximation (faster, no flicker)
+float sacos(float x) {
+    float y = abs(clamp(x, -1.0, 1.0));
+    float z = (-0.168577 * y + 1.56723) * sqrt(1.0 - y);
+    return mix(0.5 * 3.1415927, z, sign(x));
+}
+
+// Exact upstream area.fsh closestPointOnPlaneAndAngle: clamp the point to +/-size on the light plane
+struct AreaLightResult { vec3 position; float angle; };
+AreaLightResult closestPointOnPlaneAndAngle(vec3 point, mat4 planeMatrix, mat4 invPlaneMatrix, vec2 planeSize) {
+    planeMatrix[3].xyz *= -1.0;
+    invPlaneMatrix[3].xyz *= -1.0;
+    vec3 localSpacePoint = (planeMatrix * vec4(point, 1.0)).xyz;
+    vec3 localSpacePointOnPlane = vec3(clamp(localSpacePoint.xy, -planeSize, planeSize), 0.0);
+    vec3 direction = normalize(localSpacePoint - localSpacePointOnPlane);
+    float angle = sacos(dot(direction, vec3(0.0, 0.0, 1.0)));
+    return AreaLightResult((invPlaneMatrix * vec4(localSpacePointOnPlane, 1.0)).xyz, angle);
 }
 
 vec3 evalPointLight(vec3 albedo, vec3 normalVS, vec3 lightDirVS, float dist, float radius, vec3 lightColor) {
-    float diffuse = clamp(dot(normalVS, lightDirVS), 0.0, 1.0);
+    float diffuse = clamp(dot(normalVS, lightDirVS), 0.0, 1.0); // upstream specialClamp(0, 1, dot)
     diffuse = (diffuse + MINECRAFT_AMBIENT_LIGHT) / (1.0 + MINECRAFT_AMBIENT_LIGHT);
     diffuse *= attenuateNoCusp(dist, radius);
     vec3 dc = diffuse * lightColor;
@@ -181,10 +201,11 @@ vec3 evalAreaLight(vec3 albedo, vec3 normalVS, vec3 lightDirVS, float dist, floa
     return albedo * dc * 0.9 + dc * 0.1;
 }
 ```
+- **Area-light geometry (exact upstream `area.fsh:36-76`):** each area emitter carries its plane matrix (`pos` + `dir` orientation) and `size` (`ceiling_light` `(0.9, 0)`, `flashlight` `(0, 0)`, `emergency_light` `(0, 0)`); evaluate `closestPointOnPlaneAndAngle(worldPos, planeMatrix, invPlaneMatrix, size)` to get the clamped light position and `angleToAxis` (via `sacos`), then `offset = lightPos - worldPos`, `dist = length(offset)`, `lightDirVS = normalize((gbufferModelView * vec4(offset, 0.0)).xyz)`.
 - **Dual-cone slerped flashlight (`flashlight.glsl`):**
   - Active when `ws.flashlightOn && !ws.isCutscene && (levelId != 4 && levelId != 5)`.
   - On Cinema GL 4.3: read persistent `laggedFlashlightDir.xyz` directly from SSBO 0 (updated once/frame in `begin.csh` — authentic multi-frame inertia!). On Compat GL 4.1: blend current camera forward with `normalize(transpose(mat3(gbufferPreviousModelView)) * vec3(0.0, 0.0, -1.0))` (NEVER use nonexistent `gbufferPreviousModelViewInverse`!).
-  - Evaluate wide cone (`maxAngle = 0.7854`, `dist = 25.0`, `color = vec3(1.0)`) + tight core (`maxAngle = 0.25`, `dist = 25.0`, `color = vec3(1.0)`), multiplied by 16-step screen-space contact shadow so the beam never leaks through thin walls!
+  - Evaluate wide cone (`maxAngle = 0.7854` = Veil default `45°`, `dist = 25.0`, `color = vec3(1.0)`) + tight core (`maxAngle = 0.25`, `dist = 25.0`, `color = vec3(1.0)`), multiplied by 16-step screen-space contact shadow so the beam never leaks through thin walls! Slerp alpha is `clamp(0.7 * frameTime * 20.0, 0.0, 1.0)` (upstream `0.7f * getLastFrameDuration()` ticks).
   - For `type == 3` (`id == 103` RemoteFlashlight) emitters: render ALL harvested `type == 3` emitters unconditionally (NO proximity skip heuristic!) — Phase 3's owner-aware `FlashlightManager` packet filter ensures your own unshared beam impact is sent to you as `level=11` (ignored by `block.properties`) while nearby or overlapping teammate leases ALWAYS arrive as `level=13` (`id == 103`)!
 - **Emissive blocks (`colortex3.b > 0.0` or `matId == 100` or `matId == 19`):** Preserve bright emissive HDR output (`>= 1.5` so Phase 6G's `>= 1.0` bloom creates authentic fluorescent halation!).
 - **Vanilla lighting rule:** Enable vanilla sky/block base ambient ONLY in Poolrooms (`levelId == 4`) and Infinite Field (`levelId == 5`); in L0/L1/L2/L324 (`hasVanillaLighting == false`), start from near-zero ambient (`0.015` subtle eye-adaptation floor during blackouts, `0.0` pure dark during `BLACKOUT`) so ALL light comes cleanly from deferred emitters + flashlight!
@@ -209,7 +230,7 @@ git commit --no-verify -m "feat(shaders): implement Phase 6C 3D voxelization, SS
 
 **Task Review Checklist:**
 - [ ] `ddaVoxelOccluded` seeds strictly POSITIVE `tMax` on all 3 axes and uses `<=` tie-breaking (fixes Bug #4!).
-- [ ] PointLights use Lambertian + `10%` floor; AreaLights (flashlight, ceiling_light, emergency_light) use Half-Lambert `(dot(N,L)+1)*0.5`.
+- [ ] PointLights use Lambertian + `10%` floor; AreaLights (flashlight, ceiling_light, emergency_light) use Half-Lambert `(dot(N,L)+1)*0.5` with `closestPointOnPlaneAndAngle` + `sacos`; `attenuateNoCusp` is exact Veil `(1 - s)^3`.
 - [ ] Flashlight is disabled in Poolrooms (`levelId == 4`) and Infinite Field (`levelId == 5`), and stays crisp without bleeding through thin maze walls.
 
 ---
@@ -217,7 +238,7 @@ git commit --no-verify -m "feat(shaders): implement Phase 6C 3D voxelization, SS
 ## Phase 6C Test Gate
 
 1. `pwsh -File tools/glsl-matrix-check.ps1` → exits `0` (`0 errors, 0 warnings`).
-2. Live Iris `1.21.11` (`R` reload, `-Dshaders.debug.save=true`) → zero errors in `logs/latest.log`.
+2. Live Iris `1.21.11` (`R` reload, `enableDebugOptions=true` in `config/iris.properties`) → zero errors in `logs/latest.log`.
 
 ## Phase 6C Review Gate
 

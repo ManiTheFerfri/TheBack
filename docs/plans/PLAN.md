@@ -19,7 +19,7 @@
    - Workspace root: `c:\Users\Mani\Desktop\TheBack`
    - Installed: **Java 25.0.2 LTS**, **Node v24.22.1**
    - `glslangValidator`: installed to `.tools/glslangValidator.exe` in Phase 0 Task 0.1 (gitignored).
-   - Live test client: Prism Launcher / Modrinth App running Fabric `1.21.11` + Sodium + Iris launched with `-Dshaders.debug.save=true`.
+   - Live test client: Prism Launcher / Modrinth App running Fabric `1.21.11` + Sodium + Iris launched with `enableDebugOptions=true` in `config/iris.properties` (or Ctrl+D on the shader selection screen).
    - Proxy: if GitHub / Maven / download requests time out, pass `http://127.0.0.1:10808` (for `git`: `git -c http.proxy=http://127.0.0.1:10808 ...`; for PowerShell `Invoke-WebRequest`: `-Proxy http://127.0.0.1:10808`; for Gradle: `-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=10808`).
 3. **Git Commit Hygiene (STRICT):**
    - Author & Committer MUST be strictly `Mani Keikhosravi <darkking7055@gmail.com>`.
@@ -43,7 +43,7 @@
     - Compat pack: `#version 410 core` on EVERY `.vsh`/`.fsh` (ZERO `.csh`, ZERO SSBOs, ZERO `image3D`, ZERO `.gsh`).
     - ZERO legacy attributes/builtins (`gl_Vertex`, `gl_ModelViewMatrix`, `gl_MultiTexCoord0`, `ftransform()`, `gl_FragColor`).
     - ZERO invented effects: **NO** CRT scanlines, **NO** VHS tracking bars, **NO** dark vignette, **NO** idle pixelation (optional shader settings for those must default `OFF`).
-    - Every shader pass must compile with **zero errors and zero warnings** in `.tools/glslangValidator.exe` AND load cleanly in real Iris `1.21.11` (`-Dshaders.debug.save=true`).
+    - Every shader pass must compile with **zero errors and zero warnings** in `.tools/glslangValidator.exe` AND load cleanly in real Iris `1.21.11` (`enableDebugOptions=true` in `config/iris.properties`).
 12. **Fail Closed:** Reject unknown NBT blockstates, duplicate carriers, missing sound keys, missing parity reference snapshots, or shader compiler warnings at build/test time.
 
 ---
@@ -170,7 +170,7 @@ Resolves upstream Bug #12 (where `ceiling_light`, grass, birds, and sky all shar
 
 | `mc_Entity` ID | Blocks / Carriers | Shader Behavior |
 |---:|---|---|
-| `15` | `pool_sky` (`tinted_glass`) | Poolrooms procedural sky (`sky.fsh`), excluded from SSAO & voxel blockers |
+| `15` | `pool_sky` (`tinted_glass`) | Poolrooms procedural sky (`sky.fsh`), excluded from SSAO & voxel blockers. **Requires `layer.solid = minecraft:tinted_glass` in `block.properties`** — vanilla `tinted_glass` is a translucent-layer block and would otherwise render in `gbuffers_water` (never reaching the `gbuffers_terrain` `matId == 15` sky path)! |
 | `16` | `ceiling_light` (ON) | Dedicated `ceiling_light` AreaLight emitter (does NOT collide with sky!) |
 | `18` | `pool_tiles` | Poolrooms block SSR (`Mat 18`) |
 | `19` | `emergency_light` (`red_light=true`) | Fullbright unlit + red rotating 2×Area + 1×Point emitter (`400°/s`) |
@@ -189,6 +189,8 @@ Resolves upstream Bug #12 (where `ceiling_light`, grass, birds, and sky all shar
 | `205` | `road` | PBR `enableHeight=true, depth=0.37, zoom=8.0` |
 | `206` | `pavement` | PBR `enableHeight=true, depth=0.37, zoom=8.0` |
 | `207` | `water` (`minecraft:water`) | Poolrooms water refraction/SSR/caustics (`gbuffers_water`) |
+
+**Fixed non-carrier lines emitted by `build-shaders.mjs` alongside the manifest-derived carriers:** `block.102 = minecraft:light:level=14 minecraft:light:level=12`, `block.103 = minecraft:light:level=13`, `block.207 = minecraft:water`, and `layer.solid = minecraft:tinted_glass` (waxed-copper/tripwire model-only carriers stay unmapped — no `mc_Entity` ID).
 
 *(Complex non-full props rendered as `ItemDisplay` — `pillar`, `red_metal_casing`, `window`, `chain_fence`, `power_pole`, `thin_fluorescent_light`, `tiny_fluorescent_light`, `ghost_ceiling_tile` — carry their glossy roughness/F0/emissive directly in LabPBR `_s.png` read by `gbuffers_entities.fsh`, and thin/tiny lights emit via leased `minecraft:light[level=14|12]` blocks (`mc_Entity = 102`)!)*
 

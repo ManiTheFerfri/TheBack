@@ -21,9 +21,9 @@
 - [ ] **Step 1: Implement `shaderpack/shaders/deferred.fsh` (fixing Bug #8 sample count!)**
 
 - Expose `#define SSAO_SAMPLES 16 // [0 10 16 25]` (Cinema `25`, High `16`, Medium `10`, Performance `0`; pre-generate the matching 50-entry hemisphere kernel array in GLSL with exact upstream radius `0.5`, length distribution `0.05..0.25`, looping `i = 0 .. SSAO_SAMPLES - 1` so zero uploaded samples are wasted!).
-- Skip when `SSAO_SAMPLES == 0 || depth >= 0.9999 || matId == 15 || matId == 100 || matId == 19 || handMask > 0.5` → output `1.0`.
+- Skip when `SSAO_SAMPLES == 0 || depth >= 0.9999 || (matId >= 12 && matId < 200) || matId == 1 || (transparentMat >= 4 && transparentMat <= 7) || handMask > 0.5` → output `1.0` (exact upstream `ssao.fsh:38`: `!(material >= 12) && material != 1 && !isEntity(material2)`; PBR `200..207` are material `0` upstream so they still receive SSAO).
 - Build random tangent basis from `texture(rnoiseDirTex, uv * 100.0).xyz * 2.0 - 1.0`.
-- Per sample: `sampleDepth = texture(depthtex0, proj.xy).r + 0.0001`; if `proj.z > sampleDepth`, accumulate `1.5 * smoothstep(0.0, 1.0, 1.0 / max(length(viewPos - sampleViewPos), 1e-4))`.
+- Per sample: skip when the sampled pixel's material is `15`, `1`, or `2` (exact upstream `SSAOMaterial == 15 || SSAOMaterial == 1 || SSAOMaterial == 2`); `sampleDepth = texture(depthtex0, proj.xy).r + 0.0001`; if `proj.z > sampleDepth`, accumulate `1.5 * smoothstep(0.0, 1.0, 1.0 / max(length(viewPos - sampleViewPos), 1e-4))`.
 - **CRITICAL (`colortex4.gba` preservation):** Explicitly read `vec4 prevC4 = texture(colortex4, uv);` and output `outColortex4 = vec4(clamp(1.0 - (occlusion / float(SSAO_SAMPLES)) * 1.5, 0.0, 1.0), prevC4.gba);` so `handMask` (`colortex4.b`) is NEVER wiped!
 
 - [ ] **Step 2: Apply exact unit-sum (`1.0`) 14-tap blur in `deferred1.fsh` (fixing Bug #8 `8/7` lift!)**
@@ -46,7 +46,7 @@ float blurSsao(vec2 uv) {
 
 **Task Review Checklist:**
 - [ ] `blurSsao` uses `coeff = 1.0 / 14.0` with **zero** `* 2` multipliers (exact `1.0` sum, zero `+14%` white lift!).
-- [ ] `deferred.fsh` skips sky (`depth >= 0.9999`), `pool_sky (15)`, `fluorescent (100)`, `emergency (19)`, and held hand (`handMask > 0.5`).
+- [ ] `deferred.fsh` skips sky (`depth >= 0.9999`), all materials `>= 12` (except PBR `200..207`), cutout (`1`), entity materials `4..7`, held hand (`handMask > 0.5`), and per-sample `15/1/2` (exact upstream `ssao.fsh`).
 - [ ] `SSAO_SAMPLES` matches loop count (`10`/`16`/`25`, never hard-coded `10` with wasted samples).
 
 ---
@@ -85,7 +85,7 @@ Exact puddle SSR + **`20.0×` HDR boost** + **`REFLECTIVITY = 0.6` & `-Reflectio
   `(±300, 0), (0, ±300), (±150, ±150), (±100, ±200), (±200, ±100)`.
   - For `Y = 1.0`: `d = min_i(min(length(worldPos.xz - center[i]), 10.0)); noise *= d / 10.0; if (d < 10.0 && noise < 0.4) color *= (noise * 3.0) * (d / 10.0);`
 - Smoothstep final mask `noise = clamp(smoothstep(0.3, 0.7, noise), 0.0, 1.0);`
-- Exact calls in `composite1.fsh` (when `abs(worldPos.y - targetY) <= 0.01 && length(viewPos) <= 150.0 && waterMask < 0.5 && handMask < 0.5`):
+- Exact calls in `composite1.fsh` (when `abs(worldPos.y - targetY) <= 0.001 && length(viewPos) <= 150.0 && waterMask < 0.5 && handMask < 0.5` — upstream `worldSpace.y <= height + .001 && >= height - .001`):
   - **Level 1 (`levelId == 2`):** `Y = 21.0`, `full = 0.5, dithered = 0.8, wet = 0.85`, 0 centers.
   - **Level 324 lower (`levelId == 6`):** `Y = 1.0`, `full = 0.4, dithered = 0.7, wet = 0.75`, 16 centers.
   - **Level 324 upper (`levelId == 6`):** `Y = 65.0`, `full = 0.4, dithered = 0.9, wet = 0.95`, 0 centers, **excluded** inside gas station `!(worldPos.z > 0.0 && worldPos.z < 27.0 && worldPos.x > 33.0 && worldPos.x < 56.0)`.
@@ -96,7 +96,8 @@ Exact puddle SSR + **`20.0×` HDR boost** + **`REFLECTIVITY = 0.6` & `-Reflectio
 
 - [ ] **Step 2: Glossy blocks (`Mat 22/23/25/26`) & LabPBR glossy `ItemDisplay` props (fixing Bug #11!)**
 
-- On `matId == 22` (`plastic`) → `strength = 1.0`; `matId == 26` (`floor_tiling`) → roughness-aware SSR modulated by LabPBR smoothness (`colortex1.w`); on `ItemDisplay` entities with high LabPBR smoothness (`colortex1.w >= 0.70`, catching `pillar`, `red_metal_casing`, `window`!) → Fresnel-weighted (`F0 = colortex3.r`) SSR using surface view normal so glossy Level 324 gas-station props reflect overhead lamps cleanly!
+- Exact upstream `everything.fsh:84-101` + `puddles.glsl:79-89`: `Mat 22` (`plastic`) → `getReflection(color, vec4(worldToViewSpaceDirection(vec3(0.0, 1.0, 0.0)), 1.0), viewPos, cameraBobOffset, 0.02, colortex0, depthtex0) / 1.0`; `Mat 23` (`red_metal_casing`) → same `/ 10.0`; `Mat 26` (`floor_tiling`) → same `/ 20.0`; then `color = mix(color, mainTexture, 0.9) - (0.9 * 0.02); color -= (1.0 - 0.7) * 0.1;` — note the fixed **up-facing view normal** `worldToViewSpaceDirection((0,1,0))` (not the surface normal) and the `/ strength` division. `Mat 25` window is dead upstream (Bug #11) — optional LabPBR `_s` glossy `ItemDisplay` extension (`colortex1.w >= 0.70`, Fresnel `F0 = colortex3.r`) is an intentional TheBack addition.
+- **Exact `Mat 19` emergency override (`everything.fsh:230-239`):** `testColor = texture(colortex2, uv)` (raw albedo); if `testColor.r + testColor.g + testColor.b >= 3.0` → `color = testColor`; else if `testColor.r >= 1.0 && testColor.g + testColor.b <= 0.0` → `color = vec4(1.0, 0.0, 0.0, 1.0)`.
 - Preserve emissive light pixels (`colortex3.b > 0.0 || matId == 100 || matId == 19`) from puddle darkening so Phase 6G bloom gets full HDR intensity!
 
 - [ ] **Step 3: Compile check & live Iris `1.21.11` verification (`R` reload)**
@@ -125,7 +126,7 @@ git commit --no-verify -m "feat(shaders): implement Phase 6E normalized SSAO, 20
 ## Phase 6E Test Gate
 
 1. `pwsh -File tools/glsl-matrix-check.ps1` → exits `0` (`0 errors, 0 warnings`).
-2. Live Iris `1.21.11` (`R` reload, `-Dshaders.debug.save=true`) in `/level level1` & `/level level324` → zero log errors.
+2. Live Iris `1.21.11` (`R` reload, `enableDebugOptions=true` in `config/iris.properties`) in `/level level1` & `/level level324` → zero log errors.
 
 ## Phase 6E Review Gate
 

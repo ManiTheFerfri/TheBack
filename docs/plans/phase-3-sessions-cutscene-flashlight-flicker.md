@@ -393,9 +393,9 @@ Exact tick-by-tick sequence in `CutsceneManager`:
 - **Suffocation detector (Overworld only, `!isInCutscene(uuid)` AND `player.getGameMode() != GameMode.SPECTATOR`!):**
   - Check if player eye block is solid occluding (`player.getEyeLocation().getBlock().getType().isOccluding()` — skips `SPECTATOR` matching MC `Entity.isInWall()` `!noPhysics`!).
   - Increment `suffocationTicks`:
-    - `== 1`: play personal `theback:glitch` (`vol=1.0f, pitch=1.0f`).
+    - `== 1`: play personal `theback:glitch` (`vol=1.0f, pitch=1.0f`) **and set `overlayState = 1` (blackScreen)** — exact upstream `SPBRevampedClient.java:392-398`: `blackScreen = 1` while `player.isInsideWall() && !cutscene.isPlaying` (the screen goes black immediately during the 40-tick suffocation countdown, before the cutscene starts!).
     - `== 40`: stash Overworld inventory into `SessionStore(ENTERING_FALL)`, clear inventory (in-memory; tick `348` persists + verifies the cleared state before `ACTIVE`), reset `suffocationTicks = 0`, call `startFallCutscene(player)`.
-  - If player leaves wall before `40`: send `player.stopSound(SoundStop.named(Key.key("theback:glitch")))` and reset `suffocationTicks = 0`.
+  - If player leaves wall before `40`: send `player.stopSound(SoundStop.named(Key.key("theback:glitch")))`, reset `suffocationTicks = 0`, and clear `overlayState = 0` (only if not in a cutscene).
 - **`startFallCutscene(player)` (server-tick driven, zero unmanaged `ScheduledExecutorService` threads!):**
   - Teleport player to `theback:level0` `(1.5, 22.0, 1.5)`, velocity `0`, spawn invisible `ItemDisplay` camera rail (`persistent=false, teleportDuration=1`), set player `GameMode.SPECTATOR` + `player.setSpectatorTarget(cameraRail)`. Cancel `PlayerStopSpectatingEntityEvent` & `PlayerStartSpectatingEntityEvent` while `isInCutscene(uuid)`.
   - Set `worldDay` `isCutscene = true, cutsceneRollDeg = 0f, overlayState = 1 (blackScreen)` + send vanilla Unicode black-screen Title (`\uE000`, font `theback:overlays`).

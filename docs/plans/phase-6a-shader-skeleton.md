@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Load `docs/plans/PLAN.md`, `docs/phase-0-decisions.json`, `docs/plans/phase-6-shaders-index.md`, and THIS file only.
 
-**Goal:** Build the clean Core-Profile Iris shader pack scaffold (`shaderpack/`), auto-generate `block.properties` from `carrier-manifest.json`, copy all **13** required upstream shader textures, implement `common.glsl`, `worldday_decode.glsl`, `buffers.glsl` (included in `final.fsh` from day 1!), `dimension.properties` (`overworld/` passthrough + root Backrooms branching on `resolveLevelId(ws)`), Core-profile `gbuffers_*` + clean passthrough `final.fsh`, and create a working `tools/glsl-matrix-check.ps1` + `.sh` (expanding Iris `#include "/..."`, injecting `tools/glsl-iris-preamble.glsl` AFTER `#version`, and passing explicit `-S vert`/`-S frag`/`-S comp` to `glslangValidator`!).
+**Goal:** Build the clean Core-Profile Iris shader pack scaffold (`shaderpack/`), auto-generate `block.properties` from `carrier-manifest.json`, copy all **14** required upstream shader textures (+ 3 `.mcmeta` files), implement `common.glsl`, `worldday_decode.glsl`, `buffers.glsl` (included in `gbuffers_terrain.fsh` from day 1!), `dimension.properties` (`overworld/` passthrough + root Backrooms branching on `resolveLevelId(ws)`), Core-profile `gbuffers_*` + clean passthrough `final.fsh`, and create a working `tools/glsl-matrix-check.ps1` + `.sh` (expanding Iris `#include "/..."`, injecting `tools/glsl-iris-preamble.glsl` AFTER `#version`, and passing explicit `-S vert`/`-S frag`/`-S comp` to `glslangValidator`!).
 
 **Upstream References:** `common.glsl:1-250`, `project.md` §11.2, §11.3, §11.4.
 
@@ -11,13 +11,13 @@
 ### Task 6A.1: `shaderpack/` Configs (`shaders.properties`, `dimension.properties`, Auto-Generated `block.properties`, `item.properties`) & Shader Textures
 
 **Files:**
-- Create: `shaderpack/build-shaders.mjs` (copies upstream shader textures, generates `block.properties` directly from `resourcepack/carrier-manifest.json`, generates `shaderpack/shaders/lib/config_generated.glsl` with `#define USE_WORLDTIME_FALLBACK 1|0` from `docs/phase-0-decisions.json`, stamps `#define GL43_CINEMA` into shipped Cinema entry stubs and `#version 410 core` + `#define GL41_COMPAT` into shipped Compat entry stubs, and builds `Cinema-GL43` and `Compat-GL41` folders/zips `< 15 MB`)
+- Create: `shaderpack/build-shaders.mjs` (copies upstream shader textures + their 3 `.mcmeta` files, generates `block.properties` from `resourcepack/carrier-manifest.json` **plus fixed non-carrier lines** (`block.102 = minecraft:light:level=14 minecraft:light:level=12`, `block.103 = minecraft:light:level=13`, `block.207 = minecraft:water`, and **`layer.solid = minecraft:tinted_glass`** — vanilla `tinted_glass` is a translucent-layer block and would otherwise render in `gbuffers_water`, never reaching the `gbuffers_terrain` `matId == 15` sky path!), generates `shaderpack/shaders/lib/config_generated.glsl` with `#define USE_WORLDTIME_FALLBACK 1|0` from `docs/phase-0-decisions.json`, stamps `#define GL43_CINEMA` into shipped Cinema entry stubs and `#version 410 core` + `#define GL41_COMPAT` into shipped Compat entry stubs, and builds `Cinema-GL43` and `Compat-GL41` folders/zips `< 15 MB`)
 - Create: `shaderpack/shaders/shaders.properties`
 - Create: `shaderpack/shaders/dimension.properties`
 - Create: `shaderpack/shaders/item.properties`
 - Create: `shaderpack/shaders/entity.properties`
 - Create (generated): `shaderpack/shaders/block.properties`
-- Create (copied from `upstream/src/main/resources/assets/spb-revamped/textures/shaders/`): `shaderpack/shaders/textures/{rnoisedir,puddle_noise,puddle_noise2,water_normal,water_noise,caustics3,super_noise,clouds2,stars,vhs_noise,you_cant_escape,creepy_face1,creepy_face2}.png` (exact 13 textures — `clouds1.png` is unused upstream!)
+- Create (copied from `upstream/src/main/resources/assets/spb-revamped/textures/shaders/`): `shaderpack/shaders/textures/{rnoisedir,rnoise,puddle_noise,puddle_noise2,water_normal,water_noise,caustics3,super_noise,clouds2,stars,vhs_noise,you_cant_escape,creepy_face1,creepy_face2}.png` + the 3 `.mcmeta` files `{puddle_noise,water_noise,water_normal}.png.mcmeta` (14 used textures; 4 unused upstream: `clouds1.png`, `contrast_noise.png`, `puddle_normal.png`, `pool_tiles/pool_tiles.png`; 2 dead bindings not copied: `dither.png` [bound in `vhs.json:83-85`, passed to `getShadow`, never sampled] and `utility_pole_color.png` [bound in `warp_solid.json:9`, declared at `warp_solid.fsh:57`, never sampled]). **The `.mcmeta` files are required** — Iris defaults custom textures to `NEAREST_REPEAT` unless `<path>.mcmeta` sets `"blur": true` (`ShaderPack.java:505-525`), so `puddle_noise`, `water_noise`, and `water_normal` would alias/shimmer without them!
 
 **Interfaces:**
 - Consumes: `resourcepack/carrier-manifest.json`, `docs/phase-0-decisions.json` (`irisCustomTextureMode`), `upstream/.../textures/shaders/*.png`.
@@ -27,23 +27,24 @@
 
 Assert:
 1. `shaders.properties` declares `iris.features.required = CUSTOM_IMAGES SSBO COMPUTE_SHADERS REVERSED_CULLING BLOCK_EMISSION_ATTRIBUTE` (for Cinema GL43), `image.voxelImg = voxelSampler RED_INTEGER r32ui unsigned_int true false 128 64 128`, `image.birdMaskImg = birdMaskSampler RED r8 unsigned_byte true true 0.5 0.5` (`image.*` count `2 <= 16`), `bufferObject.0 = 16384`, `bufferObject.1 = 262144` (double-buffered ping-pong boids `2 × 4096 × 32 B`, `0 <= N <= 12`), `blend.gbuffers_entities.colortex{1,2,3} = off`, `blend.gbuffers_water.colortex6 = off`, `shadow.culling = reversed`, `voxelizeLightBlocks = true`, `oldHandLight = false`, `oldLighting = false`, `separateAo = true`, and **ZERO** `texture.final.*` or `customTexture.final.*` lines!
-2. `dimension.properties` maps `dimension.overworld = minecraft:overworld` (zero-overhead vanilla passthrough!) and lets all 6 `theback:*` dimensions + ViaBackwards fallbacks share the root `shaders/` programs (branching cleanly on `resolveLevelId(ws)` from `worldDay`!).
-3. `block.properties` maps every `note_block` / `tinted_glass` / waxed copper carrier from `carrier-manifest.json` to its exact `mc_Entity` ID (`15, 16, 18, 19, 20, 22, 26, 100, 101`, **`102 = minecraft:light:level=14 minecraft:light:level=12`**, **`103 = minecraft:light:level=13`** — intentionally excluding `minecraft:light:level=15` so Level 0 NEVER double-lights! — `200..207`), with ZERO `trumpet*` instruments and ZERO collisions!
-4. `item.properties` maps `minecraft:carrot_on_a_stick` → `item.10001` (`flashlight_off`) and `minecraft:warped_fungus_on_a_stick` → `item.10002` (`flashlight_on`); `entity.properties` maps **`entity.1001 = minecraft:current_player`** (NEVER maps `minecraft:item_display` to `1002`!).
-5. All 13 upstream shader PNGs exist in `shaderpack/shaders/textures/`.
+2. `dimension.properties` maps `dimension.overworld = minecraft:overworld minecraft:the_nether minecraft:the_end` (zero-overhead vanilla passthrough — unmapped Nether/End would otherwise fall back to the root Backrooms programs with `levelId = 0`!) and lets all 6 `theback:*` dimensions + ViaBackwards fallbacks share the root `shaders/` programs (branching cleanly on `resolveLevelId(ws)` from `worldDay`!).
+3. `block.properties` maps every `note_block` / `tinted_glass` carrier from `carrier-manifest.json` to its exact `mc_Entity` ID (`15, 16, 18, 19, 20, 22, 26, 100, 101`, `200..207`), emits the fixed lines `block.102 = minecraft:light:level=14 minecraft:light:level=12`, `block.103 = minecraft:light:level=13`, `block.207 = minecraft:water`, and **`layer.solid = minecraft:tinted_glass`** (so `pool_sky` renders in `gbuffers_terrain`, not `gbuffers_water`), and leaves the waxed-copper/tripwire model-only carriers unmapped (no `mc_Entity` ID), with ZERO `trumpet*` instruments and ZERO collisions!
+4. `item.properties` maps `item.10001 = minecraft:carrot_on_a_stick theback:flashlight_off` and `item.10002 = minecraft:warped_fungus_on_a_stick theback:flashlight_on` (Iris 1.21.4+ resolves `heldItemId` from `DataComponents.ITEM_MODEL` first — `IdMapUniforms.java:89-93` — so the `theback:flashlight_*` IDs are required on 1.21.4+; the base IDs cover 1.21.0–1.21.3 and any stack without `ITEM_MODEL`); `entity.properties` maps **`entity.1001 = minecraft:current_player`** (NEVER maps `minecraft:item_display` to `1002`!).
+5. All 14 upstream shader PNGs + the 3 `.mcmeta` files (`puddle_noise.png.mcmeta`, `water_noise.png.mcmeta`, `water_normal.png.mcmeta`, each containing `"blur": true`) exist in `shaderpack/shaders/textures/`.
 
 - [ ] **Step 2: Author `shaders.properties`, `dimension.properties`, `item.properties`, `entity.properties`, and `shaderpack/build-shaders.mjs`**
 
 Exact `dimension.properties` (zero 8-folder duplication, zero `#version` clash!):
 ```properties
-dimension.overworld = minecraft:overworld
+dimension.overworld = minecraft:overworld minecraft:the_nether minecraft:the_end
 ```
 *(All Backrooms dimensions `theback:level0..level324` and any ViaBackwards-remapped worlds automatically execute the root `shaders/` programs and resolve exact `levelId ∈ 1..6` from `worldDay` bits `20..22`, while `minecraft:overworld` runs the lightweight passthrough in `shaders/overworld/`!)*
 
-Start `shaders.properties` with a `#` comment header stating `GPL-3.0` and crediting `SpacePotato` (`SpacePotatoee`), `Herr Chaos`, and `MetaOne` (required by `project.md` §15 and Phase 8's `audit-release.mjs`). Bind the 13 static textures in `shaders.properties` using `irisCustomTextureMode` from `docs/phase-0-decisions.json`:
+Start `shaders.properties` with a `#` comment header stating `GPL-3.0` and crediting `SpacePotato` (`SpacePotatoee`), `Herr Chaos`, and `MetaOne` (required by `project.md` §15 and Phase 8's `audit-release.mjs`). Bind the 14 static textures in `shaders.properties` using `irisCustomTextureMode` from `docs/phase-0-decisions.json`:
 - If `CUSTOM_TEXTURE_GLOBAL` (Iris Enhanced Custom Textures — NO `<stage>` token, works in `deferred`, `composite`, AND `final` with zero `colortex` usage!):
   ```properties
   customTexture.rnoiseDirTex     = textures/rnoisedir.png
+  customTexture.rnoiseTex        = textures/rnoise.png
   customTexture.puddleNoiseTex   = textures/puddle_noise.png
   customTexture.puddleNoise2Tex  = textures/puddle_noise2.png
   customTexture.waterNormalTex   = textures/water_normal.png
@@ -57,7 +58,7 @@ Start `shaders.properties` with a `#` comment header stating `GPL-3.0` and credi
   customTexture.creepyFace1Tex   = textures/creepy_face1.png
   customTexture.creepyFace2Tex   = textures/creepy_face2.png
   ```
-- If `TEXTURE_STAGE_NAMED`: use `texture.deferred.rnoiseDirTex = textures/rnoisedir.png` and `texture.composite.<samplerName> = textures/<file>.png` for the remaining 12 textures (`composite` covers BOTH `composite*` AND `final` — NEVER write `texture.final.*`!).
+- If `TEXTURE_STAGE_NAMED`: use `texture.deferred.rnoiseDirTex = textures/rnoisedir.png` and `texture.composite.<samplerName> = textures/<file>.png` for the remaining 13 textures (`composite` covers BOTH `composite*` AND `final` — NEVER write `texture.final.*`!).
 
 - [ ] **Step 3: Run build + test and commit**
 
@@ -82,7 +83,7 @@ Commit: `git add shaderpack/ && git commit --no-verify -m "feat(shaders): add Ir
 - Create: `shaderpack/shaders/lib/common.glsl` (`getGameTime()`, `rgb2yuv`, `yuv2rgb`, `hash12`, `hash22`, `octave`, `projectAndDivide`, view/player/world space transforms using Iris `gbufferModelView`/`gbufferModelViewInverse`/`gbufferProjection`/`gbufferProjectionInverse`/`cameraPosition`!)
 - Create: `shaderpack/shaders/lib/worldday_decode.glsl` (includes `/lib/config_generated.glsl`; decodes all fields of 23-bit `worldDay` — including bits `0..7` arbitration for `cutsceneRollRad`, `staticProgress`, and `warpAngle` — PLUS the exact symmetric `worldTime` fallback decoder when `USE_WORLDTIME_FALLBACK == 1 && worldDay == 0`, and `resolveLevelId(ws)` returning `ws.levelId ∈ 1..6` across all root Backrooms dimensions and ViaBackwards clients!)
 - Create: `shaderpack/shaders/program/{gbuffers_terrain,gbuffers_water,gbuffers_entities,gbuffers_skybasic,gbuffers_hand,final}.{vsh,fsh}.glsl` (program bodies with **NO `#version` line**!)
-- Create: `shaderpack/shaders/{gbuffers_terrain,gbuffers_water,gbuffers_entities,gbuffers_skybasic,gbuffers_hand,final}.{vsh,fsh}` (`#version 430 core` + `#define GL43_CINEMA` + `#include "/program/..."`; **`final.fsh` MUST `#include "/lib/buffers.glsl"` from Phase 6A onward** so `colortex0..6` are `RGBA16F` from day 1!)
+- Create: `shaderpack/shaders/{gbuffers_terrain,gbuffers_water,gbuffers_entities,gbuffers_skybasic,gbuffers_hand,final}.{vsh,fsh}` (`#version 430 core` + `#define GL43_CINEMA` + `#include "/program/..."`; **`gbuffers_terrain.fsh` MUST `#include "/lib/buffers.glsl"` from Phase 6A onward** so `colortex0..6` are `RGBA16F` from day 1! (`final.fsh` is not scanned for `const` directives by Iris.))
 - Create: `shaderpack/shaders/overworld/final.{vsh,fsh}` (untouched vanilla passthrough for `minecraft:overworld`!)
 - Create: `tools/glsl-iris-preamble.glsl`, `tools/glsl-matrix-check.mjs` (cross-platform Node preprocessor + runner invoked by BOTH `tools/glsl-matrix-check.ps1` and `tools/glsl-matrix-check.sh`! Recursively expands Iris root-relative `#include "/..."`, injects `tools/glsl-iris-preamble.glsl` AFTER `#version` and the shader's own `#define GL43_CINEMA` / `#define GL41_COMPAT`, validates both source matrix AND the extracted packaged zips without adding external pack defines, and runs `.tools/glslangValidator.exe` [or `glslangValidator` on Linux/macOS] with explicit `-S vert` / `-S frag` / `-S comp` stage flags!)
 
@@ -213,7 +214,7 @@ Every fragment shader MUST declare explicit `/* RENDERTARGETS: ... */` matching 
 - `gbuffers_terrain.fsh`: `/* RENDERTARGETS: 0,1,2,3,4 */` (`colortex0` = lit preview albedo, `colortex1` = view-space normal + smoothness, `colortex2` = raw albedo + `matId/255.0`, `colortex3` = LabPBR F0/porosity/emissive/lmcoord, `colortex4` = `(1, 0, 0, 0)`).
 - `gbuffers_hand.fsh`: `/* RENDERTARGETS: 0,1,2,3,4 */` writes `colortex4.b = 1.0` (hand mask, runs BEFORE `deferred`!).
 - `gbuffers_water.fsh`: **`/* RENDERTARGETS: 6 */` ONLY** (runs AFTER `deferred1` with `blend.gbuffers_water.colortex6 = off`! Writes `vec4(vanillaWater.rgb, 1.0)` so `colortex0` lit underwater scene and `colortex4` `handMask` are NEVER clobbered!).
-- `final.fsh`: MUST `#include "/lib/buffers.glsl"` at top so Iris allocates `RGBA16F` buffers in Slices 6A–6C before `deferred`/`composite` exist!
+- `gbuffers_terrain.fsh`: MUST `#include "/lib/buffers.glsl"` at top so Iris allocates `RGBA16F` buffers in Slices 6A–6C before `deferred`/`composite` exist! (`final.fsh` is not scanned for `const` directives by Iris.)
 - `overworld/final.fsh`: simple vanilla passthrough (`color = texture(colortex0, uv)`), touching NOTHING unless the user flips an explicit opt-in Iris setting `OVERWORLD_VHS` (default `false`!).
 
 - [ ] **Step 3: Write `tools/glsl-matrix-check.mjs` + `.ps1`/`.sh` wrappers (exact working pattern!)**
@@ -227,7 +228,7 @@ Every fragment shader MUST declare explicit `/* RENDERTARGETS: ... */` matching 
 Run: `pwsh -File tools/glsl-matrix-check.ps1`
 Expected: `GLSL_MATRIX_PASS: <N> shader variants compiled with 0 errors, 0 warnings`.
 
-- [ ] **Step 4: Live Iris `1.21.11` test (`-Dshaders.debug.save=true`, press `R`)**
+- [ ] **Step 4: Live Iris `1.21.11` test (`enableDebugOptions=true` in `config/iris.properties`, press `R`)**
 
 Load `shaderpack/` in Iris `1.21.11` on your server:
 - Verify zero `Iris` errors/warnings in `logs/latest.log`.
@@ -254,7 +255,7 @@ git commit --no-verify -m "feat(shaders): implement Phase 6A Core-profile skelet
 
 1. `node shaderpack/build-shaders.mjs && node --test shaderpack/test/properties.test.mjs && pwsh -File tools/glsl-matrix-check.ps1` → exits `0` (`0 errors, 0 warnings` across all profiles and packaged entry stubs).
 2. `(Get-ChildItem -Path shaderpack/shaders -Recurse -File | Select-String -Pattern "\b(gl_Vertex|gl_ModelViewMatrix|gl_MultiTexCoord\d*|ftransform|gl_FragColor)\b").Count` → equals `0` (word boundaries `\b` reject legacy `gl_Vertex` while allowing Core `gl_VertexID`!).
-3. Live Iris `1.21.11` (`-Dshaders.debug.save=true`) loads cleanly and survives 3× `R` live-reload with zero errors in `logs/latest.log`.
+3. Live Iris `1.21.11` (`enableDebugOptions=true` in `config/iris.properties`) loads cleanly and survives 3× `R` live-reload with zero errors in `logs/latest.log`.
 
 ## Phase 6A Review Gate
 

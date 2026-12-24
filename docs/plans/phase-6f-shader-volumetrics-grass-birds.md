@@ -22,7 +22,7 @@
 
 1. **Poolrooms 150-step Bayer sun shafts (`levelId == 4 && matId != 15 && (sunsetTimer < 0.35 || sunsetTimer > 0.60)`):**
    - Guarded by `#if VOLUMETRIC_LIGHT == 1` (declare `#define VOLUMETRIC_LIGHT 1 // [0 1]`).
-   - Exact 4×4 Bayer matrix `[[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]] / 16.0 - 0.5` at `uv * vec2(viewWidth, viewHeight) * 0.9`.
+   - Exact 4×4 Bayer matrix from `shadows.glsl:55-68`: `const mat4 ditherMap = mat4(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);` (GLSL column-major — `ditherMap[int(mod(pos.x, 4))][int(mod(pos.y, 4))]`), `dither(uv, ScreenSize, spread) = ditherMap[x][y] / 16.0 - 0.5` at `uv * vec2(viewWidth, viewHeight) * 0.9`.
    - `float maxDist = length(playerSpacePos); vec3 rayDir = normalize(playerSpacePos + ditherVal * 0.5);`
    - Loop `i = 0..150` (break if `dist > maxDist`):
      ```glsl
@@ -42,8 +42,8 @@
    - Exact 9 cone apexes (`const vec3 CONES[9]`):
      - Canopy (6): `(10.5, 71.5, 13.5)`, `(10.5, 71.5, 21.5)`, `(22.5, 71.5, 5.5)`, `(10.5, 71.5, 5.5)`, `(22.5, 71.5, 13.5)`, `(22.5, 71.5, 21.5)`
      - Storefront (3): `(31.5, 70.5, 23.5)`, `(31.5, 70.5, 13.5)`, `(31.5, 70.5, 3.5)`
-   - Define `vec3 ditherDir = normalize(worldRayDir + (hash12(uv * vec2(viewWidth, viewHeight)) - 0.5) * 0.1);` and `vec3 ditherPos = cameraPosition + ditherDir * travDist;`!
-   - Loop `i = 0..124` (`step = 0.2`, break if `travDist > depthDist || rayPos.y < 64.0`):
+   - Exact upstream `light_cone.fsh:35-36`: `vec3 direction = worldRayDir; vec3 ditherDirection = worldRayDir + dither(uv, ScreenSize, 1.0) * 0.1;` (4×4 Bayer, **not normalized**, **not a hash**), `ditherPos = cameraPosition + ditherDirection * travDist` and `rayPos = cameraPosition + direction * travDist`!
+   - Loop `i = 0..124` (`step = 0.2`, `travDist = 0.2 * i`; `depthDist = length(depthPos - cameraPosition)` where `depth = min(handDepth, depthtex0)` — exact `light_cone.fsh:25`; break if `travDist > depthDist || rayPos.y < 64.0`):
      - For each of 9 cones: if `cone.y > ditherPos.y` and `r < R` where `r = length(cone.xz - ditherPos.xz)`, `R = (cone.y - ditherPos.y) * 0.5`: `acc += vec3(0.015) * pow(0.1, r / R)`.
      - Ground haze: if `rayPos.y < 66.0 && length(rayPos.xz - vec2(13.0, 12.0)) < 20.0`: `acc += vec3(0.005) * ((66.0 - rayPos.y) * 0.5)`.
    - Add `acc` to post-bloom `color` in `composite6.fsh` (Phase 6G)!
@@ -75,15 +75,16 @@
   - `groundY = (levelId == 5) ? 31.0 : 65.0;`
   - `grassH  = (levelId == 5) ? 1.0  : 1.5;`
   - `windStr = (levelId == 5) ? 1.0  : 1.5;`
-- Intersect view ray `worldRayDir` from `cameraPosition` with horizontal slab `y ∈ [groundY, groundY + grassH]`. Skip if ray never enters slab, intersection is behind `depthDist`, or `length(hitXZ - cameraPosition.xz) >= 90.0` (exact single camera subtraction — fixing Bug #14b!).
+- Intersect view ray `worldRayDir` from `cameraPosition` with horizontal slab `y ∈ [groundY, groundY + grassH + 1.75]` (upstream `grass.vsh:117` raises each blade by `heightTexture * grassGradient`, so the tallest blades reach `groundY + grassH + 1.75`). Skip if ray never enters slab, intersection is behind `depthDist`, or `length(hitXZ - cameraPosition.xz) >= 90.0` (exact single camera subtraction — fixing Bug #14b!).
 - Step top-down across `#define GRASS_SHELLS 32 // [8 16 32]` (`32` Cinema / `16` High / `8` Medium/Compat):
-  - At slice `h ∈ (1.0 .. 0.0]`, compute exact `pXZ = cameraPosition.xz + worldRayDir.xz * tSlice`.
+  - At slice `y`, compute exact `pXZ = cameraPosition.xz + worldRayDir.xz * tSlice`.
   - **L324 road & gas-station exclusion (`levelId == 6`):** skip if `(mod(pXZ.x, 1000.0) < 8.0) || (pXZ.z > 0.0 && pXZ.z < 27.0 && pXZ.x > 8.0 && pXZ.x < 56.0)`.
-  - Exact upstream wind & height modulation (`puddleNoiseTex`, including the `(grassHeight + heightTexture)` sway amplitude from `grass.vsh:115-118`!):
-    - `hMod = clamp(texture(puddleNoiseTex, pXZ * 0.1).r * texture(puddleNoiseTex, pXZ * 0.01).r, 0.0, 1.0);`
+  - Exact upstream wind & height modulation (`puddleNoiseTex`, including the `(grassHeight + heightTexture)` sway amplitude from `grass.vsh:113-118`!):
+    - `hMod = clamp(texture(puddleNoiseTex, base * 0.1).r * texture(puddleNoiseTex, base * 0.01).r, 0.0, 1.0);`
     - `hMod = 2.5 * (hMod - 0.5) + 0.5;` (exact upstream `grass.vsh:116` — range `-0.75..1.75`, NOT clamped!)
-    - `wind = texture(puddleNoiseTex, pXZ * 0.03 + getGameTime() * 100.0).r - 0.3;`
-    - `pAdv = pXZ + 2.0 * h * h * (wind * windStr) * (grassH + hMod);`
+    - Per-blade effective height `H_eff = grassH + hMod`, normalized height `h = (y - groundY) / H_eff` (blade exists only for `h ∈ [0, 1]`).
+    - `wind = texture(puddleNoiseTex, base * 0.03 + getGameTime() * 100.0 + hash12(floor(base)) * 0.1).r - 0.3;` (the `rand * 0.1` per-blade phase from `grass.vsh:113`)
+    - `pAdv = pXZ + 2.0 * h * h * (wind * windStr) * H_eff;`
   - Evaluate dense Voronoi/grid blade mask (`cell = floor(pAdv * 7.0)`, tapered blade width `(1.0 - h) * 0.42`, per-blade height `0.35 + 0.65 * hash12(cell) * hMod`).
   - First hit where `bladeHeight >= h`: shade with exact upstream vertical gradient + AO:
     - InfField: `mix(vec3(0.0, 0.3, 0.0), vec3(0.48, 0.56, 0.0), h) * clamp(h, 0.2, 1.0)` + distance fog `linearFog(-10..90, vec3(0.8))`!
@@ -138,7 +139,7 @@ git commit --no-verify -m "feat(shaders): implement Phase 6F volumetrics, 9 L324
 ## Phase 6F Test Gate
 
 1. `pwsh -File tools/glsl-matrix-check.ps1` → exits `0` (`0 errors, 0 warnings`).
-2. Live Iris `1.21.11` (`R` reload, `-Dshaders.debug.save=true`) across Poolrooms, L1, InfField, and L324 → zero log errors.
+2. Live Iris `1.21.11` (`R` reload, `enableDebugOptions=true` in `config/iris.properties`) across Poolrooms, L1, InfField, and L324 → zero log errors.
 
 ## Phase 6F Review Gate
 

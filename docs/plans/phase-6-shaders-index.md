@@ -1,6 +1,6 @@
 # Phase 6 — Iris Cinema Shader Pack Index (`6A–6H`)
 
-> **For agentic workers:** Phase 6 is half the project. **NEVER** try to implement multiple shader slices in one shot! Load `docs/plans/PLAN.md`, `docs/phase-0-decisions.json`, THIS index file, and **ONE** slice file (`phase-6a` through `phase-6h`) at a time. After EVERY slice, run `.tools/glslangValidator.exe` AND live-reload in Iris `1.21.11` (`R` key with `-Dshaders.debug.save=true`) before advancing!
+> **For agentic workers:** Phase 6 is half the project. **NEVER** try to implement multiple shader slices in one shot! Load `docs/plans/PLAN.md`, `docs/phase-0-decisions.json`, THIS index file, and **ONE** slice file (`phase-6a` through `phase-6h`) at a time. After EVERY slice, run `.tools/glslangValidator.exe` AND live-reload in Iris `1.21.11` (`R` key with `enableDebugOptions=true` in `config/iris.properties`) before advancing!
 
 **Goal:** Port SpacePotatoee's complete Veil deferred cinema pipeline (all 10 photorealistic ingredients + all 17 audited shader bug rulings from `project.md` §11.6) to an optional, live-reloading **Iris `1.21.11` Core-Profile** shader pack shipping two builds from one shared `/shaders/lib/` codebase:
 1. **`TheBack-Shaders-Cinema-GL43.zip`** (`#version 430 core`, Windows/Linux OpenGL 4.3+)
@@ -30,7 +30,7 @@ float getGameTime() {
 Use `getGameTime()` everywhere upstream used `GameTime` (`* 10.0`, `* 40.0`, `* 50.0`, `* 70.0`, `* 100.0`, `* 2000.0`, `* 3000.0`, `* 5000.0`) so clouds, water, caustics, mist, grass wind, and VHS grain animate at exact 1:1 upstream speed!
 
 ### 3. Shared Render Target Contract (`colortex0..6`)
-Declared via format comments in `shaders/lib/buffers.glsl`, **MANDATORILY `#include "/lib/buffers.glsl"` inside `final.fsh` from Phase 6A onward** (so `colortex0..6` NEVER silently default to clamped `RGBA8` in Slices 6A–6C!):
+Declared via format comments in `shaders/lib/buffers.glsl`, **MANDATORILY `#include "/lib/buffers.glsl"` inside `gbuffers_terrain.fsh` (and/or `deferred*.fsh` / `composite*.fsh` / `shadow.fsh`) from Phase 6A onward** (so `colortex0..6` NEVER silently default to clamped `RGBA8` in Slices 6A–6C!). **Iris `ProgramSet.locateDirectives()` scans only fragment sources of `shadowcomp`, `begin`, `prepare`, `gbuffers_*`, `deferred*`, `composite*` — `final.fsh` is NOT scanned, so `const` format comments there are ignored:**
 ```glsl
 /*
 const int colortex0Format = RGBA16F; // Main HDR scene color
@@ -65,13 +65,13 @@ const bool colortex6Clear = true;
 | Bloom Blur H & V | `composite4.fsh` (H) → `composite5.fsh` (V) | `colortex5` (genuine 2-pass separable 9-tap Gaussian blur!) | 6G |
 | Bloom Combine + L324 Cones | `composite6.fsh` | `colortex0` (5-octave full-weight bloom + diagonal CA `0.003 * \|uv.x-0.5\|` + **POST-BLOOM L324 9 gas-station cones & haze**!) | 6F / 6G |
 | VHS Post | `composite7.{vsh,fsh}` | `colortex0` (`1.4286×` barrel zoom via `vUV`, 51-tap NDC motion blur skipping hand, overlays `1..5`, clean YUV grain/specks/chroma) | 6G |
-| Final Glitch | `final.{vsh,fsh}` (`#include "/lib/buffers.glsl"`) | Screen (Smiler/transition/L324 glitch sampling post-VHS `colortex0` neighbors; passthrough when `glitchTime == 0`) | 6A / 6G |
+| Final Glitch | `final.{vsh,fsh}` (glitch pass; `buffers.glsl` lives in `gbuffers_terrain.fsh`) | Screen (Smiler/transition/L324 glitch sampling post-VHS `colortex0` neighbors; passthrough when `glitchTime == 0`) | 6A / 6G |
 
 ### 5. Zero-Duplicate-`#version` Directory Layout
 Put ALL shared program bodies in `shaderpack/shaders/program/<stage>.{vsh,fsh,csh}.glsl` (**NO `#version` line inside `program/*.glsl`**!). Put thin entry stubs in `shaderpack/shaders/<stage>.{vsh,fsh,csh}` containing `#version 430 core`, **`#define GL43_CINEMA`**, and `#include "/program/..."` (branching on `resolveLevelId(ws)` from `worldDay`!). When `shaderpack/build-shaders.mjs` packages **`Compat-GL41`**, it rewrites each entry stub to `#version 410 core` + **`#define GL41_COMPAT`** (and strips `.csh` files) — so EVERY shipped shader entry point selects its pack macro natively without relying on an external compiler `-D` flag! Override ONLY `shaderpack/shaders/overworld/` for zero-overhead vanilla Overworld passthrough (`dimension.overworld = minecraft:overworld` — Iris automatically routes all unmapped Backrooms dimensions and ViaBackwards fallbacks to root `shaders/`!). This eliminates all 8-folder duplication AND `#version` collision errors!
 
 ### 6. Slice Progression & Dependencies
-- **6A** [`phase-6a-shader-skeleton.md`](phase-6a-shader-skeleton.md): `shaders.properties`, `dimension.properties`, `block.properties` (auto-generated from `carrier-manifest.json`), `item.properties`, `worldday_decode.glsl`, `common.glsl`, clean Core-profile G-buffers + passthrough `final.fsh`, and `tools/glsl-matrix-check.sh`.
+- **6A** [`phase-6a-shader-skeleton.md`](phase-6a-shader-skeleton.md): `shaders.properties`, `dimension.properties`, `block.properties` (generated from `carrier-manifest.json` + fixed lines `102/103/207` + `layer.solid = minecraft:tinted_glass`), `item.properties`, `worldday_decode.glsl`, `common.glsl`, clean Core-profile G-buffers + passthrough `final.fsh`, and `tools/glsl-matrix-check.sh`.
 - **6B** [`phase-6b-shader-pbr-pom.md`](phase-6b-shader-pbr-pom.md): `accurateuv_pbr.glsl`, `mc_midTexCoord` sprite rect + `textureGrad`, all 10 PBR sets, 75-step POM + `1 - dist * 5` self-shadowing, LabPBR 1.3 decode.
 - **6C** [`phase-6c-shader-voxel-deferred-lighting.md`](phase-6c-shader-voxel-deferred-lighting.md): `begin.csh`, `shadow.vsh` `128×64×128` voxelization + SSBO 0 emitter harvesting + `voxelizeLightBlocks`, `shadowcomp.csh`, `dda_voxel.glsl` (fixed positive `rayLengths` + `<=`), `deferred1.fsh` exact Veil Point/Area lighting + dual-cone slerped flashlight.
 - **6D** [`phase-6d-shader-poolrooms-sky-water.md`](phase-6d-shader-poolrooms-sky-water.md): Poolrooms `2048×2048` distorted `0.95` shadowmap + 7×7 rotated PCF, fixed 6-phase `PoolroomsDayCycle` sky + clouds/sun/stars, water refraction + 3-tap scrolling normals + 175-step SSR + cyan glow + clamped sun specular + triplanar `caustics3.png` + `Mat 18` SSR.

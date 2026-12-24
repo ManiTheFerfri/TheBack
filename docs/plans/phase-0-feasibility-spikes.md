@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Load `docs/plans/PLAN.md` and THIS file only. Phase 0 builds throwaway proofs under `spikes/` (deleted or kept outside `theback-plugin/` after locking `docs/phase-0-decisions.json`) so Phases 1–8 hit **zero** surprises.
 
-**Goal:** Install `.tools/glslangValidator.exe`, empirically resolve all 6 architectural decision switches on real Paper + BetterModel `3.7+` + Iris `1.21.11` (`-Dshaders.debug.save=true`), and write `docs/phase-0-decisions.json` and `docs/phase-0-spike-report.md` backed by real screenshots.
+**Goal:** Install `.tools/glslangValidator.exe`, empirically resolve all 6 architectural decision switches on real Paper + BetterModel `3.7+` + Iris `1.21.11` (`enableDebugOptions=true` in `config/iris.properties`), and write `docs/phase-0-decisions.json` and `docs/phase-0-spike-report.md` backed by real screenshots.
 
 **Architecture:** Three isolated spikes (Paper/Dimensions/`worldDay`, Iris Core-Profile GLSL, BetterModel `3.7+`/Carriers) plus toolchain verification.
 
@@ -200,10 +200,10 @@ Write `docs/step-sound-mute-map.json` as a flat `{ "minecraft:oak_planks": "mine
   - `shaders/deferred.vsh`, `shaders/deferred.fsh`
   - `shaders/composite.vsh`, `shaders/composite.fsh`
   - `shaders/final.vsh`, `shaders/final.fsh`
-- Output evidence: Real Iris `1.21.11` screenshots + clean `shaderpacks/debug/` dump check.
+- Output evidence: Real Iris `1.21.11` screenshots + clean `patched_shaders/` dump check (Iris `enableDebugOptions=true`).
 
 **Interfaces:**
-- Consumes: `.tools/glslangValidator.exe`, Prism/Modrinth Fabric `1.21.11` + Sodium + Iris (`-Dshaders.debug.save=true`), Spike 1 server.
+- Consumes: `.tools/glslangValidator.exe`, Prism/Modrinth Fabric `1.21.11` + Sodium + Iris (`enableDebugOptions=true` in `config/iris.properties`), Spike 1 server.
 - Produces: Verified answers for `irisCustomTextureMode` (`CUSTOM_TEXTURE_GLOBAL` vs `TEXTURE_STAGE_NAMED`), confirmed working `image.voxelImg` (`r32ui`) + `bufferObject.0` + `at_midBlock` + `mc_midTexCoord` + `textureGrad` + `lightningBoltPosition.w` + shell-raymarched grass FPS + GL 4.1 load.
 
 **Upstream References:** `project.md` §11.2, §11.3, §11.4, §11.5 (A & C).
@@ -231,19 +231,19 @@ Copy `upstream/src/main/resources/assets/spb-revamped/textures/shaders/vhs_noise
 - [ ] **Step 2: Write minimal `#version 430 core` shaders proving all 7 Iris primitives**
 
 1. **`begin.csh`** (`layout(local_size_x = 1) in;` + **`const ivec3 workGroups = ivec3(1, 1, 1);`** — MANDATORY so Iris does NOT dispatch screen-sized `workGroupsRender`!): resets `emitterCount = 0u;` every frame before `shadow.vsh` runs.
-2. **`shadow.vsh`** (`const float voxelDistance = 64.0; const float shadowDistance = 160.0;`, `layout(r32ui) uniform uimage3D voxelImg;`): gated strictly to terrain `renderStage` (`MC_RENDER_STAGE_TERRAIN_SOLID` / `CUTOUT` / `CUTOUT_MIPPED`) and `gl_VertexID % 4 == 0`; compute `vec3 blockCenter = floor(vaPosition + chunkOffset + cameraPosition + at_midBlock.xyz / 64.0) + 0.5; vec3 relPos = blockCenter - floor(cameraPosition); ivec3 vPos = ivec3(floor(relPos)) + ivec3(64, 32, 64);`; call `imageAtomicOr(voxelImg, vPos, 1u)` for solid blocks, and when `int(mc_Entity.x + 0.5) == 100 || int(mc_Entity.x + 0.5) == 102`, call `uint prev = imageAtomicOr(voxelImg, vPos, 0x8000u); if ((prev & 0x8000u) == 0u) { uint idx = atomicAdd(emitterCount, 1u); if (idx < 256u) emitters[idx].pos = vec4(relPos, mc_Entity.x); }`.
+2. **`shadow.fsh`** declares `const float voxelDistance = 64.0; const float shadowDistance = 160.0;` (Iris scans only fragment sources for `const` directives); **`shadow.vsh`** (include `/lib/consts.glsl` in both) contains `layout(r32ui) uniform uimage3D voxelImg;` and the voxelization code, gated strictly to terrain `renderStage` (`MC_RENDER_STAGE_TERRAIN_SOLID` / `CUTOUT` / `CUTOUT_MIPPED`) and `gl_VertexID % 4 == 0`; compute `vec3 blockCenter = floor(vaPosition + chunkOffset + cameraPosition + at_midBlock.xyz / 64.0) + 0.5; vec3 relPos = blockCenter - floor(cameraPosition); ivec3 vPos = ivec3(floor(relPos)) + ivec3(64, 32, 64);`; call `imageAtomicOr(voxelImg, vPos, 1u)` for solid blocks, and when `int(mc_Entity.x + 0.5) == 100 || int(mc_Entity.x + 0.5) == 102`, call `uint prev = imageAtomicOr(voxelImg, vPos, 0x8000u); if ((prev & 0x8000u) == 0u) { uint idx = atomicAdd(emitterCount, 1u); if (idx < 256u) emitters[idx].pos = vec4(relPos, mc_Entity.x); }`.
 3. **`shadowcomp.csh`** (`layout(local_size_x = 1) in;` + **`const ivec3 workGroups = ivec3(1, 1, 1);`**): clamp `emitterCount = min(emitterCount, 256u);`.
 4. **`gbuffers_terrain.{vsh,fsh}`**: compute `vSpriteMin` / `vSpriteSize` from `vaUV0` and `mc_midTexCoord`; on a test block (`gold_block` mapped to `202` in `block.properties`), sample `mod(worldPos, 8.0) / 8.0` via `textureGrad(gtexture, vSpriteMin + clamp(faceUV, 0.001, 0.999) * vSpriteSize, dFdx(continuousFaceUV) * vSpriteSize, dFdy(continuousFaceUV) * vSpriteSize)` (where `continuousFaceUV` is the **non-`fract`** face-plane projection of `worldPos / 8.0` so mipmap derivatives NEVER spike at `fract()` wrap boundaries!) — verify visually zero tiling seams and zero mipmap fringe lines!
 5. **`deferred.fsh`**: read `voxelSampler` (`usampler3D`) and `emitters[]` from SSBO 0; draw a subtle debug tint on blocks near harvested emitters + a small top-left HUD bar rendering the 23 bits of `worldDay` (`green` = 1, `red` = 0) + `worldTime == 6000` check + `lightningBoltPosition.w > 0.5` flash check.
 6. **`composite.fsh`**: run a 32-shell flat-plane grass raymarch test over `y ∈ [20.0, 21.0]` within 90m and record FPS on Sodium + Iris.
 7. **`final.fsh`** (including `const int colortex0Format = RGBA16F;` format declarations so buffers never default to `RGBA8`!): sample `vhsNoiseTex` (verifying `customTexture.vhsNoiseTex`) and pass through cleanly.
-8. **`dimension.properties`**: map `dimension.level0 = theback:level0`, `dimension.overworld = minecraft:overworld`, `dimension.world_fallback = *`. Verify Overworld shows ZERO debug tint while `theback:level0` shows the full spike output.
+8. **`dimension.properties`**: map `dimension.level0 = theback:level0`, `dimension.overworld = minecraft:overworld`, and add `shaders/overworld/final.{vsh,fsh}` so the override folder exists (Iris logs an error and falls back to base if a mapped folder has no program source). Do **not** write `dimension.world_fallback = *` unless `shaders/world_fallback/` exists with at least one program source — a `*` entry names the **base** folder (`ShaderPack.java:322`), it is not a wildcard; unmapped dimensions already use the base `/` folder. Verify Overworld shows ZERO debug tint while `theback:level0` shows the full spike output.
 
 - [ ] **Step 3: Create the minimal `#version 410 core` Compat pack (`TheBack-Spike2-GL41/`)**
 
 Zero `.csh`, zero `bufferObject.*`, zero `image.*`, zero `CUSTOM_IMAGES`/`SSBO`/`COMPUTE_SHADERS` flags. Verify it compiles with `.tools/glslangValidator.exe` and loads in Iris `1.21.11` with live `R` reload and zero log errors.
 
-- [ ] **Step 4: Run live Iris `1.21.11` test (`-Dshaders.debug.save=true`) & inspect logs**
+- [ ] **Step 4: Run live Iris `1.21.11` test (`enableDebugOptions=true` in `config/iris.properties`) & inspect logs**
 
 1. Load `TheBack-Spike2-GL43` in Iris on the Spike 1 server.
 2. Check `logs/latest.log` for zero `ERROR` / `WARN` lines from `Iris`.
@@ -257,7 +257,7 @@ Zero `.csh`, zero `bufferObject.*`, zero `image.*`, zero `CUSTOM_IMAGES`/`SSBO`/
 - [ ] Zero legacy `gl_*` attributes anywhere in Spike 2 shaders.
 - [ ] `begin.csh` resets `emitterCount = 0u` cleanly every frame (no runaway accumulation!).
 - [ ] Both `customTexture` and `colortex` tested if `customTexture` had any issue; result recorded verbatim.
-- [ ] `-Dshaders.debug.save=true` output inspected in `shaderpacks/debug/`.
+- [ ] `enableDebugOptions=true` output inspected in `patched_shaders/`.
 
 ---
 
