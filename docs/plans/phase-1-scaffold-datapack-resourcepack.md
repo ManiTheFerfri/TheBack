@@ -49,7 +49,7 @@ Configure `theback-plugin/build.gradle.kts`:
   - `../resourcepack/carrier-manifest.json` → `carrier-manifest.json` (guarded `if (file("../resourcepack/carrier-manifest.json").exists())` so Task 1.1 builds cleanly before Task 1.3!)
   - `../resourcepack/sound-durations.json` → `sound-durations.json` (guarded `if (file("../resourcepack/sound-durations.json").exists())` so Task 1.1 builds cleanly before Task 1.5!)
 - Add a Gradle verification task `verifyJarBudget` that asserts `jarFile.length() < 5L * 1024L * 1024L` AND that zero `.png` or `.ogg` entries exist inside the jar!
-- Configure `paper-plugin.yml` (`name: TheBack`, `version: 0.1.0`, `description: "1:1 Paper port of SpacePotatoee's SP-Backrooms Revamped (GPL-3.0)"`, `main: com.theback.TheBackPlugin`, `bootstrapper: com.theback.TheBackBootstrap`, `api-version: '<paperTarget>'`, `authors: [Mani Keikhosravi, SpacePotato, Herr Chaos, MetaOne]`, `dependencies.server`: soft-depend `BetterModel`, `ViaVersion`, `ViaBackwards`, `voicechat` — each entry MUST set `required: false` because `dependencies.server` defaults to `required: true` (`DependencyConfiguration.java:16-20`), e.g. `- name: BetterModel` / `  required: false` / `  load: BEFORE` / `  join-classpath: true`, `- name: ViaVersion` / `  required: false`, etc.; `bootstrapper: com.theback.TheBackBootstrap` is a valid `paper-plugin.yml` key).
+- Configure `paper-plugin.yml` (`name: TheBack`, `version: 0.1.0`, `description: "1:1 Paper port of SpacePotatoee's SP-Backrooms Revamped (GPL-3.0)"`, `main: com.theback.TheBackPlugin`, `bootstrapper: com.theback.TheBackBootstrap`, `api-version: '<paperTarget>'`, `authors: [Mani Keikhosravi, SpacePotato, Herr Chaos, MetaOne]`, `dependencies.server` is a **map keyed by plugin name** (Paper deserializes `dependencies.server` as `Map<String, DependencyConfiguration>` — a list fails to deserialize): soft-depend `BetterModel`, `ViaVersion`, `ViaBackwards`, `voicechat` — each entry MUST set `required: false` because `DependencyConfiguration` defaults to `required: true` (`DependencyConfiguration.java:16-20`), e.g. `BetterModel:` / `  required: false` / `  load: BEFORE` / `  join-classpath: true`, `ViaVersion:` / `  required: false`, etc.; `bootstrapper: com.theback.TheBackBootstrap` is a valid `paper-plugin.yml` key).
 
 - [ ] **Step 2: Write failing test `PluginBuildContractTest.java`**
 
@@ -273,7 +273,6 @@ Using `pngjs`, load generated textures from `resourcepack/build/textures/theback
 3. For glossy `ItemDisplay` props (`pillar_s.png`, `red_metal_casing_s.png`, `window_s.png`):
    - Assert `_s.png` `R` (smoothness) and `G` (F0) match our exact LabPBR glossy table (e.g. `pillar`: `R=230, G=120, A=255`; `red_metal_casing`: `R=190, G=235 (metal), A=255`; `window`: `R=245, G=100, A=255`).
 4. Assert ZERO raw `*_color.png`, `*_normal.png`, `*_height.png` files exist in `resourcepack/build/textures/`.
-5. Assert `assets/minecraft/optifine/texture.properties` exists in `v1_21_9_plus` and `v1_21_4_to_8` and contains exactly `format=lab-pbr/1.3` (Iris `TextureFormatLoader.java:17,36-68` only enables LabPBR mipmap/sampler semantics and `MC_TEXTURE_FORMAT_LAB_PBR_1_3` when this file is present — without it `_s` channels blend linearly across mip levels and the specular sampler is linear!).
 
 - [ ] **Step 2: Implement `resourcepack/pack-pbr.mjs`**
 
@@ -354,6 +353,7 @@ Assert:
 6. `Legacy` contains `assets/minecraft/models/item/{carrot_on_a_stick,warped_fungus_on_a_stick,paper,mushroom_stew,cooked_beef}.json` with matching `custom_model_data` `overrides` (sorted ascending by `custom_model_data` from `carrier-manifest.json`'s `"items"` table, strictly `< 50000`!).
 7. `assets/theback/font/overlays.json` defines exact private-use Unicode glyphs (`\uE000` black screen, `\uE001` `you_cant_escape`, `\uE002` `creepy_face1`, `\uE003` `creepy_face2`, `\uE010..\uE020` 17-step stamina gauge frames).
 8. `assets/minecraft/blockstates/note_block.json` maps ONLY the **53 allocated `powered=true, note∈[1..24]` mob-head states** (`custom_head`, `wither_skeleton`, `dragon`, `piglin`, `creeper`) to their `theback:block/*` models AND maps **every other `(instrument, note, powered)` state** (including 100% of `powered=false`, `note=0`, all 16 melodic instruments, and `26.1+` `trumpet*` instruments in `v1_21_9_plus`) cleanly to **`minecraft:block/note_block`** — preserving vanilla Overworld note-block visuals and preventing missing-texture cubes!
+9. `assets/minecraft/optifine/texture.properties` exists in `v1_21_9_plus` and `v1_21_4_to_8` and contains exactly `format=lab-pbr/1.3` (Iris `TextureFormatLoader.java:17,36-68` only enables LabPBR mipmap/sampler semantics and `MC_TEXTURE_FORMAT_LAB_PBR_1_3` when this file is present — without it `_s` channels blend linearly across mip levels and the specular sampler is linear!).
 
 - [ ] **Step 2: Implement `resourcepack/ogg-duration.mjs`**
 
