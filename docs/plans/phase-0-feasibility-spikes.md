@@ -342,7 +342,7 @@ git commit --no-verify -m "docs: lock Phase 0 feasibility spike decisions and pr
 
 **Task Review Checklist:**
 - [ ] All 10 keys in `docs/phase-0-decisions.json` hold concrete resolved values (no `|` alternatives).
-- [ ] `docs/step-sound-mute-map.json` is committed, covers every block material, maps exactly the two muted events to their material sets, and contains NONE of the 21 non-muted wood/copper-family step events.
+- [ ] `docs/step-sound-mute-map.json` is committed, covers every block material, records the full `Material → step event` table faithfully (including the 21 non-muted wood/copper-family events), and the **replay set** contains NONE of those 21 non-muted events (replay set == mute set == exactly the two muted events).
 - [ ] `docs/phase-0-spike-report.md` embeds measured light readings, MSPT/FPS numbers, normal correlation values, and proof screenshot links.
 - [ ] Throwaway `run/spike*` folders are deleted or excluded from git.
 

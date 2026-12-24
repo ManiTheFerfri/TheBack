@@ -134,22 +134,18 @@ WorldDayState decodeWorldDay(int wd, int wt) {
             if ((x & 2) == 0) {
                 // NORMAL: worldTime itself is already a valid solar time (<= 16-tick / 0.24 deg
                 // delta), and x bit 0 carries flashlightOn -> overlayState/staticProgress stay 0.
+                // overlayState == 6 (player-model-only respawn static) is intentionally NOT carried
+                // on sunlit levels in fallback mode: the sky is visible, so the sun must stay valid.
                 s.flashlightOn = ((x & 1) != 0) || s.flashlightOn;
                 s.overlayState = 0;
                 s.staticProgress = 0.0;
                 return s;
             }
-            // PAYLOAD: a full-screen overlay hides the sky, so solar time is intentionally absent.
-            int p = x >> 2;
-            if (p < 256) {
-                s.overlayState = 6;
-                s.staticProgress = float(p) / 255.0;
-            } else {
-                int oIdx = min((p - 256) / 82, 5);
-                s.overlayState = (oIdx == 0) ? 1 : (oIdx == 1) ? 2 : (oIdx == 2) ? 3
-                             : (oIdx == 3) ? 4 : (oIdx == 4) ? 5 : 7;
-                s.staticProgress = 0.0;
-            }
+            // PAYLOAD: a full-screen overlay (1,2,3,4,5,7) hides the sky, so solar time is absent.
+            int oIdx = min(x >> 2, 5);
+            s.overlayState = (oIdx == 0) ? 1 : (oIdx == 1) ? 2 : (oIdx == 2) ? 3
+                         : (oIdx == 3) ? 4 : (oIdx == 4) ? 5 : 7;
+            s.staticProgress = 0.0;
             return s;
         }
         if (fbLevel == 3) {

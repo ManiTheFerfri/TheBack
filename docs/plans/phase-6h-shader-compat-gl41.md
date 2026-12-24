@@ -117,10 +117,10 @@ git commit --no-verify -m "docs: record verified Phase 6 Iris 1.21.11 Cinema GL4
 
 1. `node shaderpack/build-shaders.mjs && node --test shaderpack/test/*.test.mjs && pwsh -File tools/glsl-matrix-check.ps1` → exits `0` (`0 errors, 0 warnings` across both source matrix and packaged zips).
 2. Both `TheBack-Shaders-Cinema-GL43.zip` and `TheBack-Shaders-Compat-GL41.zip` are `< 15 MB`.
-3. `(Get-ChildItem docs/screenshots/phase-6/cinema/*.png).Count -ge 17` AND `(Get-ChildItem docs/screenshots/phase-6/compat/*.png).Count -ge 17`.
+3. `(Get-ChildItem docs/screenshots/phase-6/cinema/*.png).Count -ge 17` AND `(Get-ChildItem docs/screenshots/phase-6/compat/*.png).Count -ge 17` AND `(Get-ChildItem docs/screenshots/phase-6/vanilla/*.png).Count -ge 17`.
 
 ## Phase 6H Review Gate
 
-- [ ] All 17 scenes × 2 packs (`34` cells) in `docs/visual-qa-matrix.md` are verified with real Iris `1.21.11` screenshots (`-Dshaders.debug.save=true` clean, live `R` reload clean!).
+- [ ] All 17 scenes × 3 columns (`51` cells: `17` `Vanilla 1.21.11` no-pack + `34` Iris `Cinema-GL43`/`Compat-GL41`) in `docs/visual-qa-matrix.md` are verified — the 34 Iris cells with real Iris `1.21.11` screenshots (`-Dshaders.debug.save=true` clean, live `R` reload clean!), and the 17 vanilla cells with no-pack `1.21.11` captures plus the `project.md` §13 item 6 vanilla checklist.
 - [ ] Zero invented CRT scanlines, tracking bars, or dark vignette active by default.
 - [ ] All 17 upstream shader bugs in `project.md` §11.6 match their exact documented ruling.
