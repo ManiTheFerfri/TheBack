@@ -102,11 +102,11 @@ Phase 0 empirically resolves **6 architectural switches** and writes them to `do
   "datapackFormat": [129, 0],
   "paperLightPropagation": "API_SET_BLOCK_DATA | PAPER_NMS_ENGINE",
   "worldDayCrossVersion": "NATIVE_WORLDDAY | FALLBACK_WORLDTIME_NON_SUNLIT",
-  "irisCustomTextureMode": "CUSTOM_TEXTURE_NAMED | TEXTURE_STAGE_COLORTEX",
+  "irisCustomTextureMode": "CUSTOM_TEXTURE_GLOBAL | TEXTURE_STAGE_NAMED",
   "upstreamNormalHandedness": "OPENGL_PLUS_Y | DIRECTX_MINUS_Y",
   "betterModelLegacySupport": "NATIVE_BETTERMODEL | GENERATED_LEGACY_OVERLAY",
-  "thinColliderBlock": "BARRIER | WAXED_COPPER_GRATE",
-  "poleColliderBlock": "BARRIER | END_ROD | LIGHTNING_ROD",
+  "thinColliderBlock": "BARRIER",
+  "poleColliderBlock": "BARRIER",
   "decalTripwireThresholdPerChunk": 64
 }
 ```
@@ -115,8 +115,8 @@ Phase 0 empirically resolves **6 architectural switches** and writes them to `do
 1. **`paperTarget` (`26.3`/`26.4` vs `1.21.11`, BOTH on Java 25):**
    - Pick **`26.4`** (or `26.3`) ONLY IF Phase 0 Spike 1 proves a real **`1.21.11` Iris client connecting via ViaBackwards `v5.x`** preserves: (a) Iris `dimension.properties` OR clean `worldDay` `levelId` fallback, (b) exact 23-bit `worldDay` values with `worldTime = 6000` locked, and (c) BetterModel `3.7+` entity displays.
    - Otherwise pick **`1.21.11`** (Paper `1.21.11` running on Java 25) so primary `1.21.11` Iris clients connect 100% natively with zero protocol translation, while `26.x` clients connect via ViaVersion `5.13.2+`.
-2. **`irisCustomTextureMode` (`CUSTOM_TEXTURE_NAMED` vs `TEXTURE_STAGE_COLORTEX`):**
-   - Prefer `customTexture.<stage>.<sampler> = textures/<file>.png` so `colortex8..15` stay completely unused; fall back to `texture.<stage>.colortexN = textures/<file>.png` ONLY if Spike 2 finds an Iris `1.21.11` quirk with `customTexture` in `deferred`/`composite`/`final`.
+2. **`irisCustomTextureMode` (`CUSTOM_TEXTURE_GLOBAL` vs `TEXTURE_STAGE_NAMED`):**
+   - Prefer Iris Enhanced Custom Textures `customTexture.<samplerName> = textures/<file>.png` (no `<stage>` token, global custom sampler across `deferred`/`composite`/`final`, zero `colortex` slot usage). Fall back to stage-bound `texture.deferred.<samplerName>` + `texture.composite.<samplerName>` (`composite` binds to BOTH `composite*` and `final` — NEVER use an invalid `final` stage token!) ONLY if Spike 2 finds an Iris `1.21.11` quirk with `customTexture.<samplerName>`.
 3. **`betterModelLegacySupport` (`NATIVE_BETTERMODEL` vs `GENERATED_LEGACY_OVERLAY`):**
    - If BetterModel `3.7+` emits a working `1.21.0–1.21.3` legacy resource pack natively, serve it directly for legacy clients; otherwise Task 1.6's `resourcepack/build-bettermodel-legacy.mjs` converts BetterModel's `1.21.4+` `assets/theback_models/items/*.json` into a `pack_format: 34` `BetterModel-Legacy.zip`.
 4. **`upstreamNormalHandedness` (`OPENGL_PLUS_Y` vs `DIRECTX_MINUS_Y`):**
@@ -124,7 +124,9 @@ Phase 0 empirically resolves **6 architectural switches** and writes them to `do
 5. **`paperLightPropagation` (`API_SET_BLOCK_DATA` vs `PAPER_NMS_ENGINE`):**
    - Verified by measuring real `block.getLightFromBlocks()` after placing/removing `minecraft:light[level=15]` via `setBlockData(data, true)`. Use plain Paper API if light propagates cleanly; use direct Moonrise/NMS light engine check only if API leaves stale light.
 6. **`worldDayCrossVersion` (`NATIVE_WORLDDAY` vs `FALLBACK_WORLDTIME_NON_SUNLIT`):**
-   - Verified empirically across ViaVersion `5.13.2+` and ViaBackwards `v5.x`. If any hop strips `dayTime / 24000`, enable the non-sunlit `worldTime` fallback encoder for cross-version clients in Phase 3/6A.
+   - Verified empirically across ViaVersion `5.13.2+` and ViaBackwards `v5.x`. If any hop strips `dayTime / 24000`, enable the non-sunlit `worldTime` fallback encoder in Phase 3/6A (packs `lightState [2b] | flashlightOn [1b] | overlayState [3b] | levelId [3b] | glitchQ [5b]` = 14 bits `0..16383` into `worldTime` on non-sunlit levels L0/L1/L2/L324).
+7. **Overworld-Safe Colliders (`thinColliderBlock = "BARRIER"`, `poleColliderBlock = "BARRIER"`):**
+   - NEVER override vanilla `END_ROD` (emits light 14 + particles), `LIGHTNING_ROD` (attracts actual lightning in L324 + emits redstone), or `WAXED_COPPER_GRATE` with empty transparent models — that breaks Overworld builds! Colliding `ItemDisplay` props use `BARRIER` exclusively.
 
 ---
 
@@ -132,17 +134,17 @@ Phase 0 empirically resolves **6 architectural switches** and writes them to `do
 
 ### A. `worldDay` 23-Bit Per-Player Shader Channel (Exact Bit Layout)
 Driven by `player.setPlayerTime(encodedDay * 24000L + timeOfDay, false)` on worlds with `has_fixed_time: false` and `doDaylightCycle = false`:
-- `worldTime` (`0..23999`): pinned to `6000` on L0, L1, L2, InfField, L324; smoothly encodes `sunsetTimer ∈ [0.0, 1.0) → 0..23999` on Poolrooms.
+- `worldTime` (`0..23999`): pinned to `6000` on L0, L1, L2, InfField, L324; on Poolrooms encodes **`Math.floorMod(Math.round(poolroomsTimeOfDay * 24000f) + 6000, 24000)`** so `0.0` (Noon) → `6000` (overhead sun!), `0.25` (Sunset) → `12000`, `0.50` (Midnight) → `18000`, `0.75` (Sunrise) → `0`! GLSL decodes `float sunsetTimer = fract(float(worldTime) / 24000.0 - 0.25);`.
 - `worldDay` (`0 .. 8,388,607`, 23 bits):
 
 | Bits | Mask / Shift | Range | Field | Encoding |
 |---|---|---|---|---|
-| `0..7` | `(worldDay) & 255` | `0..255` | `warpAngle` | `round((warpAngle / 0.03141592) * 255.0)`; `0` when not warping |
-| `8..12` | `(worldDay >> 8) & 31` | `0..31` | `glitchTimer` | `round(clamp(glitchTimer / 4.0, 0, 1) * 31)` when L324 green wool (scale flag or `0..1.0` mapped `0..24` = `0.0..1.0`, `25..31` = `1.0..4.0` — exact piecewise decode in `worldday_decode.glsl`!) |
+| `0..7` | `(worldDay) & 255` | `0..255` | `warpAngle` / `staticProgress` | In Level 2: `round((warpAngle / 0.03141592) * 255.0)`; when `overlayState == 6` (`respawnEntityStatic`): `0..255` maps `0.0..1.0` one-shot `StaticTimer` fade over `6000..8000ms`! |
+| `8..12` | `(worldDay >> 8) & 31` | `0..31` | `glitchTimer` | Piecewise 5-bit: `0..24` = `0.0..1.0`, `25..31` = `1.0..4.0` (exact decode in `worldday_decode.glsl`!) |
 | `13..15` | `(worldDay >> 13) & 7` | `0..7` | `overlayState` | `0=none`, `1=blackScreen`, `2=youCantEscape`, `3=jumpscareBlack`, `4=creepyFace1`, `5=creepyFace2`, `6=respawnEntityStatic`, `7=reserved` |
 | `16..17` | `(worldDay >> 16) & 3` | `0..3` | `lightState` | `0=ON`, `1=FLICKER`, `2=OFF`, `3=BLACKOUT` |
 | `18` | `(worldDay >> 18) & 1` | `0..1` | `flashlightOn` | `1` when player's flashlight is ON |
-| `19` | `(worldDay >> 19) & 1` | `0..1` | `isCutscene` | `1` during Level 0 Fall Cutscene |
+| `19` | `(worldDay >> 19) & 1` | `0..1` | `isCutscene` | `1` during Level 0 Fall Cutscene (also enables Phase 3 sideways camera roll in Iris!) |
 | `20..22` | `(worldDay >> 20) & 7` | `0..7` | `levelId` | `0=Overworld`, `1=L0`, `2=L1`, `3=L2`, `4=Poolrooms`, `5=InfField`, `6=L324`, `7=reserved` |
 
 - **Exact `glitchTimer` 5-bit encoding (preserves fine `0..1` Smiler/L2 precision AND L324 green-wool `0..4` ramp):**
@@ -164,7 +166,8 @@ Resolves upstream Bug #12 (where `ceiling_light`, grass, birds, and sky all shar
 | `26` | `floor_tiling` | Multi-block PBR (`zoom=8.0, depth=0.37, height=true`) + glossy SSR |
 | `100` | `fluorescent_light` (`on=true, blackout=false`) | Fullbright emissive white + L0 warm yellow PointLight emitter (`r=13`) |
 | `101` | `fluorescent_light` (`on=false` or `blackout=true`) | Non-emitting opaque ceiling fixture |
-| `102` | `minecraft:light` (voxelized via `voxelizeLightBlocks=true`) | Dynamic PointLight emitter (leased thin/tiny fluorescent fixtures & other players' flashlights) |
+| `102` | `minecraft:light:level=14 minecraft:light:level=12` | Leased `thin_fluorescent_light` (`14`) & `tiny_fluorescent_light` (`12`) PointLight emitters (`r=18`, per-level HDR color; ignores `level=15` L0 vanilla fill so L0 NEVER double-lights!) |
+| `103` | `minecraft:light:level=13` | Leased player flashlight impact point (rendered as white `r=15` light for OTHER players; skipped within `2.5m` of local player's own active beam ray!) |
 | `200` | `carpet_block` | PBR `enableHeight=false, zoom=1.25` |
 | `201` | `ceiling_tile` | PBR `enableHeight=false, zoom=1.0` |
 | `202` | `concrete11` | PBR `enableHeight=true, depth=0.40, zoom=8.0` |
@@ -174,7 +177,46 @@ Resolves upstream Bug #12 (where `ceiling_light`, grass, birds, and sky all shar
 | `206` | `pavement` | PBR `enableHeight=true, depth=0.37, zoom=8.0` |
 | `207` | `water` (`minecraft:water`) | Poolrooms water refraction/SSR/caustics (`gbuffers_water`) |
 
-*(Complex non-full props rendered as `ItemDisplay` — `pillar`, `red_metal_casing`, `window`, `chain_fence`, `power_pole`, `thin_fluorescent_light`, `tiny_fluorescent_light`, `ghost_ceiling_tile` — carry their glossy roughness/F0/emissive directly in LabPBR `_s.png` read by `gbuffers_entities.fsh`, and thin/tiny lights emit via leased `minecraft:light` blocks (`mc_Entity = 102`)!)*
+*(Complex non-full props rendered as `ItemDisplay` — `pillar`, `red_metal_casing`, `window`, `chain_fence`, `power_pole`, `thin_fluorescent_light`, `tiny_fluorescent_light`, `ghost_ceiling_tile` — carry their glossy roughness/F0/emissive directly in LabPBR `_s.png` read by `gbuffers_entities.fsh`, and thin/tiny lights emit via leased `minecraft:light[level=14|12]` blocks (`mc_Entity = 102`)!)*
+
+### B2. Frozen `resourcepack/carrier-manifest.json` Schema (Single Source of Truth)
+Generated by Phase 1 Task 1.3 and consumed identically by `pack-pbr.mjs`, `generate.mjs`, `build-shaders.mjs`, and Java `CarrierRegistry` (all keys are **exact** — never invent alternate field names):
+```json
+{
+  "schemaVersion": 1,
+  "blocks": {
+    "spb-revamped:wall_block": {
+      "category": "A_FULL_CUBE",
+      "carrierType": "NOTE_BLOCK | TINTED_GLASS | WAXED_COPPER | DISPLAY_WITH_COLLIDER | DISPLAY_NONCOLLIDING | WORLDGEN_MARKER",
+      "collider": "SOLID | BARRIER | NONE",
+      "soundGroup": "carpet | concrete | grass | wood | glass | metal | stone",
+      "pbr": { "enabled": false, "enableHeight": false, "depthMult": 0.0, "zoom": 1.0, "resolution": 16 },
+      "states": [
+        {
+          "stateId": 1,
+          "when": { "bottom_wall": "false" },
+          "carrierBlock": "minecraft:note_block",
+          "carrierProps": { "instrument": "harp", "note": "0", "powered": "false" },
+          "model": "theback:block/wall_block",
+          "itemModel": null,
+          "legacyCmd": null,
+          "mcEntity": 0,
+          "yRot": 0,
+          "xRot": 0
+        }
+      ]
+    }
+  },
+  "items": {
+    "theback:flashlight_off":  { "baseMaterial": "CARROT_ON_A_STICK",        "legacyCmd": 1001, "model": "theback:item/flashlight_off" },
+    "theback:flashlight_on":   { "baseMaterial": "WARPED_FUNGUS_ON_A_STICK", "legacyCmd": 1002, "model": "theback:item/flashlight_on" },
+    "theback:backshroom":      { "baseMaterial": "MUSHROOM_STEW",            "legacyCmd": 1003, "model": "theback:item/backshroom" },
+    "theback:canned_food":     { "baseMaterial": "COOKED_BEEF",              "legacyCmd": 1004, "model": "theback:item/canned_food" },
+    "theback:smiler_1_a01":    { "baseMaterial": "PAPER",                    "legacyCmd": 1101, "model": "theback:item/smiler_1_a01" }
+  }
+}
+```
+*(All `DISPLAY_*` prop models also get deterministic entries in `"items"` with `"baseMaterial": "PAPER"`, `"legacyCmd": 1200..1999`, and `"itemModel": "theback:prop/<id>"` so both `1.21.4+` `DataComponentTypes.ITEM_MODEL` and `1.21.0–1.21.3` Legacy CMD `1000..1999` share one registry — leaving CMD `>= 50000` exclusively to BetterModel!)*
 
 ### C. Canonical `theback-plugin` `config.yml` Keys
 All keys validated at startup in `TheBackConfig.java` (immutable record; `/spb reload` applies hot-reloadable keys only and logs a restart notice for boot-only keys):
@@ -187,10 +229,13 @@ world:
   macro-cache-max-size: 256
   macro-cache-expire-minutes: 10
   level324:
-    fix-road-alignment: true           # true = floorMod(x,1000)<8 matching poles & grass; false = upstream bug
+    fix-road-alignment: true           # true = floorMod(x,1000)<8 on roads AND poles; false = upstream bug
     enable-level1-entrance: false      # true restores commented-out stairwell324_1 in Level 1
 
-# Hot-reloadable via /spb reload
+# Hot-reloadable via /spb reload (and /spb gamerule stuck_in_the_backrooms <true|false>)
+gameplay:
+  stuck-in-the-backrooms: false        # replaces upstream custom GameRule (Paper cannot register custom vanilla GameRules)
+
 resource-pack:
   enabled: true
   require-pack: true
@@ -218,6 +263,7 @@ mechanics:
   stamina-backrooms-only: true         # false = upstream global stamina
   flashlight-swap-offhand-toggle: true # F key toggles flashlight when held in either hand
   death-auto-respawn-ticks: 80         # 4.0s matching upstream DeathScreenMixin
+  flicker-active-radius-chunks: 6      # chunk radius around online players ticked by FlickerEngine
 
 entities:
   skinwalker:

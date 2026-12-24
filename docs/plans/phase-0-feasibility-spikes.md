@@ -16,7 +16,7 @@
 
 **Files:**
 - Create: `.tools/glslangValidator.exe` (gitignored via `.gitignore` `/.tools/`)
-- Create: `tools/check-env.ps1`
+- Create: `tools/check-env.ps1` and `tools/check-env.sh` (Linux/macOS parity for Phase 8 `build.sh`!)
 - Test: `pwsh -File tools/check-env.ps1`
 
 **Interfaces:**
@@ -178,7 +178,7 @@ In `run/spike1/spike-plugin/src/main/java/com/theback/spike/Spike1Plugin.java`:
 
 **Interfaces:**
 - Consumes: `.tools/glslangValidator.exe`, Prism/Modrinth Fabric `1.21.11` + Sodium + Iris (`-Dshaders.debug.save=true`), Spike 1 server.
-- Produces: Verified answers for `irisCustomTextureMode` (`CUSTOM_TEXTURE_NAMED` vs `TEXTURE_STAGE_COLORTEX`), confirmed working `image.voxelImg` + `bufferObject.0` + `at_midBlock` + `mc_midTexCoord` + `textureGrad` + `lightningBoltPosition.w` + shell-raymarched grass FPS + GL 4.1 load.
+- Produces: Verified answers for `irisCustomTextureMode` (`CUSTOM_TEXTURE_GLOBAL` vs `TEXTURE_STAGE_NAMED`), confirmed working `image.voxelImg` (`r32ui`) + `bufferObject.0` + `at_midBlock` + `mc_midTexCoord` + `textureGrad` + `lightningBoltPosition.w` + shell-raymarched grass FPS + GL 4.1 load.
 
 **Upstream References:** `project.md` §11.2, §11.3, §11.4, §11.5 (A & C).
 
@@ -192,24 +192,26 @@ oldHandLight = false
 oldLighting = false
 separateAo = true
 
-image.voxelImg = voxelSampler RED_INTEGER r16ui unsigned_short true false 128 64 128
+# GLSL 4.30 §8.12: imageAtomicOr strictly requires 32-bit r32ui (NEVER r16ui!)
+image.voxelImg = voxelSampler RED_INTEGER r32ui unsigned_int true false 128 64 128
 bufferObject.0 = 16384
 
-# Test customTexture syntax first; if Iris rejects, record TEXTURE_STAGE_COLORTEX in decisions.json
-customTexture.final.vhsNoiseTex = textures/vhs_noise.png
+# Test Iris Enhanced Custom Texture syntax (no <stage> token!) first; if Iris rejects,
+# fall back to texture.composite.vhsNoiseTex (NEVER texture.final.*!) and record TEXTURE_STAGE_NAMED.
+customTexture.vhsNoiseTex = textures/vhs_noise.png
 ```
 Copy `upstream/src/main/resources/assets/spb-revamped/textures/shaders/vhs_noise.png` into `shaders/textures/vhs_noise.png`.
 
 - [ ] **Step 2: Write minimal `#version 430 core` shaders proving all 7 Iris primitives**
 
-1. **`shadow.vsh`**: on `gl_VertexID % 4 == 0`, compute `vec3 worldPos = vaPosition + chunkOffset + cameraPosition;` (with `at_midBlock.xyz / 64.0` to get exact block center), map to `ivec3 vPos = ivec3(floor(blockCenter)) - ivec3(floor(cameraPosition)) + ivec3(64, 32, 64);`, call `imageStore(voxelImg, vPos, uvec4(1u))` for solid blocks, and when `int(mc_Entity.x + 0.5) == 100 || int(mc_Entity.x + 0.5) == 102`, call `uint prev = imageAtomicOr(voxelImg, vPos, 0x8000u); if ((prev & 0x8000u) == 0u) { uint idx = atomicAdd(emitterCount, 1u); if (idx < 256u) emitters[idx].pos = vec4(blockCenter, mc_Entity.x); }`.
-2. **`shadowcomp.csh`** (`layout(local_size_x = 1) in;`): clamp `emitterCount = min(emitterCount, 256u);` (verify `shadowcomp.csh` runs after `shadow.vsh` and BEFORE `deferred.fsh`, and reset `emitterCount = 0u` at end of `final` or in a `begin.csh` — verify exact Iris stage order in `-Dshaders.debug.save=true`!).
-   - *Note:* In Iris, `begin.csh` runs BEFORE `shadow` pass! Put `emitterCount = 0u;` in **`begin.csh`** (`layout(local_size_x = 1) in;`) so SSBO 0 resets cleanly every single frame before `shadow.vsh` harvests!
-3. **`gbuffers_terrain.{vsh,fsh}`**: compute `vSpriteMin` / `vSpriteSize` from `vaUV0` and `mc_midTexCoord`; on a test block (`gold_block` mapped to `202` in `block.properties`), sample `mod(worldPos, 8.0) / 8.0` via `textureGrad(gtexture, vSpriteMin + clamp(faceUV, 0.001, 0.999) * vSpriteSize, dFdx(faceUV) * vSpriteSize, dFdy(faceUV) * vSpriteSize)` — verify visually zero tiling seams and zero mipmap fringe lines!
-4. **`deferred.fsh`**: read `voxelSampler` (`usampler3D`) and `emitters[]` from SSBO 0; draw a subtle debug tint on blocks near harvested emitters + a small top-left HUD bar rendering the 23 bits of `worldDay` (`green` = 1, `red` = 0) + `worldTime == 6000` check + `lightningBoltPosition.w > 0.5` flash check.
-5. **`composite.fsh`**: run a 32-shell flat-plane grass raymarch test over `y ∈ [20.0, 21.0]` within 90m and record FPS on Sodium + Iris.
-6. **`final.fsh`**: sample `vhsNoiseTex` (verifying `customTexture.final.vhsNoiseTex`) and pass through cleanly.
-7. **`dimension.properties`**: map `dimension.level0 = theback:level0`, `dimension.overworld = minecraft:overworld`, `dimension.world_fallback = *`. Verify Overworld shows ZERO debug tint while `theback:level0` shows the full spike output.
+1. **`begin.csh`** (`layout(local_size_x = 1) in;` + **`const ivec3 workGroups = ivec3(1, 1, 1);`** — MANDATORY so Iris does NOT dispatch screen-sized `workGroupsRender`!): resets `emitterCount = 0u;` every frame before `shadow.vsh` runs.
+2. **`shadow.vsh`** (`const float voxelDistance = 64.0; const float shadowDistance = 160.0;`, `layout(r32ui) uniform uimage3D voxelImg;`): gated strictly to terrain `renderStage` (`MC_RENDER_STAGE_TERRAIN_SOLID` / `CUTOUT` / `CUTOUT_MIPPED`) and `gl_VertexID % 4 == 0`; compute `vec3 blockCenter = floor(vaPosition + chunkOffset + cameraPosition + at_midBlock.xyz / 64.0) + 0.5; vec3 relPos = blockCenter - floor(cameraPosition); ivec3 vPos = ivec3(floor(relPos)) + ivec3(64, 32, 64);`; call `imageAtomicOr(voxelImg, vPos, 1u)` for solid blocks, and when `int(mc_Entity.x + 0.5) == 100 || int(mc_Entity.x + 0.5) == 102`, call `uint prev = imageAtomicOr(voxelImg, vPos, 0x8000u); if ((prev & 0x8000u) == 0u) { uint idx = atomicAdd(emitterCount, 1u); if (idx < 256u) emitters[idx].pos = vec4(relPos, mc_Entity.x); }`.
+3. **`shadowcomp.csh`** (`layout(local_size_x = 1) in;` + **`const ivec3 workGroups = ivec3(1, 1, 1);`**): clamp `emitterCount = min(emitterCount, 256u);`.
+4. **`gbuffers_terrain.{vsh,fsh}`**: compute `vSpriteMin` / `vSpriteSize` from `vaUV0` and `mc_midTexCoord`; on a test block (`gold_block` mapped to `202` in `block.properties`), sample `mod(worldPos, 8.0) / 8.0` via `textureGrad(gtexture, vSpriteMin + clamp(faceUV, 0.001, 0.999) * vSpriteSize, dFdx(continuousFaceUV) * vSpriteSize, dFdy(continuousFaceUV) * vSpriteSize)` (where `continuousFaceUV` is the **non-`fract`** face-plane projection of `worldPos / 8.0` so mipmap derivatives NEVER spike at `fract()` wrap boundaries!) — verify visually zero tiling seams and zero mipmap fringe lines!
+5. **`deferred.fsh`**: read `voxelSampler` (`usampler3D`) and `emitters[]` from SSBO 0; draw a subtle debug tint on blocks near harvested emitters + a small top-left HUD bar rendering the 23 bits of `worldDay` (`green` = 1, `red` = 0) + `worldTime == 6000` check + `lightningBoltPosition.w > 0.5` flash check.
+6. **`composite.fsh`**: run a 32-shell flat-plane grass raymarch test over `y ∈ [20.0, 21.0]` within 90m and record FPS on Sodium + Iris.
+7. **`final.fsh`** (including `const int colortex0Format = RGBA16F;` format declarations so buffers never default to `RGBA8`!): sample `vhsNoiseTex` (verifying `customTexture.vhsNoiseTex`) and pass through cleanly.
+8. **`dimension.properties`**: map `dimension.level0 = theback:level0`, `dimension.overworld = minecraft:overworld`, `dimension.world_fallback = *`. Verify Overworld shows ZERO debug tint while `theback:level0` shows the full spike output.
 
 - [ ] **Step 3: Create the minimal `#version 410 core` Compat pack (`TheBack-Spike2-GL41/`)**
 
@@ -262,13 +264,13 @@ Run against `bricks`, `crate`, `concrete`, `road`, `pavement`, `floor_tiling`. R
 2. Import `skin_walker_final_default.geo.json` (split cleanly across its 4 texture sheets so 512×512 head UVs are valid!) and `walker.geo.json` (52 bones) into `.bbmodel`, place in `plugins/BetterModel/models/`, run `/bm reload`.
 3. Verify BetterModel generates its pack with zero errors AND check whether BetterModel `3.7+` generates a legacy (`<= 1.21.3`) pack option or ONLY `1.21.4+` `items/*.json`. Record `betterModelLegacySupport`.
 4. Send `[CoreTestPack, BetterModelPack]` with `ResourcePackRequest.resourcePackRequest().packs(coreInfo, bmInfo).replace(false).required(true).build()` on `PlayerJoinEvent`. Verify on real `1.21.11` client that BOTH custom `note_block` textures AND BetterModel entity rigs render simultaneously with zero override conflict!
-5. Drive 16 bones (SkinWalker) and 34 bones (Walker) at 20 TPS for 60 seconds; record server MSPT (`< 2ms` delta) and client FPS.
+5. Verify BetterModel `3.7+` Java API (`kr.toxicity.model.api.BetterModel`, `EntityTracker`, `RenderedBone`, `BetterModel.limb("steve")` live-skin player-limb model + `transition` animation!) on an invisible Paper `Husk` `Mob` carrier: drive 16 bones (SkinWalker) and 34 bones (Walker) at 20 TPS for 60 seconds; record the exact `RenderedBone` transform-mutation method name from the installed BetterModel `3.7+` jar (`javap`), server MSPT (`< 2ms` delta), and client FPS.
 
-- [ ] **Step 3: Benchmark `note_block` client prediction, thin colliders & `ItemDisplay` chunk density**
+- [ ] **Step 3: Benchmark `note_block` client prediction, `BARRIER` colliders & `ItemDisplay` chunk density**
 
 1. Place a `note_block[instrument=harp,note=1,powered=false]` (valid in `1.21.x` AND `26.x`). Cancel `NotePlayEvent`, `BlockPhysicsEvent`, and right-click `PlayerInteractEvent` + call `player.sendBlockChange(loc, data)`. Verify right-clicking or placing adjacent blocks produces ZERO sound, ZERO note particle, and ZERO visual revert.
 2. Place 64 and 128 `ItemDisplay` decals in a single `16×16` chunk; measure FPS in vanilla `1.21.11` and Sodium + Iris `1.21.11`. Set `decalTripwireThresholdPerChunk` (e.g. `64`) for when `generate.mjs` / `CarrierRegistry` prefers `minecraft:tripwire` over `ItemDisplay`.
-3. Test `BARRIER` vs `WAXED_COPPER_GRATE` (for thin colliding props) and `END_ROD` / `LIGHTNING_ROD` (for 4–6px poles) with custom empty transparent block models — verify clean hitbox & zero unwanted lighting/particle glitches. Record `thinColliderBlock` and `poleColliderBlock`.
+3. Verify `BARRIER` + `ItemDisplay` renders cleanly with zero Overworld pollution (`thinColliderBlock = "BARRIER"`, `poleColliderBlock = "BARRIER"` — NEVER override vanilla `END_ROD` [light 14 + particles], `LIGHTNING_ROD` [attracts L324 lightning + redstone], or `WAXED_COPPER_GRATE`!).
 
 **Task Test:** `node tools/check-normal-handedness.mjs` prints unambiguous correlation sign across all 6 height-enabled PBR sets; BetterModel `3.7+` renders both test rigs alongside stacked Core pack on `1.21.11` client with zero console errors.
 

@@ -18,16 +18,16 @@
 - Modify: `shaderpack/shaders/deferred1.fsh` (apply Poolrooms 7×7 rotated PCF shadow + skylight tint `getPoolroomsLightColor(sunsetTimer)` + sun/stars on `matId == 15`!)
 
 **Interfaces:**
-- Consumes: `worldTime` (`float sunsetTimer = float(worldTime) / 24000.0;`), `shadowtex0`, `shadowModelView`, `shadowProjection`, `puddleNoiseTex`, `clouds2Tex`, `starsTex`.
+- Consumes: `worldTime` (**`float sunsetTimer = fract(float(worldTime) / 24000.0 - 0.25);`** — matching Phase 3's `+6000` tick offset so `poolroomsTimeOfDay = 0.0` Noon = MC `6000` overhead sun, `0.25` Sunset = `12000`, `0.50` Midnight = `18000`, `0.75` Sunrise = `0`!), `shadowtex0`, `shadowModelView`, `shadowProjection`, `shadowLightPosition`, `puddleNoiseTex`, `clouds2Tex`, `starsTex`.
 - Produces: `vec3 getPoolroomsLightColor(float t)` and `float samplePoolroomsShadow(vec3 playerPos, vec3 worldNormal, vec2 uv)` reused by Task 6D.2 (water caustics/specular!) and Phase 6F (150-step sun shafts!).
 
-- [ ] **Step 1: Write `shaderpack/shaders/lib/sky.glsl` (fixing Bug #7 continuous angle!)**
+- [ ] **Step 1: Write `shaderpack/shaders/lib/sky.glsl` (fixing Bug #7 continuous angle & aligning sun with `shadowLightPosition`!)**
 
-Exact 6-phase formulas (`t = float(worldTime) / 24000.0`):
+Exact 6-phase formulas (`t = fract(float(worldTime) / 24000.0 - 0.25)`):
 - `white = vec3(1.0)`, `orange = vec3(0.9411, 0.8156, 0.5803)`, `dark = vec3(0.3, 0.3, 0.5803)`
 - `SkyColor = vec3(0.42, 0.85, 1.1)`, `SkyColor2 = vec3(1.0, 0.8, 0.2)`
 - `sunsetGrad(timer, rd) = mix(SkyColor2, vec3(0.8921, 0.2686, 0.2254), clamp(rd.z + rd.y * (3.0 * timer), 0.0, 1.0))`
-- **FIXED Bug #7:** `0.25..0.35` uses divisor **`0.10`** (NOT `0.15`), reaching `220°` smoothly, and `0.35..0.50` interpolates cleanly from `-140°` (`≡ 220° mod 360°`) through `-40°` to `70°`!
+- **FIXED Bug #7 & Shadow Sync:** `0.25..0.35` uses divisor **`0.10`** (NOT `0.15`), reaching `220°` smoothly, and `0.35..0.50` interpolates cleanly through `-140°` to `70°`; derive the visible sun disc/halo direction from Iris's `normalize(mat3(gbufferModelViewInverse) * sunPosition)` (aligned with `shadowtex0` via Phase 3's `+6000` tick offset!) so the sun in the sky and the cast 7×7 PCF shadows match direction 100%!
 - Clouds use `getGameTime()` (`frameTimeCounter / 1200.0`):
   `uv  = (rd.xz * 0.5) / max(rd.y, 0.02) + getGameTime() * 10.0 + cameraPosition.xz * 0.005;`
   `uv2 = (rd.xz * 0.7) / max(rd.y, 0.02) - getGameTime() * 10.0 + cameraPosition.xz * 0.005;`
@@ -57,11 +57,11 @@ vec3 distortShadowPos(vec3 clipPos) {
 
 **Files:**
 - Create: `shaderpack/shaders/lib/water_ssr.glsl`
-- Modify: `shaderpack/shaders/gbuffers_water.{vsh,fsh}` (record `colortex4.g = 1.0` water mask, `colortex4.a = gl_FragCoord.z` water depth, `colortex6 = water surface albedo/normal`)
-- Create: `shaderpack/shaders/composite.{vsh,fsh}` (`composite0` running after `deferred1.fsh`!)
+- Modify: `shaderpack/shaders/gbuffers_water.{vsh,fsh}` (**runs AFTER `deferred1` in Iris!** Uses **`/* RENDERTARGETS: 6 */` ONLY** with `blend.gbuffers_water.colortex6 = off` in `shaders.properties`, writing `vec4(vanillaWater.rgb, 1.0)` — `colortex6.a = 1.0` IS `waterMask`, leaving lit underwater `colortex0` and `colortex4` completely untouched!)
+- Create: `shaderpack/shaders/composite.{vsh,fsh}` (`composite0` running right after `gbuffers_water`!)
 
 **Interfaces:**
-- Consumes: `colortex0` (lit opaque + underwater scene), `colortex1` (opaque view normal), `colortex2` (`matId`), `colortex4` (`waterMask`, `waterDepth`), `depthtex0` (water+opaque depth), `depthtex1` (opaque-only underwater depth!), `waterNoiseTex`, `waterNormalTex`, `causticsTex`.
+- Consumes: `colortex0` (lit opaque + underwater scene), `colortex1` (opaque view normal), `colortex2` (`matId`), `colortex6` (`rgb` vanilla water, `a` = `waterMask`), `depthtex0` (water+opaque depth!), `depthtex1` (opaque-only underwater depth!), `waterNoiseTex`, `waterNormalTex`, `causticsTex`.
 - Produces: Complete Poolrooms water + `pool_tiles (18)` SSR + L324 `* 0.2` dark water in `colortex0`.
 
 - [ ] **Step 1: Implement `shaderpack/shaders/lib/water_ssr.glsl` (fixing ALL 3 sub-bugs of Bug #10!)**
@@ -83,15 +83,27 @@ Exact fixed equations:
    vec3 waterWorldN  = normalize(mix(vec3(0.0, 1.0, 0.0), rippleWorldN, 0.2));
    vec3 waterViewN   = normalize(mat3(gbufferModelView) * waterWorldN);
    ```
-3. **175-step SSR** (`rayStep = 0.04`, `dist += 0.04 + smoothstep(0.0, 1.0, float(i) / 175.0)`, reject `proj.z - sampleDepth > 0.001`, edge fade `smoothstep(0.4, 0.55, abs(0.5 - proj.xy))`, blend `REFLECTIVITY = 0.6` with **correct `clamp(reflMult, 0.0, 1.0)` argument order**!).
-4. **Cyan sunset glow (FIXED Bug #10b — explicit additive glow preserving bright turquoise Poolrooms water without unintended `+=` base double-add!):**
+3. **175-step SSR** (`#define SSR_STEPS 175 // [48 90 100 175]`, `rayStep = 0.04`, `dist += 0.04 + smoothstep(0.0, 1.0, float(i) / float(SSR_STEPS))`, reject `proj.z - sampleDepth > 0.001`, edge fade `screenEdgeFactor = clamp(1.0 - (dCoords.x + dCoords.y), 0.0, 1.0)` where `dCoords = smoothstep(0.4, 0.55, abs(0.5 - proj.xy))`, **preserve negative `-Z` view-space sign**: `float reflMult = clamp(-(screenEdgeFactor * reflected.z), 0.0, 1.0);` blended with `REFLECTIVITY = 0.6`!).
+4. **Cyan sunset glow (FIXED Bug #10b — preserves upstream's bright luminous turquoise without unintended `+=` base double-add!):**
    ```glsl
    float sunsetWave = abs(abs((abs(sunsetTimer - 0.5) * 2.0) - 0.5) - 0.5) * 2.0; // peaks at 0.25 & 0.75
-   waterColor.rgb = waterColor.rgb * vec3(0.0, 1.2, 1.2) + mix(vec3(0.0), vec3(0.0, 0.35, 0.15), sunsetWave);
+   waterColor.rgb = waterColor.rgb * vec3(0.0, 1.8, 1.8) + mix(vec3(0.0), vec3(0.0, 0.45, 0.20), sunsetWave);
    ```
-5. **Sun specular (FIXED Bug #10c — `max(dot, 0.0)` before `pow(..., 100.0)`!)** + **Triplanar `caustics3.png`** (`scale = 0.1`, Layer 1 `+ gt * 40.0`, Layer 2 `- vec2(gt * 40.0, -gt * 10.0)`, weighted by `abs(opaqueWorldNormal)`, masked by `shadow >= 0.99` and exact `sunsetTimer` windows `<= 0.27 || [0.46..0.67] || >= 0.70`, added `* 2.0`!).
-6. **`Mat 18` (`pool_tiles`) SSR:** When `levelId == 4 && !isWater && matId == 18 && opaqueViewN.z < 0.6 && uv.x > 0.25 && uv.x < 0.75`, run 175-step SSR (`dither = 0.1`) blended cleanly by `0.3 * (1.0 - smoothstep(0.0, 0.52, abs(uv.x * 2.0 - 1.0)))`.
-7. **Level 324 water (`levelId == 6`):** multiply water color by `0.2`.
+5. **Sun specular (FIXED Bug #10c — `max(dot, 0.0)` before `pow(..., 100.0)`!)** + **Triplanar `caustics3.png` (with EXACT `mult = 0.1`, `brightness(underWater)`, and `clamp(..., 0.0, 1.0) * 2.0` so underwater tiles NEVER blow out to 12.0 HDR white!):**
+   ```glsl
+   vec3 nW = abs(opaqueWorldNormal);
+   float mult = 0.1;
+   vec3 caustics = (texture(causticsTex, opaqueWorldPos.yz * 0.1 + gt * 40.0 + refOff * 0.02).rgb * nW.x
+                  + texture(causticsTex, opaqueWorldPos.xz * 0.1 + gt * 40.0 + refOff * 0.02).rgb * nW.y
+                  + texture(causticsTex, opaqueWorldPos.xy * 0.1 + gt * 40.0 + refOff * 0.02).rgb * nW.z
+                  + texture(causticsTex, opaqueWorldPos.yz * 0.1 - vec2(gt * 40.0, -gt * 10.0) + refOff * 0.02).rgb * nW.x
+                  + texture(causticsTex, opaqueWorldPos.xz * 0.1 - vec2(gt * 40.0, -gt * 10.0) + refOff * 0.02).rgb * nW.y
+                  + texture(causticsTex, opaqueWorldPos.xy * 0.1 - vec2(gt * 40.0, -gt * 10.0) + refOff * 0.02).rgb * nW.z) * mult;
+   float uwBright = (underWaterCol.r + underWaterCol.g + underWaterCol.b) / 3.0;
+   caustics = clamp(caustics * uwBright * 2.0, 0.0, 1.0) * 2.0; // masked by shadow >= 0.99 & sunsetTimer windows!
+   ```
+6. **`Mat 18` (`pool_tiles`) SSR:** When `levelId == 4 && waterMask < 0.5 && matId == 18 && opaqueViewN.z < 0.6 && uv.x > 0.25 && uv.x < 0.75`, run SSR (`dither = 0.1`) blended cleanly by `0.3 * (1.0 - smoothstep(0.0, 0.52, abs(uv.x * 2.0 - 1.0)))`.
+7. **Level 324 water (`levelId == 6`):** output `colortex6.rgb * 0.2` where `waterMask > 0.5`.
 
 - [ ] **Step 2: Compile check & live Iris `1.21.11` test (`R` reload)**
 

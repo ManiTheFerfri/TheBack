@@ -30,41 +30,47 @@ float getGameTime() {
 Use `getGameTime()` everywhere upstream used `GameTime` (`* 10.0`, `* 40.0`, `* 50.0`, `* 70.0`, `* 100.0`, `* 2000.0`, `* 3000.0`, `* 5000.0`) so clouds, water, caustics, mist, grass wind, and VHS grain animate at exact 1:1 upstream speed!
 
 ### 3. Shared Render Target Contract (`colortex0..6`)
-Declared via format comments in `shaders/lib/buffers.glsl` (included in `composite.fsh` / `deferred.fsh`):
+Declared via format comments in `shaders/lib/buffers.glsl`, **MANDATORILY `#include "/lib/buffers.glsl"` inside `final.fsh` from Phase 6A onward** (so `colortex0..6` NEVER silently default to clamped `RGBA8` in Slices 6A–6C!):
 ```glsl
 /*
 const int colortex0Format = RGBA16F; // Main HDR scene color
 const int colortex1Format = RGBA16F; // View-space normal (xyz) + LabPBR smoothness (w)
 const int colortex2Format = RGBA8;   // Raw albedo (rgb) + matId / 255.0 (a)
 const int colortex3Format = RGBA16F; // LabPBR (R=F0, G=porosity/SSS, B=emissive, A=packed lmcoord)
-const int colortex4Format = RGBA16F; // R=SSAO, G=waterMask, B=handMask, A=auxWaterDepth
-const int colortex5Format = RGBA16F; // HDR bloom highlight & 5-octave pyramid
-const int colortex6Format = RGBA16F; // Underwater refracted buffer / water normals
+const int colortex4Format = RGBA16F; // R=SSAO, B=handMask (written before deferred!), G/A=reserved
+const int colortex5Format = RGBA16F; // HDR bloom highlight & 2-pass separable H/V 5-octave pyramid
+const int colortex6Format = RGBA16F; // Translucent water color (rgb) + waterMask (a=1.0), written AFTER deferred1!
 const bool colortex4Clear = true;
 const bool colortex5Clear = true;
 const bool colortex6Clear = true;
 */
 ```
 
-### 4. Exact Stage Execution Map
+### 4. Exact Stage Execution Map (True Iris Pipeline Order!)
 | Stage | File(s) | Writes | Slice |
 |---|---|---|---|
-| Frame init (GL43) | `begin.csh` | Resets `bufferObject.0` `emitterCount = 0u` | 6C |
-| Shadow + Voxel | `shadow.{vsh,fsh}` | `shadowtex0/1` (`2048×2048`) + `voxelImg` (`128×64×128`) + SSBO 0 emitters | 6C / 6D |
-| Shadow compute (GL43) | `shadowcomp.csh` | Clamps `emitterCount <= 256u`, sorts nearest, precomputes emergency rotations | 6C |
+| Frame init (GL43) | `begin.csh` (`workGroups = ivec3(1,1,1)`) | Resets `bufferObject.0` `emitterCount = 0u` & updates persistent `laggedFlashlightDir` | 6C |
+| Shadow + Voxel | `shadow.{vsh,fsh}` (`voxelDistance = 64.0`) | `shadowtex0/1` (`2048×2048`) + `voxelImg` (`128×64×128` `r32ui`) + SSBO 0 emitters (terrain `renderStage` only!) | 6C / 6D |
+| Shadow compute (GL43) | `shadowcomp.csh` (`workGroups = ivec3(1,1,1)`) | Clamps `emitterCount <= 256u`, precomputes emergency rotations | 6C |
 | Terrain G-buffer | `gbuffers_terrain.{vsh,fsh}` | `colortex0,1,2,3,4` (multi-block PBR + 75-step POM + L2 warp) | 6A / 6B / 6G |
-| Water G-buffer | `gbuffers_water.{vsh,fsh}` | `colortex0,4,6` (water normal/mask + refracted underwater) | 6A / 6D |
-| Entity G-buffer | `gbuffers_entities.{vsh,fsh}` | `colortex0,1,2,3` (LabPBR `ItemDisplay`s, Smiler, SkinWalker head jitter, L2 warp, player `StaticTimer`) | 6A / 6G |
-| Sky & Hand | `gbuffers_skybasic.{vsh,fsh}`, `gbuffers_hand.{vsh,fsh}` | `colortex0,2` (Poolrooms sky `mat=15`), `colortex4.b = 1.0` (hand mask) | 6A / 6D |
-| SSAO | `deferred.fsh` (`deferred0`) | `colortex4.r` (view-space hemisphere SSAO) | 6E |
-| Deferred Lighting | `deferred1.fsh` | `colortex0` (normalized SSAO blur, Poolrooms 7×7 PCF, SSBO Point/Area + 3D DDA, dual-cone flashlight, distance fog + lightning bypass) | 6C / 6D / 6E |
-| Water & Pool Tiles | `composite.fsh` (`composite0`) | `colortex0` (Poolrooms water refraction, 175-step SSR, cyan glow, specular, caustics, `Mat 18` SSR, L324 dark water) | 6D |
-| Puddles & Gloss | `composite1.fsh` | `colortex0` (L1 `Y=21` & L324 `Y=1`/`65` puddles + `20×` HDR boost, `Mat 22/23/25/26` + LabPBR glossy `ItemDisplay` SSR, emissive overrides) | 6E |
-| Volumetrics, Grass & Birds | `composite2.csh` (GL43) + `composite2.fsh` | `colortex0` (Poolrooms 150-step shafts, L1 `Y=21.75` mist, L324 9 cones + haze, shell 3D grass, boid birds) | 6F |
-| Bloom & CA | `composite3.fsh`, `composite4.fsh`, `composite5.fsh` | `colortex5` (extract `>= 1.0` → 5-octave H/V blur) → `colortex0` (combine + diagonal CA `0.003 * |uv.x-0.5|`) | 6G |
-| Final VHS & Glitch | `final.{vsh,fsh}` | Screen (`1.4286×` barrel, 51-tap motion blur, overlays `1..5`, YUV grain/specks/chroma, Smiler/L324 glitch) | 6A / 6G |
+| Entity G-buffer | `gbuffers_entities.{vsh,fsh}` (`blend.colortex{1,2,3}=off`) | `colortex0,1,2,3` (LabPBR `ItemDisplay`s, Smiler, SkinWalker head `_s` sentinel jitter, L2 world-space warp, `current_player` `StaticTimer`) | 6A / 6B / 6G |
+| Sky & Hand (opaque) | `gbuffers_skybasic.{vsh,fsh}`, `gbuffers_hand.{vsh,fsh}` | `colortex0,2` (Poolrooms sky `mat=15`), `colortex4.b = 1.0` (hand mask, BEFORE `deferred`!) | 6A / 6D |
+| SSAO | `deferred.fsh` (`deferred0`) | `colortex4.r` (view-space hemisphere SSAO, preserving `colortex4.gba`!) | 6E |
+| Deferred Lighting | `deferred1.fsh` | `colortex0` (14-tap unit SSAO blur, Poolrooms 7×7 PCF, SSBO Point/Area + 3D DDA, persistent-lagged dual-cone flashlight, distance fog + lightning bypass) | 6C / 6D / 6E |
+| Water G-buffer (translucent, AFTER `deferred1`!) | `gbuffers_water.{vsh,fsh}` (`blend.colortex6=off`) | **`colortex6` ONLY** (`rgb` vanilla water, `a = 1.0` waterMask; uses native `depthtex0` vs `depthtex1` so `colortex0`/`4` are untouched!) | 6A / 6D |
+| Water & Pool Tiles | `composite.fsh` (`composite0`) | `colortex0` (Poolrooms water refraction, 175-step SSR, cyan glow, specular, caustics `mult=0.1*brightness`, `Mat 18` SSR, L324 dark water) | 6D |
+| Puddles & Gloss | `composite1.fsh` | `colortex0` (L1 `Y=21` & L324 `Y=1`/`65` puddles + `20×` HDR boost + `REFLECTIVITY=0.6`, `Mat 22/23/25/26` + LabPBR glossy `ItemDisplay` SSR, emissive overrides) | 6E |
+| Volumetrics, Grass & Birds | `composite2.csh` (`workGroups = ivec3(64,1,1)`) + `composite2.fsh` | `birdMaskImg` (splatted boids) → `colortex0` (Poolrooms 150-step shafts, L1 `Y=21.75` mist, shell 3D grass, O(1) bird mask) | 6F |
+| Bloom Extract | `composite3.fsh` | `colortex5` (extract `luminance >= 1.0` into 5-octave strip) | 6G |
+| Bloom Blur H & V | `composite4.fsh` (H) → `composite5.fsh` (V) | `colortex5` (genuine 2-pass separable 9-tap Gaussian blur!) | 6G |
+| Bloom Combine + L324 Cones | `composite6.fsh` | `colortex0` (5-octave full-weight bloom + diagonal CA `0.003 * |uv.x-0.5|` + **POST-BLOOM L324 9 gas-station cones & haze**!) | 6F / 6G |
+| VHS Post | `composite7.{vsh,fsh}` | `colortex0` (`1.4286×` barrel zoom via `vUV`, 51-tap NDC motion blur skipping hand, overlays `1..5`, clean YUV grain/specks/chroma) | 6G |
+| Final Glitch | `final.{vsh,fsh}` (`#include "/lib/buffers.glsl"`) | Screen (Smiler/transition/L324 glitch sampling post-VHS `colortex0` neighbors; passthrough when `glitchTime == 0`) | 6A / 6G |
 
-### 5. Slice Progression & Dependencies
+### 5. Zero-Duplicate-`#version` Directory Layout
+Put ALL shared program bodies in `shaderpack/shaders/program/<stage>.{vsh,fsh,csh}.glsl` (**NO `#version` line inside `program/*.glsl`**!). Put thin entry stubs in `shaderpack/shaders/<stage>.{vsh,fsh,csh}` (`#version 430 core` + `#include "/program/..."`, branching on `resolveLevelId(ws)` from `worldDay`!) and override ONLY `shaderpack/shaders/overworld/` for zero-overhead vanilla Overworld passthrough (`dimension.overworld = minecraft:overworld` — Iris automatically routes all unmapped Backrooms dimensions and ViaBackwards fallbacks to root `shaders/`!). This eliminates all 8-folder duplication AND `#version` collision errors!
+
+### 6. Slice Progression & Dependencies
 - **6A** [`phase-6a-shader-skeleton.md`](phase-6a-shader-skeleton.md): `shaders.properties`, `dimension.properties`, `block.properties` (auto-generated from `carrier-manifest.json`), `item.properties`, `worldday_decode.glsl`, `common.glsl`, clean Core-profile G-buffers + passthrough `final.fsh`, and `tools/glsl-matrix-check.sh`.
 - **6B** [`phase-6b-shader-pbr-pom.md`](phase-6b-shader-pbr-pom.md): `accurateuv_pbr.glsl`, `mc_midTexCoord` sprite rect + `textureGrad`, all 10 PBR sets, 75-step POM + `1 - dist * 5` self-shadowing, LabPBR 1.3 decode.
 - **6C** [`phase-6c-shader-voxel-deferred-lighting.md`](phase-6c-shader-voxel-deferred-lighting.md): `begin.csh`, `shadow.vsh` `128×64×128` voxelization + SSBO 0 emitter harvesting + `voxelizeLightBlocks`, `shadowcomp.csh`, `dda_voxel.glsl` (fixed positive `rayLengths` + `<=`), `deferred1.fsh` exact Veil Point/Area lighting + dual-cone slerped flashlight.

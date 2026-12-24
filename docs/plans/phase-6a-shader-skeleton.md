@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Load `docs/plans/PLAN.md`, `docs/phase-0-decisions.json`, `docs/plans/phase-6-shaders-index.md`, and THIS file only.
 
-**Goal:** Build the clean Core-Profile Iris shader pack scaffold (`shaderpack/`), auto-generate `block.properties` from `carrier-manifest.json`, copy all 15 required upstream shader textures, implement `common.glsl`, `worldday_decode.glsl`, `dimension.properties` (including `*` `world_fallback/` + untouched `overworld/`), Core-profile `gbuffers_*` + clean passthrough `final.fsh`, and create `tools/glsl-matrix-check.sh` running `.tools/glslangValidator.exe` across every program × dimension × profile.
+**Goal:** Build the clean Core-Profile Iris shader pack scaffold (`shaderpack/`), auto-generate `block.properties` from `carrier-manifest.json`, copy all **13** required upstream shader textures, implement `common.glsl`, `worldday_decode.glsl`, `buffers.glsl` (included in `final.fsh` from day 1!), `dimension.properties` (`overworld/` passthrough + root Backrooms branching on `resolveLevelId(ws)`), Core-profile `gbuffers_*` + clean passthrough `final.fsh`, and create a working `tools/glsl-matrix-check.ps1` + `.sh` (expanding Iris `#include "/..."`, injecting `tools/glsl-iris-preamble.glsl` AFTER `#version`, and passing explicit `-S vert`/`-S frag`/`-S comp` to `glslangValidator`!).
 
 **Upstream References:** `common.glsl:1-250`, `project.md` §11.2, §11.3, §11.4.
 
@@ -26,41 +26,38 @@
 - [ ] **Step 1: Write failing validator test `shaderpack/test/properties.test.mjs`**
 
 Assert:
-1. `shaders.properties` declares `iris.features.required = CUSTOM_IMAGES SSBO COMPUTE_SHADERS REVERSED_CULLING BLOCK_EMISSION_ATTRIBUTE` (for Cinema GL43), `image.*` count `<= 16`, every `bufferObject.<N>` has `0 <= N <= 12`, `shadow.culling = reversed`, `voxelizeLightBlocks = true`, `oldHandLight = false`, `oldLighting = false`, `separateAo = true`.
-2. `dimension.properties` explicitly maps all 6 `theback:*` dimensions (`level0`, `level1`, `level2`, `poolrooms`, `infinite_field`, `level324`), `minecraft:overworld` → `overworld`, and `*` → `world_fallback`.
-3. `block.properties` maps every `note_block` / `tinted_glass` / waxed copper carrier from `carrier-manifest.json` to its exact `mc_Entity` ID (`15, 16, 18, 19, 20, 22, 26, 100, 101, 102=minecraft:light, 200..207`), with ZERO `trumpet*` instruments and ZERO collisions!
-4. `item.properties` maps `minecraft:carrot_on_a_stick` → `item.10001` (`flashlight_off`) and `minecraft:warped_fungus_on_a_stick` → `item.10002` (`flashlight_on`).
+1. `shaders.properties` declares `iris.features.required = CUSTOM_IMAGES SSBO COMPUTE_SHADERS REVERSED_CULLING BLOCK_EMISSION_ATTRIBUTE` (for Cinema GL43), `image.voxelImg = voxelSampler RED_INTEGER r32ui unsigned_int true false 128 64 128`, `image.birdMaskImg = birdMaskSampler RED r8 unsigned_byte true true 0.5 0.5` (`image.*` count `2 <= 16`), `bufferObject.0 = 16384`, `bufferObject.1 = 131072` (`0 <= N <= 12`), `blend.gbuffers_entities.colortex{1,2,3} = off`, `blend.gbuffers_water.colortex6 = off`, `shadow.culling = reversed`, `voxelizeLightBlocks = true`, `oldHandLight = false`, `oldLighting = false`, `separateAo = true`, and **ZERO** `texture.final.*` or `customTexture.final.*` lines!
+2. `dimension.properties` maps `dimension.overworld = minecraft:overworld` (zero-overhead vanilla passthrough!) and lets all 6 `theback:*` dimensions + ViaBackwards fallbacks share the root `shaders/` programs (branching cleanly on `resolveLevelId(ws)` from `worldDay`!).
+3. `block.properties` maps every `note_block` / `tinted_glass` / waxed copper carrier from `carrier-manifest.json` to its exact `mc_Entity` ID (`15, 16, 18, 19, 20, 22, 26, 100, 101`, **`102 = minecraft:light:level=14 minecraft:light:level=12`**, **`103 = minecraft:light:level=13`** — intentionally excluding `minecraft:light:level=15` so Level 0 NEVER double-lights! — `200..207`), with ZERO `trumpet*` instruments and ZERO collisions!
+4. `item.properties` maps `minecraft:carrot_on_a_stick` → `item.10001` (`flashlight_off`) and `minecraft:warped_fungus_on_a_stick` → `item.10002` (`flashlight_on`); `entity.properties` maps **`entity.1001 = minecraft:current_player`** (NEVER maps `minecraft:item_display` to `1002`!).
 5. All 13 upstream shader PNGs exist in `shaderpack/shaders/textures/`.
 
 - [ ] **Step 2: Author `shaders.properties`, `dimension.properties`, `item.properties`, `entity.properties`, and `shaderpack/build-shaders.mjs`**
 
-Exact `dimension.properties`:
+Exact `dimension.properties` (zero 8-folder duplication, zero `#version` clash!):
 ```properties
-dimension.level0         = theback:level0
-dimension.level1         = theback:level1
-dimension.level2         = theback:level2
-dimension.poolrooms      = theback:poolrooms
-dimension.infinite_field = theback:infinite_field
-dimension.level324       = theback:level324
-dimension.overworld      = minecraft:overworld
-dimension.world_fallback = *
+dimension.overworld = minecraft:overworld
 ```
+*(All Backrooms dimensions `theback:level0..level324` and any ViaBackwards-remapped worlds automatically execute the root `shaders/` programs and resolve exact `levelId ∈ 1..6` from `worldDay` bits `20..22`, while `minecraft:overworld` runs the lightweight passthrough in `shaders/overworld/`!)*
+
 Bind the 13 static textures in `shaders.properties` using `irisCustomTextureMode` from `docs/phase-0-decisions.json`:
-- If `CUSTOM_TEXTURE_NAMED`:
-  - `customTexture.deferred.rnoiseDirTex = textures/rnoisedir.png`
-  - `customTexture.composite.puddleNoiseTex = textures/puddle_noise.png`
-  - `customTexture.composite.puddleNoise2Tex = textures/puddle_noise2.png`
-  - `customTexture.composite.waterNormalTex = textures/water_normal.png`
-  - `customTexture.composite.waterNoiseTex = textures/water_noise.png`
-  - `customTexture.composite.causticsTex = textures/caustics3.png`
-  - `customTexture.composite.superNoiseTex = textures/super_noise.png`
-  - `customTexture.composite.clouds2Tex = textures/clouds2.png`
-  - `customTexture.composite.starsTex = textures/stars.png`
-  - `customTexture.final.vhsNoiseTex = textures/vhs_noise.png`
-  - `customTexture.final.youCantEscapeTex = textures/you_cant_escape.png`
-  - `customTexture.final.creepyFace1Tex = textures/creepy_face1.png`
-  - `customTexture.final.creepyFace2Tex = textures/creepy_face2.png`
-- If `TEXTURE_STAGE_COLORTEX`: bind the exact `texture.<stage>.colortex8..15` aliases from `project.md` §11.3 and alias them via `#define` in `shaders/lib/samplers.glsl` so all downstream GLSL uses the same readable sampler names (`vhsNoiseTex`, `puddleNoiseTex`, etc.)!
+- If `CUSTOM_TEXTURE_GLOBAL` (Iris Enhanced Custom Textures — NO `<stage>` token, works in `deferred`, `composite`, AND `final` with zero `colortex` usage!):
+  ```properties
+  customTexture.rnoiseDirTex     = textures/rnoisedir.png
+  customTexture.puddleNoiseTex   = textures/puddle_noise.png
+  customTexture.puddleNoise2Tex  = textures/puddle_noise2.png
+  customTexture.waterNormalTex   = textures/water_normal.png
+  customTexture.waterNoiseTex    = textures/water_noise.png
+  customTexture.causticsTex      = textures/caustics3.png
+  customTexture.superNoiseTex    = textures/super_noise.png
+  customTexture.clouds2Tex       = textures/clouds2.png
+  customTexture.starsTex         = textures/stars.png
+  customTexture.vhsNoiseTex      = textures/vhs_noise.png
+  customTexture.youCantEscapeTex = textures/you_cant_escape.png
+  customTexture.creepyFace1Tex   = textures/creepy_face1.png
+  customTexture.creepyFace2Tex   = textures/creepy_face2.png
+  ```
+- If `TEXTURE_STAGE_NAMED`: use `texture.deferred.rnoiseDirTex = textures/rnoisedir.png` and `texture.composite.<samplerName> = textures/<file>.png` for the remaining 12 textures (`composite` covers BOTH `composite*` AND `final` — NEVER write `texture.final.*`!).
 
 - [ ] **Step 3: Run build + test and commit**
 
@@ -82,11 +79,11 @@ Commit: `git add shaderpack/ && git commit -m "feat(shaders): add Iris propertie
 **Files:**
 - Create: `shaderpack/shaders/lib/buffers.glsl`
 - Create: `shaderpack/shaders/lib/common.glsl` (`getGameTime()`, `rgb2yuv`, `yuv2rgb`, `hash12`, `hash22`, `octave`, `projectAndDivide`, view/player/world space transforms using Iris `gbufferModelView`/`gbufferModelViewInverse`/`gbufferProjection`/`gbufferProjectionInverse`/`cameraPosition`!)
-- Create: `shaderpack/shaders/lib/worldday_decode.glsl` (decodes all 7 fields of 23-bit `worldDay` + level resolution combining `#ifdef DIM_*` with `worldDay` `levelId` fallback for `world_fallback/`!)
-- Create: `shaderpack/shaders/gbuffers_terrain.{vsh,fsh}`, `gbuffers_water.{vsh,fsh}`, `gbuffers_entities.{vsh,fsh}`, `gbuffers_skybasic.{vsh,fsh}`, `gbuffers_hand.{vsh,fsh}`
-- Create: `shaderpack/shaders/final.{vsh,fsh}` (clean passthrough for Overworld and baseline Backrooms!)
-- Create: per-dimension thin wrappers under `shaderpack/shaders/{level0,level1,level2,poolrooms,infinite_field,level324,overworld,world_fallback}/` (`#define DIM_LEVEL0` etc. + `#include "/program/..."`)
-- Create: `tools/glsl-iris-preamble.glsl` & `tools/glsl-matrix-check.ps1` (and `.sh` wrapper invoking `.tools/glslangValidator.exe` across every program × every dimension × both `GL43_CINEMA` and `GL41_COMPAT` profiles!)
+- Create: `shaderpack/shaders/lib/worldday_decode.glsl` (decodes all 7 fields of 23-bit `worldDay` + `resolveLevelId(ws)` returning `ws.levelId ∈ 1..6` across all root Backrooms dimensions and ViaBackwards clients!)
+- Create: `shaderpack/shaders/program/{gbuffers_terrain,gbuffers_water,gbuffers_entities,gbuffers_skybasic,gbuffers_hand,final}.{vsh,fsh}.glsl` (program bodies with **NO `#version` line**!)
+- Create: `shaderpack/shaders/{gbuffers_terrain,gbuffers_water,gbuffers_entities,gbuffers_skybasic,gbuffers_hand,final}.{vsh,fsh}` (`#version 430 core` + `#include "/program/..."`; **`final.fsh` MUST `#include "/lib/buffers.glsl"` from Phase 6A onward** so `colortex0..6` are `RGBA16F` from day 1!)
+- Create: `shaderpack/shaders/overworld/final.{vsh,fsh}` (untouched vanilla passthrough for `minecraft:overworld`!)
+- Create: `tools/glsl-iris-preamble.glsl`, `tools/glsl-matrix-check.mjs` (cross-platform Node preprocessor + runner invoked by BOTH `tools/glsl-matrix-check.ps1` and `tools/glsl-matrix-check.sh`! Recursively expands Iris root-relative `#include "/..."`, injects `#version` → profile `#define` (`GL43_CINEMA` or `GL41_COMPAT`) → `tools/glsl-iris-preamble.glsl` (built-in Iris uniforms/attributes) → shader body, and runs `.tools/glslangValidator.exe` [or `glslangValidator` on Linux/macOS] with explicit `-S vert` / `-S frag` / `-S comp` stage flags!)
 
 **Interfaces:**
 - Consumes: `shaders/lib/samplers.glsl`, Iris `worldDay`, `worldTime`, `frameTimeCounter`, `heldItemId`, `heldItemId2`.
@@ -127,14 +124,22 @@ WorldDayState decodeWorldDay(int wd) {
 }
 ```
 
-- [ ] **Step 2: Write clean Core-profile `gbuffers_*` and `final.{vsh,fsh}` outputting to `colortex0..4`**
+- [ ] **Step 2: Write clean Core-profile `gbuffers_*` and `final.{vsh,fsh}`**
 
 Every fragment shader MUST declare explicit `/* RENDERTARGETS: ... */` matching its `layout(location = ...)` outputs:
 - `gbuffers_terrain.fsh`: `/* RENDERTARGETS: 0,1,2,3,4 */` (`colortex0` = lit preview albedo, `colortex1` = view-space normal + smoothness, `colortex2` = raw albedo + `matId/255.0`, `colortex3` = LabPBR F0/porosity/emissive/lmcoord, `colortex4` = `(1, 0, 0, 0)`).
-- `gbuffers_hand.fsh`: `/* RENDERTARGETS: 0,1,2,3,4 */` writes `colortex4.b = 1.0` (hand mask!).
-- `overworld/` folder: simple vanilla passthrough `final.fsh` (`color = texture(colortex0, uv)`), touching NOTHING unless the user flips an explicit opt-in Iris setting `OVERWORLD_VHS` (default `false`!).
+- `gbuffers_hand.fsh`: `/* RENDERTARGETS: 0,1,2,3,4 */` writes `colortex4.b = 1.0` (hand mask, runs BEFORE `deferred`!).
+- `gbuffers_water.fsh`: **`/* RENDERTARGETS: 6 */` ONLY** (runs AFTER `deferred1` with `blend.gbuffers_water.colortex6 = off`! Writes `vec4(vanillaWater.rgb, 1.0)` so `colortex0` lit underwater scene and `colortex4` `handMask` are NEVER clobbered!).
+- `final.fsh`: MUST `#include "/lib/buffers.glsl"` at top so Iris allocates `RGBA16F` buffers in Slices 6A–6C before `deferred`/`composite` exist!
+- `overworld/final.fsh`: simple vanilla passthrough (`color = texture(colortex0, uv)`), touching NOTHING unless the user flips an explicit opt-in Iris setting `OVERWORLD_VHS` (default `false`!).
 
-- [ ] **Step 3: Write `tools/glsl-matrix-check.ps1` + `tools/glsl-matrix-check.sh` and run against all shaders**
+- [ ] **Step 3: Write `tools/glsl-matrix-check.mjs` + `.ps1`/`.sh` wrappers (exact working pattern!)**
+
+`tools/glsl-matrix-check.mjs` MUST:
+1. Map `.vsh` → `-S vert`, `.fsh` → `-S frag`, `.csh` → `-S comp` (skipping `.csh` under `GL41_COMPAT`!).
+2. Recursively expand `#include "/..."` against `shaderpack/shaders/`.
+3. Emit a temp preprocessed file with exact order: (1) `#version 430 core` (or `410 core` for Compat), (2) `#define GL43_CINEMA` (or `GL41_COMPAT`) + profile macro values, (3) `tools/glsl-iris-preamble.glsl` (Iris uniforms & stage-specific `in` attributes — ONLY AFTER `#version`!), (4) expanded shader body with its original `#version` stripped!
+4. Run `glslangValidator -S <stage> --target-env opengl <tempFile>` and fail with exit `1` on ANY error or warning!
 
 Run: `pwsh -File tools/glsl-matrix-check.ps1`
 Expected: `GLSL_MATRIX_PASS: <N> shader variants compiled with 0 errors, 0 warnings`.
@@ -158,7 +163,7 @@ git commit -m "feat(shaders): implement Phase 6A Core-profile skeleton, worldDay
 **Task Review Checklist:**
 - [ ] `getGameTime()` returns `frameTimeCounter / 1200.0` (never raw `frameTimeCounter`!).
 - [ ] Every fragment shader declares explicit `/* RENDERTARGETS: ... */` matching `layout(location = N)`.
-- [ ] `world_fallback/` decodes `worldDay` bits `20..22` (`levelId`) while `overworld/` passes through untouched.
+- [ ] Root `shaders/` decodes `worldDay` bits `20..22` (`levelId`) across all 6 Backrooms dimensions + ViaBackwards, while `overworld/` passes through untouched.
 
 ---
 

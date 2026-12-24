@@ -359,7 +359,7 @@ Because resource pack blockstates apply globally across **all** dimensions (incl
 | **C. Glass (`pool_sky`)** | 1 | **1** | **`minecraft:tinted_glass`** (never spawns naturally in Overworld; `nonOpaque`, solid collision, dedicated Iris `block.properties` ID for `sky.fsh`!). |
 | **D. Lights** (`fluorescent_light` [2], `thin_fluorescent_light` [24 → 16 geom], `tiny_fluorescent_light` [2], `ceiling_light` [1], `emergency_light` [24]) | 5 | **53** (`45` dedup) | Full-cube lights (`fluorescent_light` ON/OFF, `ceiling_light`, `emergency_light` 24 states = `27` states) → **`note_block`** states (tagged as exact emitters in `block.properties` for Iris `shadow.vsh` SSBO harvesting!). Non-full lights (`thin_fluorescent_light`, `tiny_fluorescent_light`) → **chunk-managed `ItemDisplay` + invisible collision (`BARRIER`) + `LightLeaseRegistry` (`minecraft:light` level `12–15` with `voxelizeLightBlocks = true`)** so Iris harvests them cleanly too! |
 | **E. Slabs & Waterlogged Slopes** (`concrete9slab` [3], `slope` [8]) | 2 | **11** | **`waxed_oxidized_cut_copper_slab`** (`concrete9slab` — never naturally generated!) & **`waxed_weathered_cut_copper_stairs`** (`slope`, supports `facing`, `half`, `waterlogged` natively with exact Blockbench `slope.json` model!). |
-| **F. Colliding Non-Full Blocks** (`chain_fence` [4], `new_stairs` [4], `pipe`/`pipe_middle`/`big_pipe`/`big_pipe_middle` [20], `pipe_corner` [12], `pool_tile_wall` [8], `power_pole`/`power_pole_top`/`pole` [3], `red_metal_casing` [4], `pillar` [4], `lamp` [4], `window` [4], `double_sided_shelf` [20], `one_sided_shelf` [20]) | 17 | **107** | **`new_stairs`** → **`waxed_exposed_cut_copper_stairs`** (preserves exact stair physics + upstream's N/S & E/W swapped `VoxelShape` direction!). **`power_pole`/`power_pole_top`/`pole`** → **`ItemDisplay` (with smooth 32-sided cylinder model for `power_pole`!) + thin `4–6px` invisible/matching collision carrier (`BARRIER` or `LIGHTNING_ROD` / `END_ROD` / `BAMBOO_FENCE` verified in Phase 0)**. **All remaining 13 complex/multi-state colliding props** (`pipe`, `pipe_middle`, `big_pipe`, `big_pipe_middle`, `pipe_corner`, `pool_tile_wall`, `red_metal_casing`, `pillar`, `lamp`, `window`, `double_sided_shelf`, `one_sided_shelf`, `chain_fence`) → **Chunk-managed `ItemDisplay` + matching invisible collision carrier (`BARRIER` for full/14px shelves/pillars/pipes; `WAXED_COPPER_GRATE` / `BARRIER` or pane hitbox for thin `window`/`chain_fence`/`red_metal_casing`)**! Reflection tags (`Mat 22/23/25`) encoded directly in LabPBR `_s.png` (read natively by Iris `gbuffers_entities`!) so glossy props reflect seamlessly! |
+| **F. Colliding Non-Full Blocks** (`chain_fence` [4], `new_stairs` [4], `pipe`/`pipe_middle`/`big_pipe`/`big_pipe_middle` [20], `pipe_corner` [12], `pool_tile_wall` [8], `power_pole`/`power_pole_top`/`pole` [3], `red_metal_casing` [4], `pillar` [4], `lamp` [4], `window` [4], `double_sided_shelf` [20], `one_sided_shelf` [20]) | 17 | **107** | **`new_stairs`** → **`waxed_exposed_cut_copper_stairs`** (preserves exact stair physics + upstream's N/S & E/W swapped `VoxelShape` direction!). **`power_pole`/`power_pole_top`/`pole`** → **`ItemDisplay` (with smooth 32-sided cylinder model for `power_pole`!) + `BARRIER` collision carrier (zero Overworld pollution — NEVER override `END_ROD` [light 14 + particles], `LIGHTNING_ROD` [attracts L324 lightning + redstone], or `WAXED_COPPER_GRATE`!)**. **All remaining 13 complex/multi-state colliding props** (`pipe`, `pipe_middle`, `big_pipe`, `big_pipe_middle`, `pipe_corner`, `pool_tile_wall`, `red_metal_casing`, `pillar`, `lamp`, `window`, `double_sided_shelf`, `one_sided_shelf`, `chain_fence`) → **Chunk-managed `ItemDisplay` + `BARRIER` collision carrier**! Reflection tags (`Mat 22/23/25`) encoded directly in LabPBR `_s.png` (read natively by Iris `gbuffers_entities`!) so glossy props reflect seamlessly! |
 | **G. Non-Colliding Blocks (`collidable(false)`)** (`ghost_ceiling_tile` [1], `arrow1..4` [16], `wall_small_1..2` [8], `wall_drawing_door` [4], `wall_drawing_window` [4], `wall_text_1..8` [32], `wall_text_99` [4], `bottom_trim` [16], `rug1`, `rug2` [2], `thin_pipe` [12], `thin_pipe_corner` [8], `small_pipe_set` [28]) | 24 | **135** | **Chunk-managed `ItemDisplay` entities** (exact 1px offset, zero hitbox, zero collision, zero Overworld pollution!). Benchmark entity density per chunk in Phase 0; for any unusually dense trim/pipe chunk, fallback seamlessly to **`minecraft:tripwire` (`128` unused non-colliding states!)** which renders as zero-entity static chunk geometry! |
 | **H. Worldgen Marker (`drawing_marker`)** | 1 | **0** runtime | Resolved directly inside `MacroCell.synthesize()` into `arrow1..4`, `wall_small_1..2`, or `AIR`. |
 
@@ -453,9 +453,9 @@ All 3 entities have zero natural biome spawns.
 3. **Phase 2 — `Fall` (`7000ms` = `140t`):** Play `theback:falling` (`1.0`). Camera starts `(1.5, 300, 1.5)` then interpolates:
    - Position: `(0.5, 220, 0.5) → (0.5, 27, 0.5)` (`easeInSine`, 140t).
    - Pitch (`RotX`): `80° → 60°` (`easeInOutSine`, 70t) → `110°` (`easeInOutSine`, 70t).
-   - **Effective Yaw (`RotY + cameraRotZ`):** `RotY: 0° → 120°` (`linear`, 140t) **+** `cameraRotZ: 20° → -20°` (`easeInOutSine`, 70t) → `0°` (`easeInOutSine`, 70t)!
+   - **Matrix Composition (`R_y(cameraRotZ) * R_x(RotX) * R_y(RotY + 180°)`):** `GameRendererMixin.java:58-73` injects `POSITIVE_Y(cameraRotZ)` **before** `tiltViewWhenHurt` / `POSITIVE_X(pitch)` / `POSITIVE_Y(yaw + 180°)` (left-multiplied, NOT simple yaw addition — `R_y` and `R_x` do not commute at high pitch!). During `Fall`: `RotY: 0° → 120°` (`linear`, 140t) and `cameraRotZ: 20° → -20°` (`easeInOutSine`, 70t) → `0°` (`easeInOutSine`, 70t).
    - End (`7000ms`): `50t` (`2500ms`) black screen, snap camera to `(3, 21, 1.5, yaw=15, pitch=90)`.
-4. **Phase 3 — `BackroomsBySP` (`2500ms` black + `5000ms` title):** Fixed camera `(3, 21, 1.5)`, `pitch = 83°`, **effective `yaw = 5° + 100° = 105°`**! After the `50t` black screen ends, display Title `"The Backrooms"` (white) / Subtitle `"A Mod By "` (white) + `"SpacePotato"` (`GOLD`).
+4. **Phase 3 — `BackroomsBySP` (`2500ms` black + `5000ms` title):** Fixed camera `(3, 21, 1.5)`, upstream `RotX = 83°`, `RotY = 5°`, `cameraRotZ = 100°` → decomposing `R_y(100°) * R_x(83°) * R_y(185°)` yields a **nearly horizontal forward look (~10° up, ~83° roll — lying sideways on the carpet)**! On vanilla clients (where spectator cameras cannot roll and entity pitch clamps to `[-90°, 90°]`), orient the spectator rail to the decomposed forward `(yaw, pitch)` (`~-85°` / `~-7°` looking across the corridor, NOT `pitch = +83°` straight into the floor!), and apply the exact camera roll in the Iris shader pack when `isCutscene == true`. After the `50t` black screen ends, display Title `"The Backrooms"` (white) / Subtitle `"A Mod By "` (white) + `"SpacePotato"` (`GOLD`).
 5. **Phase 4 — `reset`:** `40t` (`2000ms`) black screen → detach spectator, set `SURVIVAL`, place at `(1.5, 22, 1.5)`, grant `flashlight_off` *(Paper adaptation since vanilla clients have no `R` flashlight keybind)*.
 
 ### 10.2 Exact Player Mechanics
@@ -579,42 +579,45 @@ When Paper calls `player.setPlayerTime(encodedDay * 24000L + timeOfDay, false)` 
    separateAo = true
 
    # 3D Voxel Occupancy Grid (128 x 64 x 128 centered on player, auto-cleared every frame!)
-   # Stores: bit 0 = opaque blocker, bits 1..7 = material/emitter class
-   # RESOLVED against Iris 1.21.11 ShaderProperties.java:514-570 -- the directive grammar is
-   #   image.<name> = <sampler> <PixelFormat> <InternalTextureFormat> <PixelType> <clear> <relative> [w h d]
-   # 9 tokens -> TextureType.TEXTURE_3D with width/height/depth; all three enum tokens below are
-   # VALID: PixelFormat.RED_INTEGER, InternalTextureFormat.R16UI, PixelType.UNSIGNED_SHORT.
-   # (All three fromString() impls do valueOf(name.toUpperCase(Locale.US)), so case is irrelevant.)
+   # Stores: bit 0 = opaque blocker, bit 15 = emitter dedup flag
+   # IMPORTANT (GLSL 4.30 §8.12): imageAtomicOr / imageAtomicCompSwap strictly require 32-bit r32ui/r32i
+   # (NOT 16-bit r16ui!). 128 * 64 * 128 * 4 B = 4 MB VRAM.
    # Iris allows at most 16 custom images (ShaderProperties.java:518-521).
-   image.voxelImg = voxelSampler RED_INTEGER r16ui unsigned_short true false 128 64 128
+   image.voxelImg    = voxelSampler RED_INTEGER r32ui unsigned_int true false 128 64 128
+   # Half-res screen-space bird mask splatted by composite2.csh (2nd custom image, <= 16 limit; O(1) lookup in composite2.fsh!)
+   image.birdMaskImg = birdMaskSampler RED r8 unsigned_byte true true 0.5 0.5
 
-   # SSBO 0: Active Deferred Emitter List (16-byte header [uint count, pad3] + 256 * 48-byte Emitter structs = 12,304 B)
-   # RESOLVED against Iris 1.21.11 ShaderProperties.java:386-443 -- bufferObject.<idx> = <sizeBytes> [<name>]
-   # is the short form; the size is in BYTES and is checked against VRAM (ShaderStorageBufferHolder.java:28).
+   # SSBO 0: Active Deferred Emitter List (32-byte header [uint count, pad3, vec4 laggedFlashlightDir] + 256 * 48-byte Emitter structs = 12,320 B)
    # Buffer indices > 12 are FATAL ("SSBO's cannot use buffer numbers higher than 12, they're reserved!").
    bufferObject.0 = 16384
    # SSBO 1: Persistent Boid Bird Buffer (Infinite Field: 4096 birds * 32 bytes [vec4 pos, vec4 rot] = 131,072 B, std430-safe!)
    bufferObject.1 = 131072
 
-   # Static upstream shader textures bound cleanly via shaders.properties (no colortex waste via custom stages)
-   texture.deferred.colortex8  = textures/rnoisedir.png
-   texture.composite.colortex8 = textures/puddle_noise.png
-   texture.composite.colortex9 = textures/puddle_noise2.png
-   texture.composite.colortex10 = textures/water_normal.png
-   texture.composite.colortex11 = textures/water_noise.png
-   texture.composite.colortex12 = textures/caustics3.png
-   texture.composite.colortex13 = textures/super_noise.png
-   texture.composite.colortex14 = textures/clouds2.png
-   texture.composite.colortex15 = textures/stars.png
-   texture.final.colortex8  = textures/vhs_noise.png
-   texture.final.colortex9  = textures/you_cant_escape.png
-   texture.final.colortex10 = textures/creepy_face1.png
-   texture.final.colortex11 = textures/creepy_face2.png
+   # Per-buffer blend disables so G-buffer data targets (normals/matId/LabPBR/waterMask) are never alpha-blended!
+   blend.gbuffers_entities.colortex1 = off
+   blend.gbuffers_entities.colortex2 = off
+   blend.gbuffers_entities.colortex3 = off
+   blend.gbuffers_water.colortex6    = off
+
+   # Static upstream shader textures bound cleanly via Iris Enhanced Custom Textures (zero colortex slot waste, no invalid 'final' stage!)
+   customTexture.rnoiseDirTex     = textures/rnoisedir.png
+   customTexture.puddleNoiseTex   = textures/puddle_noise.png
+   customTexture.puddleNoise2Tex  = textures/puddle_noise2.png
+   customTexture.waterNormalTex   = textures/water_normal.png
+   customTexture.waterNoiseTex    = textures/water_noise.png
+   customTexture.causticsTex      = textures/caustics3.png
+   customTexture.superNoiseTex    = textures/super_noise.png
+   customTexture.clouds2Tex       = textures/clouds2.png
+   customTexture.starsTex         = textures/stars.png
+   customTexture.vhsNoiseTex      = textures/vhs_noise.png
+   customTexture.youCantEscapeTex = textures/you_cant_escape.png
+   customTexture.creepyFace1Tex   = textures/creepy_face1.png
+   customTexture.creepyFace2Tex   = textures/creepy_face2.png
    ```
-   **All keys above are verified against the Iris `1.21.11` branch:** `iris.features.required` (`ShaderProperties.java:605`, parsed case-insensitively via `FeatureFlags.valueOf(name.toUpperCase(Locale.US))` — `CUSTOM_IMAGES`, `SSBO`, `COMPUTE_SHADERS`, `REVERSED_CULLING` and `BLOCK_EMISSION_ATTRIBUTE` are all real `FeatureFlags` enum constants); `shadow.culling` (`:180-186`, `reversed`/`safe_zone` → `ShadowCullState.SAFE_ZONE`); `oldHandLight` / `oldLighting` / `separateAo` (`:189`, `:191`, `:211`); `voxelizeLightBlocks` (a `WorldRenderingSettings` boolean); `bufferObject.N` (`:386-443`); `image.*` (`:514-570`); `texture.<stage>.<sampler>` (`:445`); `customTexture.<stage>.<sampler>` (`:489`); `dimension.properties` (`ShaderPack.java:126-129`); `block.properties` (`IdMap.java:77-79`).
+   **All keys above are verified against Iris `1.21.11`:** `iris.features.required` (`CUSTOM_IMAGES`, `SSBO`, `COMPUTE_SHADERS`, `REVERSED_CULLING`, `BLOCK_EMISSION_ATTRIBUTE`); `shadow.culling = reversed` (paired with `const float voxelDistance = 64.0;` in GLSL); `oldHandLight` / `oldLighting` / `separateAo`; `voxelizeLightBlocks`; `bufferObject.N` (`0..12`); `image.*` (`r32ui` + `unsigned_int` for GLSL 4.30 atomics); `blend.<prog>.<buf> = off`; `customTexture.<sampler>` (global custom sampler names — note that OptiFine `texture.<stage>.<colortex>` has NO `final` stage token because `composite` maps to `COMPOSITE_AND_FINAL`, so `customTexture.<sampler>` avoids both the invalid `final` stage and `colortex8..15` overflow!).
    **Iris HARD-FAILS the pack** if SSBOs are declared without the `SSBO` feature flag (`ShaderPack.java:216-218`) or custom images are declared without `CUSTOM_IMAGES` (`:220-222`) — the `iris.features.required` line above satisfies both, so the pack loads.
-   *Still open for Phase 0:* prefer Iris's `customTexture.<stage>.<sampler>` arbitrary named sampler syntax over `colortex8..15` so all `colortex` slots stay clean (both syntaxes exist and parse).
-3. **Iris Hard Resource Limits & CI Guard:** Iris caps custom `image.` declarations at **`16` per shader pack** (`ShaderProperties.java:518-521`: the 17th declaration is rejected with `Iris.logger.error("Only up to 16 images are allowed…")` and the offending directive is skipped — a **load-time** rejection, not a compile-time one; Iris `< 1.6.4` capped images at `8`) and `bufferObject.` SSBO slots at **`13` (`0..12`)** (`ShaderProperties.java:407-408` / `:431-432`: any index `> 12` triggers `Iris.logger.fatal("SSBO's cannot use buffer numbers higher than 12, they're reserved!")` and the directive is dropped, **fatal to the whole pack load**). We currently use `1` custom image (`voxelImg`) and `2` SSBOs (`0`, `1`), leaving ample headroom. Always launch test clients with `-Dshaders.debug.save=true` (dumps Iris's exact preprocessed shaders to `shaderpacks/debug/`) and run `tools/glsl-matrix-check.sh` (`glslangValidator`) across every program × every dimension × every profile before testing in-game.
+   *Still open for Phase 0:* confirm `customTexture.<sampler>` binds cleanly across `deferred`/`composite`/`final` in Iris `1.21.11` (and if stage-scoped syntax is ever needed, bind via `texture.deferred.<sampler>` / `texture.composite.<sampler>`, never `final`!).
+3. **Iris Hard Resource Limits & CI Guard:** Iris caps custom `image.` declarations at **`16` per shader pack** (`ShaderProperties.java:518-521`: the 17th declaration is rejected with `Iris.logger.error("Only up to 16 images are allowed…")` and the offending directive is skipped — a **load-time** rejection, not a compile-time one; Iris `< 1.6.4` capped images at `8`) and `bufferObject.` SSBO slots at **`13` (`0..12`)** (`ShaderProperties.java:407-408` / `:431-432`: any index `> 12` triggers `Iris.logger.fatal("SSBO's cannot use buffer numbers higher than 12, they're reserved!")` and the directive is dropped, **fatal to the whole pack load**). We currently use `2` custom images (`voxelImg`, `birdMaskImg`) and `2` SSBOs (`0`, `1`), leaving ample headroom. Always launch test clients with `-Dshaders.debug.save=true` (dumps Iris's exact preprocessed shaders to `shaderpacks/debug/`) and run `tools/glsl-matrix-check.ps1` (`glslangValidator`) across every program × every dimension × every profile before testing in-game.
 
 ---
 
@@ -623,52 +626,45 @@ When Paper calls `player.setPlayerTime(encodedDay * 24000L + timeOfDay, false)` 
 #### Active Render Targets (`RGBA16F` HDR Pipeline!)
 | Iris Buffer | Format | Purpose | Replaces Veil FBO |
 |---|---|---|---|
-| `colortex0` | `RGBA16F` | Main HDR scene color (ping-ponged `deferred` → `composite0..5` → `final`) | `minecraft:main`, `mixed`, `everything_*`, `light_cones` |
+| `colortex0` | `RGBA16F` | Main HDR scene color (ping-ponged `deferred` → `composite..composite7` → `final`) | `minecraft:main`, `mixed`, `everything_*`, `light_cones`, `swap` |
 | `colortex1` | `RGBA16F` | G-buffer view-space normal (`xyz`, POM-perturbed) + LabPBR packed smoothness (`w`) | `veil:opaque:2` |
 | `colortex2` | `RGBA8` | G-buffer raw albedo (`rgb`, pre-lighting, POM self-shadowed) + `matId / 255.0` (`a`) | `veil:opaque:1` + `:3` |
-| `colortex3` | `RGBA16F` | LabPBR packed (`R`=F0, `G`=porosity/SSS, `B`=emissive, `A`=blockLight/skyLight pack) / Deferred light accumulation | `veil:opaque_light` |
-| `colortex4` | `RGBA16F` | `R`=SSAO, `G`=water/reflective mask, `B`=hand mask, `A`=refraction/depth aux | `ssao`, `water` |
-| `colortex5` | `RGBA16F` | Bloom highlight & separable Kawase/Gaussian 5-octave pyramid | `highlights`, `highlight_blur` |
-| `colortex6` | `RGBA16F` | Previous-frame / translucent water buffer (`UnderWaterBuffer` + water normal) | `veil:transparent` |
+| `colortex3` | `RGBA16F` | LabPBR packed (`R`=F0, `G`=porosity/SSS, `B`=emissive, `A`=blockLight/skyLight pack) | `veil:opaque_light` |
+| `colortex4` | `RGBA16F` | `R`=SSAO, `B`=hand mask (`gbuffers_hand`, runs before `deferred`), `G/A`=reserved | `ssao`, `first_person` |
+| `colortex5` | `RGBA16F` | Bloom highlight & 2-pass separable Gaussian 5-octave pyramid (`composite4` H → `composite5` V) | `highlights`, `highlight_blur` |
+| `colortex6` | `RGBA16F` | Translucent water buffer (`rgb` = vanilla water color, `a = 1.0` waterMask; written by `gbuffers_water` AFTER `deferred1` with `blend=off`!) | `veil:transparent`, `water` |
 | `shadowtex0` / `shadowtex1` | `2048×2048` depth | Distorted `0.95` shadow map (Poolrooms sun + optional L0 2D fallback) | `spb-revamped:shadowmap` |
-| `voxelImg` (`image3D`, GL 4.3) | `128×64×128` `r16ui` | Real-time 3D voxel occupancy & emitter class grid around player | Veil shadowmap heightmap (upgraded to true 3D!) |
-| `bufferObject.0` (SSBO, GL 4.3) | `16 KB` | Active emitter list (up to 256 nearest Point/Area/Emergency lights) | Veil `LightRenderer` instance VBOs |
+| `voxelImg` (`image3D`, GL 4.3) | `128×64×128` `r32ui` | Real-time 3D voxel occupancy & emitter class grid around player (`r32ui` for GLSL 4.30 atomics!) | Veil shadowmap heightmap (upgraded to true 3D!) |
+| `birdMaskImg` (`image2D`, GL 4.3) | half-res `r8` | Screen-space boid bird mask splatted by `composite2.csh` for O(1) lookup in `composite2.fsh` | Instanced `bird.vsh` |
+| `bufferObject.0` (SSBO, GL 4.3) | `16 KB` | Active emitter list (up to 256 Point/Area/Emergency lights) + persistent `laggedFlashlightDir` | Veil `LightRenderer` instance VBOs |
 
-#### Exact Stage Execution Order
-1. **`shadow.{vsh,fsh}` (`const float voxelDistance = 64.0; shadowDistance = 160.0;`):**
-   - **GL 4.3 Voxelization + Emitter Harvesting (in `shadow.vsh` on `gl_VertexID % 4 == 0`):**
-     - Computes exact integer block center: `ivec3 blockPos = ivec3(floor(worldPos + at_midBlock.xyz / 64.0));` → `ivec3 vPos = blockPos - ivec3(floor(cameraPosition)) + ivec3(64, 32, 64);`.
-     - If inside `[0..127, 0..63, 0..127]`: writes opaque blocker flag to `voxelImg` via `imageStore(voxelImg, vPos, uvec4(voxelFlags))` (skipping `pool_sky`, water, non-colliding blocks, and light fixtures themselves!).
-     - If `mc_Entity` is an active emitter (`FLUORESCENT_ON`, `THIN_ON`, `TINY_ON`, `CEILING_LIGHT`, `EMERGENCY_WHITE`, `EMERGENCY_RED`, or voxelized `minecraft:light` block!): uses **`imageAtomicCompSwap` dedup** on `voxelImg` bit 15 so each emitter block appends **EXACTLY ONCE** into `bufferObject.0` (`uint idx = atomicAdd(emitterCount, 1);`) with its world pos, type, facing/orientation, and level color!
-   - **Poolrooms Sun Shadow Depth:** Standard `2048×2048` ortho (`halfPlane = 160`, `distort(0.95)`).
-   - **Level 0 2D Shadow Fallback (for GL 4.1 Compat):** Top-down `90°` ortho (`worldTime = 6000`) with **`if (worldPos.y >= 25.0) discard;`** in `shadow.fsh` (fixing v1.0's `worldPos.y > 9.0` bug!).
-2. **`shadowcomp.csh` (GL 4.3 only):** Resets/clamps `emitterCount <= 256` and sorts/keeps the nearest emitters around camera + precomputes Emergency Light rotation matrices (`frameTimeCounter * 400°/s`).
-3. **`gbuffers_terrain.{vsh,fsh}`:** Multi-block world-space PBR (`mod(worldPos, Zoom) / Zoom` mapped cleanly into each block's exact atlas sprite rect!) + 75-step POM + LabPBR 1.3 `_n`/`_s` decode + Level 2 Z-twist vertex warp (`WARP`) + `matId` output.
-4. **`gbuffers_water.{vsh,fsh}`:** Captures water surface normal/mask (`colortex4.g`), passes refracted underwater scene cleanly to `composite0`.
-5. **`gbuffers_entities.{vsh,fsh}`:** Renders BetterModel `ItemDisplay` props (reading LabPBR `_s` for glossy `Mat 22/23/25` reflections!), Smiler emissive billboard, SkinWalker true-form `distorted_entity` head jitter, Level 2 entity warp, and respawned player **`StaticTimer` (`0→1`)** static materialization!
-6. **`gbuffers_skybasic.{vsh,fsh}` & `gbuffers_hand.{vsh,fsh}`:** Procedural Poolrooms sky (6-phase sunset + dual clouds + sun disc/halo + stars — fixing `Mat == 15` bleed!) and hand depth mask (`colortex4.b`, so motion blur & barrel lighting handle held flashlight cleanly).
-7. **`deferred0.fsh`:** View-space SSAO (undistorted! 16-tap hemisphere rotated by `rnoisedir.png`, skipping sky/hand/entities/`pool_sky`) → `colortex4.r`.
+#### Exact Stage Execution Order (True Iris Pipeline Order!)
+1. **`begin.csh` (GL 4.3 only, `const ivec3 workGroups = ivec3(1, 1, 1);`):** Resets `emitterCount = 0u` every frame and updates persistent exponential-slerped `laggedFlashlightDir` in `bufferObject.0`.
+2. **`shadow.{vsh,fsh}` (`const float voxelDistance = 64.0; const float shadowDistance = 160.0;`):**
+   - **GL 4.3 Voxelization + Emitter Harvesting (in `shadow.vsh`, gated strictly to terrain `renderStage` + `gl_VertexID % 4 == 0`):**
+     - Computes exact player-floor-relative block center: `vec3 blockCenter = floor(vaPosition + chunkOffset + cameraPosition + at_midBlock.xyz / 64.0) + 0.5; vec3 relPos = blockCenter - floor(cameraPosition); ivec3 vPos = ivec3(floor(relPos)) + ivec3(64, 32, 64);`.
+     - If inside `[0..127, 0..63, 0..127]`: writes opaque blocker flag to `voxelImg` via `imageAtomicOr(voxelImg, vPos, 1u)` (skipping `pool_sky`, water, non-colliding blocks, and light fixtures themselves!).
+     - If `mc_Entity` is an active emitter (`100` L0 `fluorescent_light`, `102` `minecraft:light[level=14|12]` thin/tiny tubes, `103` `minecraft:light[level=13]` remote flashlights, `16` `ceiling_light`, `20` `emergency_light` white, `19` `emergency_light` red — ignoring `minecraft:light[level=15]` L0 vanilla fill!): uses **`imageAtomicOr(voxelImg, vPos, 0x8000u)`** dedup so each emitter appends **EXACTLY ONCE** into `bufferObject.0` with **floor-relative `relPos`**!
+   - **Poolrooms Sun Shadow Depth:** Standard `2048×2048` ortho (`halfPlane = 160`, `distort(0.95)`), aligned via `+6000` tick `worldTime` offset (`0.0` noon → `6000`).
+   - **Level 0 2D Shadow Fallback (for GL 4.1 Compat):** Top-down `90°` ortho (`worldTime = 6000`) with **`if (vWorldPos.y >= 25.0) discard;`** in `shadow.fsh` (fixing v1.0's `worldPos.y > 9.0` bug!).
+3. **`shadowcomp.csh` (GL 4.3 only, `const ivec3 workGroups = ivec3(1, 1, 1);`):** Clamps `emitterCount <= 256u` and precomputes Emergency Light rotation vectors (`frameTimeCounter * 400°/s`).
+4. **`gbuffers_terrain.{vsh,fsh}`:** Multi-block world-space PBR (`mod(worldPos, Zoom) / Zoom` with continuous face-plane `dFdx`/`dFdy` into `textureGrad`) + 75-step POM + LabPBR 1.3 `_n`/`_s` decode + Level 2 Z-twist vertex warp (`WARP`) + `matId` output.
+5. **`gbuffers_entities.{vsh,fsh}` (`blend.gbuffers_entities.colortex{1,2,3} = off`):** Renders BetterModel `ItemDisplay` props (reading LabPBR `_s` for glossy `Mat 22/23/25` reflections!), Smiler emissive billboard, SkinWalker true-form `distorted_entity` head jitter (tagged via LabPBR `_s` porosity sentinel, NOT `minecraft:item_display`!), Level 2 entity warp (in world/feet space via `gbufferModelViewInverse * modelViewMatrix`), and respawned local player **`StaticTimer` (`0→1`)** (`minecraft:current_player`)!
+6. **`gbuffers_skybasic.{vsh,fsh}` & `gbuffers_hand.{vsh,fsh}` (opaque, BEFORE `deferred`):** Procedural Poolrooms sky (`matId = 15`) and hand depth mask (`colortex4.b = 1.0`).
+7. **`deferred.fsh` (`deferred0`):** View-space SSAO (16/25-tap hemisphere rotated by `rnoiseDirTex`, skipping sky/hand/`pool_sky`/emissives) → `colortex4.r` (explicitly preserving `colortex4.gba`!).
 8. **`deferred1.fsh`:** **THE DEFERRED LIGHTING CORE!**
-   - Bilateral SSAO blur + Poolrooms 7×7 rotated PCF sun shadows (`SHADOW_STRENGTH = 0.5`, N·L wrap `0.2..1.0`).
-   - **GL 4.3:** Evaluates EVERY harvested emitter in `bufferObject.0` using **exact Veil `point.fsh` / `area.fsh` math** (Lambertian + `10%` floor for PointLights; **Half-Lambert** for AreaLights!) with **3D DDA voxel shadow raymarching through `voxelImg`** (fixed unsigned positive `stepSizes` + `<=` tie-breaking, 32 steps, blue-noise soft penumbra)!
-   - **GL 4.1 Fallback (macOS / Performance):** Evaluates Iris lightmap tinted per-level (warm yellow L0, HDR cool blue L2, industrial neutral L1, teal-white Poolrooms) + local LabPBR specular highlight estimation + 2D top-down shadowmap DDA in L0!
-   - **Dual-Cone Slerped Flashlight (ALL GPUs, GL 4.3 AND GL 4.1!):** Evaluates exact wide + `14.32°` tight core Half-Lambert `AreaLight` (`distance = 25`), camera-inertia lag via `gbufferPreviousModelViewInverse`, LabPBR GGX wet specular reflection, and 16-step screen-space contact shadows so the beam never bleeds through walls!
-   - **Distance Fog & Lightning Bypass:** InfField white fog `(-10..90)`, L324 black fog `(-10..90)` (skipping sky `depth >= 0.9999`!), bypassed when `lightningBoltPosition.w > 0.5`!
-9. **`composite0.fsh`:** Poolrooms water (refraction `0.02`, 3-tap scrolling normals, **175-step SSR** with fixed view-space normal & `max(dot,0)` specular, doubled cyan sunset glow, triplanar `caustics3.png` masked by shadow), Poolrooms `pool_tiles (18)` SSR, L324 dark water (`* 0.2`).
-10. **`composite1.fsh`:** Wet puddles (Level 1 `Y=21`, Level 324 `Y=1` 16 centers + `Y=65` gas-station exclusion; sharp `0.02` + rough `0.4` SSR + **`20.0×` HDR reflection boost**!) + glossy block/prop reflections (`Mat 22/23/25/26` + LabPBR `_s` glossy `ItemDisplay`s) + emissive overrides (`fluorescent_light` ON, `Mat 19` Emergency Light).
-11. **`composite2.fsh`:** **Volumetrics + 3D Grass + Boid Birds:**
-    - Poolrooms 150-step Bayer sun shafts (`cap 0.2`, tinted `shadowColor`).
-    - Level 1 `Y=21.75` 100-step 3D-noise ground mist (`super_noise.png`, max `50m`).
-    - Level 324 125-step **9 exact gas-station light cones** + ground haze (`camY > 40`).
-    - **Raymarched / Shell-Layered 3D Windswept Grass** over flat `Y=31` (InfField, `H=1.0`, green) and `Y=65` (L324, `H=1.5`, rust, excluding road & gas station) — **ZERO `.gsh` needed, works on Windows, Linux, macOS, Sodium, AND Vulkan 26.4!**
-    - **Boid Birds (InfField):** GL 4.3 SSBO compute (`composite2.csh`, fixed 32B `vec4` stride!) ray-splatted/projected, OR procedural animated sky-flock silhouette on GL 4.1!
-12. **`composite3..5.fsh`:** True HDR `>= 1.0` highlight extraction + 5-octave separable Gaussian/Kawase bloom pyramid (tuned to match upstream's full-weight wide halation!) + diagonal edge chromatic aberration (`0.003 * |uv.x - 0.5|`).
-13. **`final.{vsh,fsh}`:**
-    - Perspective-zoomed aspect-corrected barrel distortion (`zoom = 1.0 / mix(1.0, 0.70, DistortionStrength)`, single pass ONLY!).
-    - **51-tap (configurable 8/16/32/51) velocity motion blur** using `gbufferPreviousModelView` / `gbufferPreviousProjection` / `previousCameraPosition` (skipping hand mask `colortex4.b > 0.5`, normalized `1/N` weight!).
-    - Overlays decoded from `worldDay` `overlayState`: `1` solid black, `2` `you_cant_escape.png` + `octave` RGB split, `3` jumpscare black, `4` `creepy_face1.png`, `5` `creepy_face2.png` + jitter **`+ Rand.x` flash**.
-    - Authentic VHS pass (optional toggles `SCANLINES`, `TRACKING_BARS`, `VIGNETTE` **OFF by default**): YUV grain `±0.05`, `0.006%` white specks `+10.0`, scrolling `vhs_noise.png` chroma `× 0.018`.
-    - Smiler / transition / L324 `GREEN_WOOL` Glitch pass (`glitchTime == 0` → **zero distortion, zero pixelation**; `> 0` → `octave` jitter, barrel warp, pixelation `1000→700`, diagonal CA `0.005 * glitchTime`).
+   - Unit-sum 14-tap SSAO blur (`coeff = 1/14`, zero `* 2` lift) + Poolrooms 7×7 rotated PCF sun shadows (`SHADOW_STRENGTH = 0.5`, N·L wrap `0.2..1.0`).
+   - **GL 4.3:** Evaluates harvested emitters in `bufferObject.0` using **exact Veil `point.fsh` / `area.fsh` math** with **3D DDA voxel shadows through `voxelImg`** (fixed positive `tMax` + `<=` tie-breaking, 32 steps).
+   - **GL 4.1 Fallback (macOS / Performance):** Evaluates Iris lightmap tinted per-level + local LabPBR specular highlight + 2D top-down ceiling/wall shadowmap occlusion (no SSBO emitters required!).
+   - **Dual-Cone Slerped Flashlight (ALL GPUs, GL 4.3 AND GL 4.1!):** Wide (`0.7854 rad`) + tight core (`0.25 rad`) Half-Lambert `AreaLight` (`d=25`), persistent SSBO 0 inertia lag on GL 4.3 (`transpose(mat3(gbufferPreviousModelView))` fallback on GL 4.1), LabPBR specular, and 16-step screen-space contact shadows!
+   - **Distance Fog & Lightning Bypass:** InfField white fog `(-10..90)`, L324 black fog `(-10..90)` (skipping sky `depth >= 0.9999`), bypassed when `lightningBoltPosition.w > 0.5`!
+9. **`gbuffers_water.{vsh,fsh}` (translucent, runs AFTER `deferred1` in Iris!, `/* RENDERTARGETS: 6 */`, `blend.gbuffers_water.colortex6 = off`):** Captures water mask (`colortex6.a = 1.0`) and vanilla water RGB (`colortex6.rgb`) WITHOUT clobbering lit underwater `colortex0` or `colortex4` (`depthtex0` = water depth, `depthtex1` = underwater opaque depth)!
+10. **`composite.fsh` (`composite0`):** Poolrooms water (refraction `0.02`, 3-tap world-space ripples, **175-step SSR** with `-ReflectionMultiplier` & `REFLECTIVITY = 0.6`, bright cyan sunset glow, clamped `max(dot,0)` sun specular, shadow-masked triplanar `caustics3.png` with `mult = 0.1 * brightness(underWater)` & `clamp(...,0,1) * 2.0`), Poolrooms `pool_tiles (18)` SSR, L324 dark water (`* 0.2`).
+11. **`composite1.fsh`:** Wet puddles (L1 `Y=21`, L324 `Y=1` 16 centers + `Y=65` gas-station exclusion; sharp `0.02` + rough `0.4` SSR with `REFLECTIVITY = 0.6`, `-ReflectionMultiplier`, and **`20.0×` HDR reflection boost**!) + glossy block/prop reflections (`Mat 22/23/25/26` + LabPBR `_s` glossy `ItemDisplay`s) + emissive preservation.
+12. **`composite2.csh` (GL 4.3, `const ivec3 workGroups = ivec3(64, 1, 1);`) + `composite2.fsh`:** Poolrooms 150-step Bayer sun shafts (`cap 0.2`), L1 `Y=21.75` 100-step drifting mist, **shell-raymarched 3D windswept grass** (`InfField Y=31` green `H=1.0`, `L324 Y=65` rust `H=1.5`, zero `.gsh`!), and **O(1) boid bird silhouettes** sampled from `birdMaskSampler` splatted by `composite2.csh` (or procedural sky flock on GL 4.1)!
+13. **`composite3.fsh` → `composite4.fsh` (H) → `composite5.fsh` (V) → `composite6.fsh`:** True HDR `>= 1.0` 5-octave highlight extraction (`composite3`) → genuine 2-pass separable 9-tap Gaussian blur (`composite4` H, `composite5` V) → bloom combine + diagonal edge CA (`0.003 * |uv.x - 0.5|`) + **L324 125-step 9 gas-station light cones & ground haze (POST-BLOOM, matching `vhs.json:45-53`!)** (`composite6`).
+14. **`composite7.{vsh,fsh}` (`vhs_post`):** Perspective-zoomed barrel distortion (`1.4286×`, sampling interpolated `vUV`), normalized 51-tap **NDC-space** velocity motion blur (skipping `handMask`), overlays (`1..5`), and clean YUV VHS grain/specks/chroma (`SCANLINES`/`TRACKING_BARS`/`VIGNETTE` **OFF by default**).
+15. **`final.{vsh,fsh}` (`glitch` pass + `#include "/lib/buffers.glsl"`):** Samples post-VHS `colortex0` neighbors for Smiler / transition / L324 `GREEN_WOOL` glitch pass (`glitchTime == 0` → zero-cost passthrough; `> 0` → `octave` jitter, barrel warp, pixelation `1000→700`, diagonal CA `0.005 * glitchTime`).
 
 ---
 
@@ -694,7 +690,7 @@ How to replicate `pbr.fsh`'s `mod(worldPos, Zoom) / Zoom` inside Minecraft's sin
 3. Compute `vec3 repWorldPos = mod(worldPos, zoom) / zoom;` and project with exact `getAccurateUV(repWorldPos, worldNormal)`.
 4. Map `faceUV ∈ [0, 1]²` into the atlas with half-texel inset (prevents mipmap bleed from neighbor atlas sprites!):
    `vec2 atlasUV = vSpriteMin + clamp(faceUV, 0.001, 0.999) * vSpriteSize;`
-   Sample explicit `textureGrad(gtexture, atlasUV, dFdx(faceUV)*vSpriteSize, dFdy(faceUV)*vSpriteSize)` (and same for `normals` `_n` and `specular` `_s`) so mipmaps never glitch at `fract()` wrap boundaries!
+   Sample explicit `textureGrad(gtexture, atlasUV, dFdx(continuousFaceUV) * vSpriteSize, dFdy(continuousFaceUV) * vSpriteSize)` (where `continuousFaceUV` is the non-`fract` face-plane projection of `vWorldPos / zoom`, so derivatives NEVER spike at `fract()` wrap seams!) — and same for `normals` `_n` and `specular` `_s`.
 5. When `enableHeight`: raymarch up to 75 steps (32 on High, 0 on Medium/Compat) sampling `normals.a` (LabPBR height!), applying upstream's self-shadowing `albedo *= (1.0 - dist * 5.0)`.
 
 #### B. Exact Veil Light Table (Effective GPU Values Preserved!)
@@ -713,7 +709,7 @@ Because Infinite Field (`Y=31`) and Level 324 (`Y=65`) are **100% flat horizonta
 - Whenever a pixel's ray intersects the horizontal slab `y ∈ [groundY, groundY + grassHeight]` (`1.0` InfField, `1.5` L324) closer than `depth` and within `90m` of camera:
 - Step through `N` horizontal shells (`32` Cinema / `16` High / `8` Medium) top-down from `groundY + grassHeight` to `groundY`:
   - At each slice `y = groundY + h * grassHeight`, compute exact intersection XZ `pXZ`, skip L324 road (`mod(pXZ.x, 1000.0) < 8.0`) and gas station (`pXZ.x ∈ (8, 56) && pXZ.z ∈ (0, 27)`).
-  - Reverse-advect `pXZ` by exact upstream wind offset: `wind = (texture(puddleNoise, pXZ * 0.03 + frameTimeCounter * 0.5).r - 0.3) * windStrength`, `pAdvected = pXZ + 2.0 * h * h * wind * grassHeight`.
+  - Reverse-advect `pXZ` by exact upstream wind offset: `wind = (texture(puddleNoise, pXZ * 0.03 + getGameTime() * 100.0).r - 0.3) * windStrength`, `pAdvected = pXZ + 2.0 * h * h * wind * grassHeight` (note `getGameTime() * 100.0 == frameTimeCounter / 12.0`).
   - Evaluate dense Voronoi/grid blade cell height modulated by upstream `heightTexture = clamp(tex(pXZ*0.1).r * tex(pXZ*0.01).r, 0, 1)`.
   - First shell where `bladeHeight >= h` hits! Shade with exact upstream vertical gradient:
     - InfField: `mix(vec3(0.0, 0.3, 0.0), vec3(0.48, 0.56, 0.0), h) * clamp(h, 0.2, 1.0)`.
@@ -818,7 +814,7 @@ Every phase must pass objective automated + manual gates before advancing:
 ### Phase 0 — Feasibility Spikes (Throwaway Proofs, 2–4 Days)
 De-risk EVERY hard technical unknown *before* writing production code:
 1. **Server Platform, Custom Dimension, Lighting & Cross-Version `worldDay` Spike:** Test **both** Paper `26.3 / 26.4` (Java 25, unobfuscated, DP `121.0 / 129.0`) AND Paper `1.21.11` (on Java 25, DP `94.1`) with custom `dimension_type` JSON (`skybox`, `cardinal_light`, `has_fixed_time: false`, `timelines`, `attributes`) + `base_backrooms_biome` silent `mood_sound`; prove attaching a Java `ChunkGenerator` to `theback:level0`; verify whether standard Paper `block.setBlockData(data, true)` already propagates Moonrise light updates cleanly without reflection (or direct unobfuscated NMS on `26.x`); **empirically test `player.setPlayerTime(encodedDay * 24000L + 6000L, false)` updating Iris `worldDay` (while keeping `worldTime = 6000` fixed) AND `/time set` re-assertion across BOTH native `1.21.11` AND `26.x` clients through ViaVersion (`5.13.2+`) / ViaBackwards!** Lock the server MC version (`26.x` vs `1.21.11`, both on Java 25) based on the spike results!
-2. **Iris `1.21.11` Core-Profile Shader Spike:** Minimal `#version 430 core` pack proving: `dimension.properties` isolation, `worldDay` 23-bit decoding, exact `image.voxelImg` (`RED_INTEGER` / `r16ui`) parser syntax + `shadow.vsh` + `at_midBlock` + `shadow.culling = reversed` writing `128×64×128` `voxelImg` (`imageStore`) + `bufferObject.0` SSBO emitter list (`atomicAdd`), `voxelizeLightBlocks = true`, multi-block `mod(worldPos, 8.0)/8.0` atlas-sprite UV mapping via `mc_midTexCoord` (with zero mipmap seams!), `vec4 lightningBoltPosition.w`, and flat-plane shell-raymarched 3D grass perf on Sodium + Iris! Also test GL 4.1 Compat profile load cleanly.
+2. **Iris `1.21.11` Core-Profile Shader Spike:** Minimal `#version 430 core` pack proving: `dimension.properties` isolation (`overworld/` passthrough + root Backrooms), `worldDay` 23-bit decoding, exact `image.voxelImg` (`RED_INTEGER` / `r32ui` / `unsigned_int` for GLSL 4.30 atomics!) parser syntax + `begin.csh`/`shadowcomp.csh` `const ivec3 workGroups` + `shadow.vsh` (`const float voxelDistance = 64.0;`, terrain `renderStage` guard, `at_midBlock`, `shadow.culling = reversed`) writing `128×64×128` `voxelImg` (`imageAtomicOr`) + `bufferObject.0` SSBO emitter list (`atomicAdd`), `voxelizeLightBlocks = true`, multi-block `mod(worldPos, 8.0)/8.0` atlas-sprite UV mapping via `mc_midTexCoord` + continuous `dFdx` (with zero mipmap seams!), `vec4 lightningBoltPosition.w`, and flat-plane shell-raymarched 3D grass perf on Sodium + Iris! Also test GL 4.1 Compat profile load cleanly.
 3. **BetterModel `3.7+` (Java 25) + Carrier Spike:** Import split-UV `skin_walker_final_default` (4 textures) & `walker` (52 bones) into Blockbench → `.bbmodel`; verify BetterModel `3.7+` (avoiding `2.x` issue `#445`) + Adventure stacked multi-pack delivery (`Core + BetterModel`, `replace = false`) on `1.21.11`, `1.21.4`, `26.x`, and best-effort `1.21.1` ViaBackwards; benchmark 20 TPS per-bone FABRIK packet bandwidth + chunk `ItemDisplay` decal density + `note_block` (`1,150` common states) client-prediction behavior.
 - **Exit gate:** Written spike report with real Iris `1.21.11` proof screenshots and zero unresolved unknowns.
 

@@ -66,22 +66,39 @@ vec2 getAccurateUV(vec3 worldPos, vec3 worldNormal) {
            (-fract(vec2(-worldPos.x, worldPos.y))* clamp(worldNormal.z, -1.0, 0.0));
 }
 
+// Continuous (non-fract!) face-plane projection for seamless textureGrad derivatives on ALL 6 faces!
+vec2 getContinuousFaceUV(vec3 worldPosDivZoom, vec3 worldNormal) {
+    vec3 an = abs(worldNormal);
+    if (an.y >= an.x && an.y >= an.z) return worldPosDivZoom.xz;
+    if (an.x >= an.y && an.x >= an.z) return worldPosDivZoom.zy;
+    return worldPosDivZoom.xy;
+}
+
 vec2 toAtlasUV(vec2 faceUV, vec2 spriteMin, vec2 spriteSize) {
     // Half-texel inset prevents bleeding from adjacent atlas sprites
     return spriteMin + clamp(faceUV, 0.001, 0.999) * spriteSize;
 }
 ```
-Exact POM raymarch (configurable `#define POM_STEPS 75` for Cinema, `32` for High, `0` for Medium/Compat):
+Exact multi-block PBR & POM (`#define POM_STEPS 75 // [0 32 75]`):
 - Compute `vec3 repWorldPos = mod(vWorldPos, spec.zoom) / spec.zoom;`
-- Precompute seamless derivatives `vec2 baseUV = getAccurateUV(repWorldPos, worldNormal); vec2 gradX = dFdx(vWorldPos.xy / spec.zoom) * vSpriteSize;` (better: use continuous non-fract projection derivatives `dFdx(continuousFaceUV) * vSpriteSize` and `dFdy(continuousFaceUV) * vSpriteSize` so mipmap level is 100% smooth across `fract()` wrap lines!).
-- March `for (int i = 0; i < POM_STEPS; i++)`:
-  - `vec3 pos = repWorldPos + viewRayWorld * dist;`
-  - `vec2 faceUV = getAccurateUV(pos, worldNormal);`
-  - `vec2 atlasUV = toAtlasUV(faceUV, vSpriteMin, vSpriteSize);`
-  - `float heightSample = textureGrad(normals, atlasUV, dUVdx, dUVdy).a;` (LabPBR 1.3 height in `_n.png` alpha!)
-  - `float heightMapDepth = ((1.0 - heightSample) * spec.depthMult) - 0.2;` (exact `pbr.fsh:66`!)
-  - If `dist >= heightMapDepth`: sample albedo, normal (`normalize(vec3(n.xy * 2.0 - 1.0, sqrt(max(1e-4, 1.0 - dot(n.xy*2-1, n.xy*2-1)))))`), specular, break!
-  - `dist += 0.001;`
+- Precompute seamless continuous derivatives on the active face plane (works on ALL X, Y, and Z faces with zero wrap spikes!):
+  ```glsl
+  vec2 contUV = getContinuousFaceUV(vWorldPos / spec.zoom, worldNormal);
+  vec2 dUVdx  = dFdx(contUV) * vSpriteSize;
+  vec2 dUVdy  = dFdy(contUV) * vSpriteSize;
+  ```
+- **If `!spec.enableHeight || POM_STEPS == 0`** (`carpet_block` `200`, `ceiling_tile` `201`, or Compat/Medium preset): sample `atlasUV = toAtlasUV(getAccurateUV(repWorldPos, worldNormal), vSpriteMin, vSpriteSize)` directly via `textureGrad(..., dUVdx, dUVdy)` (`dist = 0.0`)!
+- **Else (`spec.enableHeight && POM_STEPS > 0`)**:
+  - **Exact view ray direction (from camera INTO surface, matching upstream `pbr.fsh:49` `normalize(Pos)`!):**
+    `vec3 viewRayWorld = normalize(vWorldPos - cameraPosition);`
+  - March `for (int i = 0; i < POM_STEPS; i++)`:
+    - `vec3 pos = repWorldPos + viewRayWorld * dist;`
+    - `vec2 faceUV = getAccurateUV(pos, worldNormal);`
+    - `vec2 atlasUV = toAtlasUV(faceUV, vSpriteMin, vSpriteSize);`
+    - `float heightSample = textureGrad(normals, atlasUV, dUVdx, dUVdy).a;` (LabPBR 1.3 height in `_n.png` alpha!)
+    - `float heightMapDepth = ((1.0 - heightSample) * spec.depthMult) - 0.2;` (exact `pbr.fsh:66`!)
+    - If `dist >= heightMapDepth`: sample albedo, normal (`normalize(vec3(n.xy * 2.0 - 1.0, sqrt(max(1e-4, 1.0 - dot(n.xy*2-1, n.xy*2-1)))))`), specular, break!
+    - `dist += 0.001;`
 - **Wooden crate crevice clamp (fixes dark discard):** if loop reaches `POM_STEPS` without hitting (can happen on `wooden_crate` `depth=0.90` at grazing angles), fall back cleanly to the last sampled `atlasUV` instead of discarding holes into the crate!
 - Apply exact upstream self-shadowing: `albedo.rgb *= (1.0 - dist * 5.0);`.
 - Decode LabPBR 1.3 `_s.png`:
@@ -90,9 +107,9 @@ Exact POM raymarch (configurable `#define POM_STEPS 75` for Cinema, `32` for Hig
   - `float porosity = specTex.b;`
   - **`float emissive = (specTex.a < 0.995) ? specTex.a : 0.0;`** (STRICT LabPBR 1.3: `255/255 = 1.0` means ZERO emission!).
 
-- [ ] **Step 3: Support LabPBR `_n`/`_s` inside `gbuffers_entities.fsh` too**
+- [ ] **Step 3: Support LabPBR `_n`/`_s` + remaining 2 PBR `ItemDisplay`s (`chain_fence` & `ghost_ceiling_tile`) inside `gbuffers_entities.fsh`**
 
-Ensure `ItemDisplay` custom blocks (`chain_fence`, `pillar`, `red_metal_casing`, `window`, `thin_fluorescent_light`, `tiny_fluorescent_light`, `ghost_ceiling_tile`) also decode LabPBR `normals` & `specular` (`smoothness`, `f0`, `emissive`) into `colortex1` and `colortex3` so Phase 6C lighting and Phase 6E glossy reflections treat them identically to solid terrain!
+Ensure `ItemDisplay` custom blocks (`chain_fence` [PBR set #9, `zoom=2.8` baked into its prop UVs + LabPBR `_n`/`_s`], `ghost_ceiling_tile` [PBR set #10, normal-only LabPBR `_n`/`_s`], `pillar`, `red_metal_casing`, `window`, `thin_fluorescent_light`, `tiny_fluorescent_light`) decode LabPBR `normals` & `specular` (`smoothness`, `f0`, `porosity`, `emissive`) into `colortex1` and `colortex3` with **`blend.gbuffers_entities.colortex{1,2,3} = off`** in `shaders.properties` so normals/albedo/`matId`/LabPBR are NEVER corrupted by GL alpha blending!
 
 - [ ] **Step 4: Compile check & live Iris `1.21.11` verification**
 

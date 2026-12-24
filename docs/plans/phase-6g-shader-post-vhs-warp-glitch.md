@@ -8,21 +8,22 @@
 
 ---
 
-### Task 6G.1: 5-Octave Full-Weight HDR Bloom & Diagonal CA (`composite3..5.fsh`)
+### Task 6G.1: 5-Octave Full-Weight HDR Bloom (True 2-Pass Separable Blur), Diagonal CA & Post-Bloom L324 Cones (`composite3..6.fsh`)
 
 **Files:**
 - Create: `shaderpack/shaders/lib/bloom.glsl` (`weight2[9]` exact Gaussian weights `{0.0002, 0.0060, 0.0606, 0.2417, 0.3829, 0.2417, 0.0606, 0.0060, 0.0002}`)
 - Create: `shaderpack/shaders/composite3.{vsh,fsh}` (extract `luminance(colortex0) >= 1.0` into horizontal 5-octave strip in `colortex5`: `scale = 2, 4, 8, 16, 32` at `offset = 0.0, 0.5, 0.75, 0.875, 0.9375`!)
-- Create: `shaderpack/shaders/composite4.{vsh,fsh}` (separable 9-tap horizontal + vertical Gaussian blur over `colortex5` using exact `weight2[9]` — 18 taps instead of 81 taps, exact mathematical equivalent!)
-- Create: `shaderpack/shaders/composite5.{vsh,fsh}` (diagonal edge CA `chromAbb = 0.003 * abs(uv.x - 0.5)` on `colortex0` + sum all 5 octaves at explicit full weight `1.0` preserving upstream wide halation look — Bug #9!)
+- Create: `shaderpack/shaders/composite4.{vsh,fsh}` (**Pass 1 of separable blur: 9-tap HORIZONTAL Gaussian blur ONLY** over `colortex5` → `colortex5`, clamped inside each octave's horizontal bounds so adjacent octaves never bleed!)
+- Create: `shaderpack/shaders/composite5.{vsh,fsh}` (**Pass 2 of separable blur: 9-tap VERTICAL Gaussian blur ONLY** over `colortex5` → `colortex5` — together `composite4` + `composite5` form an exact 2D 81-tap Gaussian in 18 taps, NEVER a `+` cross!)
+- Create: `shaderpack/shaders/composite6.{vsh,fsh}` (diagonal edge CA `chromAbb = 0.003 * abs(uv.x - 0.5)` on `colortex0` + sum all 5 octaves at explicit full weight `1.0` preserving upstream wide halation look [Bug #9!] + call **`applyLevel324Cones(...)`** POST-BLOOM from `volumetrics.glsl`, matching `upstream/vhs.json:45-53`!)
 
 **Interfaces:**
-- Consumes: HDR `colortex0`, `colortex5`.
-- Produces: Bloomed + edge-CA `colortex0` ready for `final.{vsh,fsh}`.
+- Consumes: HDR `colortex0`, `colortex5`, `volumetrics.glsl`.
+- Produces: Bloomed + edge-CA + post-bloom L324 cones in `colortex0`, ready for `composite7.{vsh,fsh}` (`vhs_post`)!
 
-- [ ] **Step 1: Implement `bloom.glsl` and `composite3..5.{vsh,fsh}`**
+- [ ] **Step 1: Implement `bloom.glsl` and `composite3..6.{vsh,fsh}`**
 
-Exact combine in `composite5.fsh`:
+Exact combine in `composite6.fsh`:
 ```glsl
 float chromAbb = 0.003 * abs(uv.x - 0.5);
 vec3 baseCol;
@@ -39,51 +40,56 @@ for (int i = 0; i < 5; i++) {
     float w = mix(1.0, smoothstep(0.5, 0.1, float(i) / 5.0), BLOOM_FALLOFF_TUNE); // BLOOM_FALLOFF_TUNE = 0.0 default (1:1 full weight!)
     bloomSum += texture(colortex5, octUv).rgb * w;
 }
-outColor = vec4(baseCol + bloomSum * 0.35, 1.0);
+vec3 combined = baseCol + bloomSum * 0.35;
+if (levelId == 6) combined = applyLevel324Cones(combined, uv, viewPos, worldPos);
+outColor = vec4(combined, 1.0);
 ```
 
-**Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` with `bloom.glsl` and `composite{3,4,5}.{vsh,fsh}` passing `glslangValidator`.
+**Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` with `bloom.glsl` and `composite{3,4,5,6}.{vsh,fsh}` passing `glslangValidator`.
 
 **Task Review Checklist:**
 - [ ] Highlight extraction uses luminance threshold `>= 1.0` (`dot(rgb, vec3(0.2126, 0.7152, 0.0722)) >= 1.0`).
-- [ ] All 5 octaves (`2, 4, 8, 16, 32`) contribute at explicit full weight (`BLOOM_FALLOFF_TUNE = 0.0` default, using `float(i) / 5.0` rather than integer `i / 5`).
+- [ ] Separable blur runs in **TWO** passes (`composite4` H → `composite5` V), never 1-pass `+` cross.
+- [ ] All 5 octaves (`2, 4, 8, 16, 32`) contribute at explicit full weight (`BLOOM_FALLOFF_TUNE = 0.0` default) and L324 9 cones run POST-BLOOM in `composite6.fsh`.
 - [ ] Diagonal edge CA uses exact `0.003 * abs(uv.x - 0.5)`.
 
 ---
 
-### Task 6G.2: `final.{vsh,fsh}` (Barrel Zoom, 51-Tap Motion Blur, Overlays, Clean YUV VHS & Glitch)
+### Task 6G.2: Separate `composite7.{vsh,fsh}` (`vhs_post`) & `final.{vsh,fsh}` (`glitch`, Matching `upstream/vhs.json:54-65`!)
 
 **Files:**
-- Create: `shaderpack/shaders/lib/vhs.glsl` (`barrelDistort`, normalized `motionBlur`, `applyOverlay`, `applyVhsNoise`)
-- Create: `shaderpack/shaders/lib/glitch.glsl` (`applyGlitch`)
-- Modify: `shaderpack/shaders/final.{vsh,fsh}`
+- Create: `shaderpack/shaders/lib/vhs.glsl` (`barrelDistort`, normalized NDC-velocity `motionBlur`, `applyOverlay`, `applyVhsNoise`)
+- Create: `shaderpack/shaders/lib/glitch.glsl` (`applyGlitch` sampling post-VHS `colortex0` neighbors!)
+- Create: `shaderpack/shaders/composite7.{vsh,fsh}` (`vhs_post` → `colortex0`: barrel zoom, 51-tap NDC motion blur, overlays `1..5`, clean YUV VHS!)
+- Modify: `shaderpack/shaders/final.{vsh,fsh}` (`#include "/lib/buffers.glsl"` + `glitch` pass ONLY — reads post-VHS `colortex0` neighbors so pixelation/CA/warp distort the VHS grain cleanly just like upstream `vhs_post → swap → glitch`!)
 
 **Interfaces:**
 - Consumes: `colortex0`, `colortex4.b` (`handMask`), `depthtex0`, `gbufferPreviousModelView`, `gbufferPreviousProjection`, `previousCameraPosition`, `vhsNoiseTex`, `youCantEscapeTex`, `creepyFace1Tex`, `creepyFace2Tex`, `WorldDayState`.
 - Produces: Final cinema Found Footage screen image!
 
-- [ ] **Step 1: Implement `vhs.glsl` & `glitch.glsl` with exact upstream equations (zero hallucinated scanlines/vignette!)**
+- [ ] **Step 1: Implement `vhs.glsl` (`composite7.{vsh,fsh}`) & `glitch.glsl` (`final.{vsh,fsh}`)**
 
-1. **Barrel Distortion & `1.4286×` Zoom (`final.vsh` + `vhs.glsl`):**
-   - `final.vsh`: `#define DISTORTION_STRENGTH 1.0` → scale clip `xy` by `1.0 / mix(1.0, 0.70, DISTORTION_STRENGTH)` (exact `1.4286×` zoom matching `vhs_post.vsh:13`!).
-   - `barrelDistort(uv)`: `vec2 pos = uv * 2.0 - 1.0; float len = (length(pos) / 1.5) * DISTORTION_STRENGTH; pos += pos * len * len; return 0.5 * (pos + 1.0);` (single pass ONLY!).
-2. **Normalized Velocity Motion Blur (`#define MOTION_BLUR_SAMPLES 51`, configurable `8/16/32/51`, `#define MOTION_BLUR_STRENGTH 0.5`, FIXED Bug #17a!):**
-   - Skip when `texture(colortex4, uv).b > 0.5` (hand mask!).
-   - Reproject using full Iris matrices including `cameraPosition - previousCameraPosition`:
+1. **Barrel Distortion & `1.4286×` Zoom (`composite7.vsh` + `vhs.glsl`):**
+   - `composite7.vsh`: `#define DISTORTION_STRENGTH 1.0` → scale clip `xy` by `1.0 / mix(1.0, 0.70, DISTORTION_STRENGTH)` (exact `1.4286×` zoom matching `vhs_post.vsh:13`!). **CRITICAL:** `composite7.fsh` MUST use the interpolated vertex `vUV` (NEVER `gl_FragCoord.xy / vec2(viewWidth, viewHeight)`!), or barrel distortion reveals black corners!
+   - `barrelDistort(vUV)`: `vec2 pos = vUV * 2.0 - 1.0; float len = (length(pos) / 1.5) * DISTORTION_STRENGTH; pos += pos * len * len; return 0.5 * (pos + 1.0);` (single pass ONLY!).
+2. **Normalized Velocity Motion Blur (`#define MOTION_BLUR_SAMPLES 51 // [0 16 25 51]`, `#define MOTION_BLUR_STRENGTH 0.5`, FIXED Bug #17a & exact upstream NDC velocity scale!):**
+   - Skip when `MOTION_BLUR_SAMPLES == 0 || texture(colortex4, uv).b > 0.5` (hand mask!).
+   - Reproject using full Iris matrices in **NDC space `[-1, 1]`** (matching `vhs_post.fsh:73`, `2×` UV space — NEVER drop the factor of 2!):
      ```glsl
      vec3 ndc = vec3(uv, texture(depthtex0, uv).r) * 2.0 - 1.0;
      vec4 viewP = gbufferProjectionInverse * vec4(ndc, 1.0); viewP /= viewP.w;
      vec4 playerP = gbufferModelViewInverse * viewP;
      vec4 prevClip = gbufferPreviousProjection * (gbufferPreviousModelView * (playerP + vec4(cameraPosition - previousCameraPosition, 0.0)));
-     vec2 velocity = clamp(uv - (prevClip.xy / prevClip.w * 0.5 + 0.5), vec2(-0.15), vec2(0.15));
+     vec2 prevNdc = prevClip.xy / prevClip.w;
+     vec2 velocity = clamp(ndc.xy - prevNdc, vec2(-0.30), vec2(0.30));
      ```
    - Accumulate `N = MOTION_BLUR_SAMPLES` evenly spaced taps `x ∈ [-1.0, 1.0]` with exact weight **`1.0 / float(N)`** (exact `1.0` sum, zero `+2%` lift!), offset `- velocity * x * MOTION_BLUR_STRENGTH * 0.25`.
-3. **Overlays (`ws.overlayState`):**
+3. **Overlays (`ws.overlayState` in `composite7.fsh`):**
    - `1` (`blackScreen`) or `3` (`jumpscareBlack`): `color = vec3(0.0);`
    - `2` (`youCantEscape`): `uv2 = vec2(uv.x + octave(uv.y + gt * 2000.0) * 0.01, uv.y); off = uv2 + hash12(uv2 * 260.23535 + gt * 70.0) * 0.005 + hash12(vec2(gt * 4562.0)) * 0.01;` RGB split `R(off+0.001), G(off-0.001), B(off)` from `youCantEscapeTex`!
    - `4` (`creepyFace1`): `texture(creepyFace1Tex, rawUv).rgb;`
    - `5` (`creepyFace2`): `vec2 r = hash22(vec2(gt * 131.0, gt * 876.7)); color = texture(creepyFace2Tex, rawUv + r * 0.01).rgb + vec3(r.x);`
-4. **Authentic Clean YUV VHS (`vhs_post.fsh:118-124` — NO scanlines, NO tracking bars, NO vignette!):**
+4. **Authentic Clean YUV VHS (`composite7.fsh`, `vhs_post.fsh:118-124` — NO scanlines, NO tracking bars, NO vignette!):**
    ```glsl
    vec3 yuv = rgb2yuv(color);
    yuv += yuv * ((hash12(uv * 260.23535 + gt * 70.0) + hash12(uv * 737.36346 + gt * 100.0)) * 2.0 - 1.0) * 0.05;
@@ -92,37 +98,37 @@ outColor = vec4(baseCol + bloomSum * 0.35, 1.0);
    yuv.gb += vhsNoise * 0.18; // = 0.018 * vhsNoiseTex.gb
    color = max(yuv2rgb(yuv), vec3(0.0));
    ```
-   *(Optional user toggles `#define OPTIONAL_SCANLINES 0`, `#define OPTIONAL_VIGNETTE 0` default strictly `0`!)*
-5. **Glitch Pass (`glitch.glsl`, skipped completely when `ws.glitchTime <= 0.0001`!):**
-   - Octave + hash jitter (`uv2`, `off`), barrel warp `len = length(pos) / 2.0; pos += pos * len * len; off = mix(uv, 0.5*(pos+1), g);`, pixelation `pixelCount = mix(1000.0, 700.0, clamp(g, 0.0, 1.0))` (`ratio = vec2(pixelCount, pixelCount * (1080.0 / 1920.0))`), diagonal CA `chromAbb = 0.005 * g`!
+   *(Optional user toggles `#define OPTIONAL_SCANLINES 0 // [0 1]`, `#define OPTIONAL_VIGNETTE 0 // [0 1]` default strictly `0`!)*
+5. **Glitch Pass (`final.fsh` + `glitch.glsl`, skipped completely when `ws.glitchTime <= 0.0001`!):**
+   - Samples post-VHS `colortex0`! `float g = ws.glitchTime;` `float g01 = clamp(g, 0.0, 1.0);`
+   - Octave + hash jitter (`uv2`, `off`), barrel warp `len = length(pos) / 2.0; pos += pos * len * len; off = mix(uv, 0.5*(pos+1), g01);`, pixelation `pixelCount = mix(1000.0, 700.0, g01)` (`ratio = vec2(pixelCount, pixelCount * (1080.0 / 1920.0))`), diagonal CA `chromAbb = 0.005 * g`!
 
-**Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` with `vhs.glsl`, `glitch.glsl`, and `final.{vsh,fsh}` passing `glslangValidator`.
+**Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` with `vhs.glsl`, `glitch.glsl`, `composite7.{vsh,fsh}`, and `final.{vsh,fsh}` passing `glslangValidator`.
 
 **Task Review Checklist:**
-- [ ] `OPTIONAL_SCANLINES == 0` and `OPTIONAL_VIGNETTE == 0` by default (ZERO invented scanlines, tracking bars, or dark vignette!).
-- [ ] `ws.glitchTime <= 0.0001` applies ZERO distortion and ZERO pixelation.
-- [ ] Motion blur tap weight is strictly `1.0 / float(N)` (no `+2%` lift, Bug #17a fixed) and skips `colortex4.b > 0.5` (hand mask).
-- [ ] `vhsNoiseTex` scroll uses `getGameTime() * 3000.0` / `5000.0` (`× 0.018` final chroma strength).
+- [ ] `composite7.fsh` runs `vhs_post` and `final.fsh` runs `glitch` in **two separate passes** (`composite7` → `colortex0` → `final`).
+- [ ] `composite7.fsh` uses interpolated `vUV` (not `gl_FragCoord`), NDC-space velocity (`ndc.xy - prevNdc`), `1.0 / float(N)` motion blur weight, and skips `colortex4.b > 0.5`.
+- [ ] `OPTIONAL_SCANLINES == 0` and `OPTIONAL_VIGNETTE == 0` by default; `ws.glitchTime <= 0.0001` applies ZERO distortion and ZERO pixelation.
 
 ---
 
-### Task 6G.3: Level 2 Z-Twist Warp, SkinWalker Head Jitter & Respawn Player `StaticTimer`
+### Task 6G.3: Level 2 Z-Twist Warp (Terrain + World-Space Entities), SkinWalker Head Jitter (`_s` Sentinel) & Local Respawn `StaticTimer`
 
 **Files:**
 - Create: `shaderpack/shaders/lib/warp.glsl` (exact Level 2 Z-twist around world `(0.5, 21.5, 0.0)`!)
-- Modify: `shaderpack/shaders/gbuffers_terrain.vsh` & `gbuffers_entities.vsh` (apply `applyLevel2Warp` when `levelId == 3 && ws.warpAngle > 0.00001`!)
-- Modify: `shaderpack/shaders/gbuffers_entities.fsh` (apply `StaticTimer` RGB hash static on player entity when `ws.overlayState == 6` — NOT fullscreen! — and SkinWalker `distorted_entity` shimmer on SkinWalker head model!)
+- Modify: `shaderpack/shaders/gbuffers_terrain.vsh` & `gbuffers_entities.vsh` (apply `applyLevel2Warp` when `levelId == 3 && ws.warpAngle > 0.00001` — **CRITICAL:** in `gbuffers_entities.vsh`, convert entity-local `vaPosition` into feet/player space via `(gbufferModelViewInverse * (modelViewMatrix * vec4(vaPosition, 1.0))).xyz` FIRST, warp it, then re-project via `gbufferProjection * gbufferModelView`!)
+- Modify: `shaderpack/shaders/gbuffers_entities.fsh` (apply one-shot `StaticTimer` RGB hash static ONLY on `entityId == 1001` [`minecraft:current_player` in `entity.properties`!] when `ws.overlayState == 6` using `staticProgress = float(worldDay & 255) / 255.0` — NEVER affects other players, NEVER fullscreen! — and apply SkinWalker `distorted_entity` shimmer ONLY where LabPBR `_s.png` porosity sentinel `specTex.b > 0.992 && specTex.b < 0.998` [`254/255`] — NEVER tag `minecraft:item_display` in `entity.properties`!)
 
 **Interfaces:**
-- Consumes: `WorldDayState` (`warpAngle`, `overlayState`, `levelId`), `entityId` (`entity.properties` mapping `minecraft:player` → `entity.1001`).
-- Produces: Exact Level 2 corridor twisting, SkinWalker distorted head, and player respawn static materialization!
+- Consumes: `WorldDayState` (`warpAngle`, `overlayState`, `levelId`), `entityId` (`entity.properties` mapping `entity.1001 = minecraft:current_player`), LabPBR `specular.b` sentinel (`254/255`) on SkinWalker head texture.
+- Produces: Exact Level 2 corridor + entity twisting, SkinWalker distorted head (zero collateral jitter on props/Smiler/Walker!), and exact one-shot `0→1` local player respawn static materialization!
 
 - [ ] **Step 1: Write `shaderpack/shaders/lib/warp.glsl` (exact `warp_solid.vsh:56-75`)**
 
 ```glsl
-vec3 applyLevel2Warp(vec3 feetPlayerPos, float warpAngle) {
-    float dist = feetPlayerPos.z * 0.03 * sin(warpAngle * 200.0);
-    vec3 worldPos = feetPlayerPos + cameraPosition;
+vec3 applyLevel2Warp(vec3 playerPos, float warpAngle) {
+    float dist = playerPos.z * 0.03 * sin(warpAngle * 200.0);
+    vec3 worldPos = playerPos + cameraPosition;
     worldPos -= vec3(0.5, 21.5, 0.0);
     float c = cos(dist), s = sin(dist);
     worldPos = vec3(worldPos.x * c - worldPos.y * s,
@@ -133,22 +139,16 @@ vec3 applyLevel2Warp(vec3 feetPlayerPos, float warpAngle) {
 }
 ```
 
-- [ ] **Step 2: Add respawn `StaticTimer` (`entityId == 1001 && ws.overlayState == 6`) and SkinWalker `distorted_entity` head jitter in `gbuffers_entities.{vsh,fsh}`**
+- [ ] **Step 2: Add local-player respawn `StaticTimer` (`entityId == 1001 && ws.overlayState == 6`) and `_s.b` SkinWalker head distortion in `gbuffers_entities.fsh`**
 
-In `gbuffers_entities.vsh` (for SkinWalker true-form head `ItemDisplay`, tagged via dedicated model/entity ID `1002` in `entity.properties` or specular tag):
-```glsl
-// Exact upstream distorted_entity.vsh:32
-if (entityId == 1002) {
-    pos += (fract(sin(pos.x) * 100000.0) / 3.0) - 0.2;
-}
-```
 In `gbuffers_entities.fsh`:
 ```glsl
-// Exact upstream distorted_entity.fsh:27
-if (entityId == 1002) {
+// SkinWalker true-form head distortion (tagged via LabPBR _s.png porosity = 254/255 ONLY on final_form_head_texture!)
+if (specTex.b > 0.992 && specTex.b < 0.998) {
+    // Exact upstream distorted_entity.fsh:27 + micro UV jitter (without breaking other ItemDisplays!)
     albedo.rgb += fract(sin(length(vViewPos)) * 10000.0) / 20.0;
 }
-// Exact upstream warp_player.fsh:31-35 (entity-only StaticTimer, NOT fullscreen!)
+// Exact upstream warp_player.fsh:31-35 (local current_player ONLY, exact one-shot 0->1 fade from worldDay bits 0..7!)
 if (entityId == 1001 && ws.overlayState == 6) {
     float gt = getGameTime();
     vec3 staticCol = vec3(
@@ -156,7 +156,7 @@ if (entityId == 1001 && ws.overlayState == 6) {
         hash12(vUV * 937.275 + gt * 70.0),
         hash12(vUV *  33.352 + gt * 70.0)
     );
-    float t = fract(frameTimeCounter * 0.5);
+    float t = float(worldDay & 255) / 255.0; // server ramps 0->255 cleanly over 6000..8000ms!
     albedo.rgb = mix(staticCol, albedo.rgb, t);
 }
 ```
@@ -165,25 +165,26 @@ if (entityId == 1001 && ws.overlayState == 6) {
 
 Run: `pwsh -File tools/glsl-matrix-check.ps1`
 Verify live:
-- Fluorescent lights have wide atmospheric 5-octave HDR halation + subtle diagonal CA near screen edges!
+- Fluorescent lights have smooth circular 5-octave HDR halation (zero `+` crosshair artifacts!) + subtle diagonal CA near screen edges!
+- L324 9 gas-station cones glow cleanly post-bloom without blinding bloom washout!
 - Turning camera rapidly shows smooth 51-tap motion blur while held flashlight stays sharp (`handMask`)!
 - VHS grain is crisp, filmic, and **100% free of scanlines, tracking bars, or crushed black vignette**!
-- `/backroomsevent warp` in Level 2 smoothly twists the corridor around `(0.5, 21.5, 0)`!
-- Looking at a Smiler smoothly ramps pixelation (`1000→700`) + barrel warp + CA, returning to ZERO distortion once gone!
-- Dying & respawning shows `you_cant_escape.png` RGB split for 6s then static materialization on the player body!
+- `/backroomsevent warp` in Level 2 smoothly twists BOTH corridor walls AND entities around `(0.5, 21.5, 0)`!
+- Looking at a Smiler smoothly ramps pixelation (`1000→700`) + barrel warp + CA over post-VHS output, returning to ZERO distortion once gone!
+- Dying & respawning shows `you_cant_escape.png` RGB split for 6s then clean one-shot `0→1` static materialization on the local player's body only!
 
 - [ ] **Step 4: Commit**
 
 ```powershell
-git add shaderpack/shaders/lib/{bloom,vhs,glitch,warp}.glsl shaderpack/shaders/composite{3,4,5}.* shaderpack/shaders/final.* shaderpack/shaders/gbuffers_{terrain,entities}.*
-git commit -m "feat(shaders): implement Phase 6G HDR bloom, 51-tap motion blur, authentic VHS, L2 warp, glitch, and overlays"
+git add shaderpack/shaders/lib/{bloom,vhs,glitch,warp}.glsl shaderpack/shaders/composite{3,4,5,6,7}.* shaderpack/shaders/final.* shaderpack/shaders/gbuffers_{terrain,entities}.*
+git commit -m "feat(shaders): implement Phase 6G 2-pass HDR bloom, post-bloom cones, NDC motion blur, authentic VHS, glitch, and warp"
 ```
 
 **Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` AND live `/backroomsevent warp` + respawn `youCantEscape` + Smiler glitch verified on real Iris `1.21.11`.
 
 **Task Review Checklist:**
-- [ ] Level 2 warp pivots around world `(0.5, 21.5, 0.0)` with `dist = feetPlayerPos.z * 0.03 * sin(warpAngle * 200.0)`.
-- [ ] Respawn `StaticTimer` renders ONLY on player entity geometry (`entityId == 1001 && ws.overlayState == 6`), NEVER fullscreen.
+- [ ] Level 2 warp converts `gbuffers_entities.vsh` `vaPosition` into feet/world space before twisting around `(0.5, 21.5, 0.0)`.
+- [ ] Respawn `StaticTimer` targets `minecraft:current_player` (`entity.1001`) with one-shot `worldDay & 255` `0→1` progress; SkinWalker head targets LabPBR `_s.b == 254/255` (zero `minecraft:item_display` collateral jitter!).
 - [ ] Overworld remains 100% clean (zero warp, zero VHS, zero barrel distortion).
 
 ---

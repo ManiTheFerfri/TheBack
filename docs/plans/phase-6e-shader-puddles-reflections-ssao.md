@@ -20,11 +20,11 @@
 
 - [ ] **Step 1: Implement `shaderpack/shaders/deferred.fsh` (fixing Bug #8 sample count!)**
 
-- Expose `#define SSAO_SAMPLES 16` (Cinema `25`, High `16`, Medium `10`; pre-generate the matching 50-entry hemisphere kernel array in GLSL with exact upstream radius `0.5`, length distribution `0.05..0.25`, looping `i = 0 .. SSAO_SAMPLES - 1` so zero uploaded samples are wasted!).
-- Skip when `depth >= 0.9999 || matId == 15 || matId == 100 || matId == 19 || handMask > 0.5` → output `1.0`.
+- Expose `#define SSAO_SAMPLES 16 // [0 10 16 25]` (Cinema `25`, High `16`, Medium `10`, Performance `0`; pre-generate the matching 50-entry hemisphere kernel array in GLSL with exact upstream radius `0.5`, length distribution `0.05..0.25`, looping `i = 0 .. SSAO_SAMPLES - 1` so zero uploaded samples are wasted!).
+- Skip when `SSAO_SAMPLES == 0 || depth >= 0.9999 || matId == 15 || matId == 100 || matId == 19 || handMask > 0.5` → output `1.0`.
 - Build random tangent basis from `texture(rnoiseDirTex, uv * 100.0).xyz * 2.0 - 1.0`.
 - Per sample: `sampleDepth = texture(depthtex0, proj.xy).r + 0.0001`; if `proj.z > sampleDepth`, accumulate `1.5 * smoothstep(0.0, 1.0, 1.0 / max(length(viewPos - sampleViewPos), 1e-4))`.
-- Output `clamp(1.0 - (occlusion / float(SSAO_SAMPLES)) * 1.5, 0.0, 1.0)` into `colortex4.r` (preserving `colortex4.gba`!).
+- **CRITICAL (`colortex4.gba` preservation):** Explicitly read `vec4 prevC4 = texture(colortex4, uv);` and output `outColortex4 = vec4(clamp(1.0 - (occlusion / float(SSAO_SAMPLES)) * 1.5, 0.0, 1.0), prevC4.gba);` so `handMask` (`colortex4.b`) is NEVER wiped!
 
 - [ ] **Step 2: Apply exact unit-sum (`1.0`) 14-tap blur in `deferred1.fsh` (fixing Bug #8 `8/7` lift!)**
 
@@ -58,19 +58,20 @@ float blurSsao(vec2 uv) {
 - Create: `shaderpack/shaders/composite1.{vsh,fsh}`
 
 **Interfaces:**
-- Consumes: `colortex0` (lit HDR scene), `colortex1` (view normal + LabPBR smoothness), `colortex2` (`matId`), `colortex3` (LabPBR `F0`, `emissive`), `colortex4` (`waterMask`, `handMask`), `depthtex0`, `puddleNoiseTex`, `puddleNoise2Tex`.
+- Consumes: `colortex0` (lit HDR scene), `colortex1` (view normal + LabPBR smoothness), `colortex2` (`matId`), `colortex3` (LabPBR `F0`, `emissive`), `colortex4.b` (`handMask`), `colortex6.a` (`waterMask`), `depthtex0`, `puddleNoiseTex`, `puddleNoise2Tex`.
 - Produces: Reflective wet puddles + glossy block/prop reflections + preserved emissive fixtures in `colortex0`.
 
 - [ ] **Step 1: Implement `shaderpack/shaders/lib/puddles.glsl` with exact upstream parameters**
 
-Exact puddle SSR + **`20.0×` HDR boost** (`puddles.glsl:5-163`):
-- `rayStep = 0.1`, `maxSteps = 100`, `binSteps = 10`, thickness reject `> 0.0008`, edge fade `smoothstep(0.4, 0.5, abs(0.5 - proj.xy))`.
+Exact puddle SSR + **`20.0×` HDR boost** + **`REFLECTIVITY = 0.6` & `-ReflectionMultiplier`** (`puddles.glsl:5-163`):
+- `rayStep = 0.1`, `maxSteps = 100`, `binSteps = 10`, thickness reject `> 0.0008`, `dCoords = smoothstep(0.4, 0.5, abs(0.5 - proj.xy))`, `screenEdgeFactor = clamp(1.0 - (dCoords.x + dCoords.y), 0.0, 1.0)`, **`float reflMult = clamp(-(screenEdgeFactor * reflected.z), 0.0, 1.0);`** (preserving negative `-Z` view-space sign!).
 - When SSR hits:
   ```glsl
   vec3 refl = texture(colortex0, hitUV).rgb;
   if (dot(refl, vec3(0.2126, 0.7152, 0.0722)) >= 1.0) {
       refl *= 20.0; // Signature Found Footage razor-bright fluorescent tube puddle reflection!
   }
+  refl = mix(baseColor, mix(baseColor, refl * reflMult, reflMult), 0.6); // REFLECTIVITY = 0.6!
   ```
 - Noise formula (`SCALE = 0.8`):
   ```glsl

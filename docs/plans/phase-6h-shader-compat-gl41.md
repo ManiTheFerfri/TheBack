@@ -12,10 +12,10 @@
 
 **Files:**
 - Modify: `shaderpack/shaders/shadow.fsh` (in Compat GL 4.1 Level 0 mode: top-down `90°` shadowmap with **FIXED Bug #6 world-space ceiling clip**: `if (vWorldPos.y >= 25.0) discard;` — NEVER raw chunk-local `Position.y > 9.0`!)
-- Modify: `shaderpack/shaders/deferred1.fsh` (add `#else // GL41_COMPAT` lighting branch: Iris lightmap tinted per-level — L0 warm yellow `(1.0, 0.9412, 0.3922)`, L2 cool blue `(1.0, 1.0, 1.275)`, L1 industrial `(0.612, 0.612, 0.612)`, Poolrooms `(0.6125, 0.6125, 0.8925)` — + local LabPBR specular highlight + 2D top-down L0 shadowmap DDA + **full dual-cone slerped flashlight**!)
-- Modify: `shaderpack/shaders/composite2.fsh` (add `#else // GL41_COMPAT` procedural animated sky-flock bird silhouettes so Infinite Field still has swooping birds with ZERO SSBO!)
-- Modify: `shaderpack/shaders/shaders.properties` (add Iris `profile.CINEMA`, `profile.HIGH` in Cinema pack and `profile.MEDIUM`, `profile.PERFORMANCE` in Compat pack; strip `CUSTOM_IMAGES`/`SSBO`/`COMPUTE_SHADERS`, `image.*`, `bufferObject.*`, and all `.csh` files automatically when emitting `Compat-GL41`!)
-- Modify: `shaderpack/build-shaders.mjs` (outputs `shaderpack/build/TheBack-Shaders-Cinema-GL43.zip` and `shaderpack/build/TheBack-Shaders-Compat-GL41.zip`, asserts each `< 15 MB`, asserts `Compat-GL41` contains ZERO `.csh`, ZERO `.gsh`, ZERO `bufferObject`, ZERO `image.`, ZERO `#version 430`!)
+- Modify: `shaderpack/shaders/deferred1.fsh` (add `#else // GL41_COMPAT` lighting branch: Iris lightmap tinted per-level — L0 warm yellow `(1.0, 0.9412, 0.3922)`, L2 cool blue `(1.0, 1.0, 1.275)`, L1 industrial `(0.612, 0.612, 0.612)`, Poolrooms `(0.6125, 0.6125, 0.8925)` — + local LabPBR specular highlight + **1-tap 2D top-down L0 ceiling/wall shadowmap occlusion** [NO SSBO `emitters[]` DDA — `bufferObject.0` is stripped in GL 4.1!] + **full dual-cone flashlight** using `transpose(mat3(gbufferPreviousModelView))`!)
+- Modify: `shaderpack/shaders/composite2.fsh` (add `#else // GL41_COMPAT` procedural animated sky-flock bird silhouettes so Infinite Field still has swooping birds with ZERO SSBO or `birdMaskImg`!)
+- Modify: `shaderpack/shaders/shaders.properties` (add Iris `profile.CINEMA`, `profile.HIGH` in Cinema pack and `profile.MEDIUM`, `profile.PERFORMANCE` in Compat pack; strip `CUSTOM_IMAGES`/`SSBO`/`COMPUTE_SHADERS`/`REVERSED_CULLING`, `voxelizeLightBlocks`, `shadow.culling = reversed`, `image.*`, `bufferObject.*`, and all `.csh` files automatically when emitting `Compat-GL41`!)
+- Modify: `shaderpack/build-shaders.mjs` (outputs `shaderpack/build/TheBack-Shaders-Cinema-GL43.zip` and `shaderpack/build/TheBack-Shaders-Compat-GL41.zip`, asserts each `< 15 MB`, asserts `Compat-GL41` contains ZERO `.csh`, ZERO `.gsh`, ZERO `bufferObject`, ZERO `image.`, ZERO `voxelizeLightBlocks`, ZERO `shadow.culling = reversed`, ZERO `#version 430`!)
 - Create: `shaderpack/test/shader-zips.test.mjs`
 
 **Interfaces:**
@@ -28,15 +28,15 @@ Assert:
 1. `TheBack-Shaders-Cinema-GL43.zip` and `TheBack-Shaders-Compat-GL41.zip` both exist and each is **`< 15 * 1024 * 1024` bytes**.
 2. `Compat-GL41.zip` contains:
    - **ZERO** `.csh` files and **ZERO** `.gsh` files.
-   - **ZERO** occurrences of `bufferObject.`, `image.`, `CUSTOM_IMAGES`, `SSBO`, `COMPUTE_SHADERS`, `#version 430`, `imageStore`, `atomicAdd`.
+   - **ZERO** occurrences of `bufferObject.`, `image.`, `CUSTOM_IMAGES`, `SSBO`, `COMPUTE_SHADERS`, `REVERSED_CULLING`, `voxelizeLightBlocks`, `shadow.culling = reversed`, `#version 430`, `imageStore`, `atomicAdd`, `imageAtomicOr`.
    - Every `.vsh`/`.fsh` begins with `#version 410 core`.
    - GPL-3.0 & SpacePotato/Herr Chaos/MetaOne credit header in `shaders.properties`.
-3. `Cinema-GL43.zip` contains `begin.csh`, `shadowcomp.csh`, `composite2.csh`, `image.voxelImg` (1 `<= 16`), `bufferObject.0` and `bufferObject.1` (indices `<= 12`), and every shader begins with `#version 430 core`.
+3. `Cinema-GL43.zip` contains `begin.csh`, `shadowcomp.csh`, `composite2.csh`, `image.voxelImg` (`r32ui`) & `image.birdMaskImg` (`r8`, 2 `<= 16`), `bufferObject.0` and `bufferObject.1` (indices `<= 12`), and every shader begins with `#version 430 core`.
 4. **ZERO** legacy `gl_Vertex`, `gl_ModelViewMatrix`, `gl_MultiTexCoord0`, `ftransform`, `gl_FragColor` in EITHER zip!
 
-- [ ] **Step 2: Implement the GL 4.1 fallback branches, Iris profile presets, and dual-zip packaging in `shaderpack/build-shaders.mjs`**
+- [ ] **Step 2: Implement the GL 4.1 fallback branches, Iris profile presets (with `// [values]` GLSL option annotations!), and dual-zip packaging in `shaderpack/build-shaders.mjs`**
 
-Exact profile presets:
+Exact profile presets (**CRITICAL Iris syntax:** every integer option MUST declare `// [allowed values]` on its `#define` line in GLSL so Iris recognizes it as a configurable option, and boolean flags checked with `#if FLAG == 1` use `0`/`1` values rather than `#ifdef`!):
 - **Cinema GL43:**
   - `profile.CINEMA`: `POM_STEPS=75`, `SSAO_SAMPLES=25`, `GRASS_SHELLS=32`, `MOTION_BLUR_SAMPLES=51`, `SSR_STEPS=175`, `VOLUMETRIC_LIGHT=1`, `PUDDLES=1`, `LEVEL1_FOG=1`
   - `profile.HIGH`: `POM_STEPS=32`, `SSAO_SAMPLES=16`, `GRASS_SHELLS=16`, `MOTION_BLUR_SAMPLES=25`, `SSR_STEPS=100`, `VOLUMETRIC_LIGHT=1`, `PUDDLES=1`, `LEVEL1_FOG=1`
@@ -81,7 +81,7 @@ Every row in `docs/visual-qa-matrix.md` must link a real screenshot in `docs/scr
 2. `02-level0-fluorescent-shadows.png` — Warm yellow `(1.0, 0.9412, 0.3922)` glow + crisp 3D maze-wall shadows + seamless carpet/bricks + clean VHS
 3. `03-level0-blackout-flashlight.png` — Blackout pitch dark + dual-cone slerped flashlight + zero wall bleed
 4. `04-level0-emergency-light.png` — Lever ON rotating red `50°` searchlights + pure red bloom
-5. `05-level0-cutscene-title.png` — Fall Cutscene Phase 3 (`+105°` yaw, clean exposure)
+5. `05-level0-cutscene-title.png` — Fall Cutscene Phase 3 (decomposed horizontal corridor gaze + sideways roll, clean exposure)
 6. `06-level1-concrete-puddles-mist.png` — 8×8 seamless concrete + `20×` HDR puddles + `Y=21.75` drifting mist
 7. `07-level1-blackout-smiler-glitch.png` — Blackout + glowing Smiler + glitch distortion/pixelation
 8. `08-level2-blue-tubes-warp.png` — HDR cool blue thin tubes + `/backroomsevent warp` Z-twist corridor

@@ -86,7 +86,10 @@ return (warpQ & 0xFF)
 ```
 In `WorldDayShaderChannel`:
 - Overworld (`levelId == 0`): call `player.resetPlayerTime()` so vanilla Overworld daylight works 100% normally!
-- Any `theback:*` world (`levelId ∈ 1..6`): `timeOfDay = (levelId == 4) ? Math.floorMod(Math.round(poolroomsTimeOfDay * 24000f), 24000) : 6000; player.setPlayerTime(WorldDayCodec.toPlayerTimeTicks(encodedDay, timeOfDay), false);`.
+- Any `theback:*` world (`levelId ∈ 1..6`):
+  - **`timeOfDay`** = `(levelId == 4) ? Math.floorMod(Math.round(poolroomsTimeOfDay * 24000f) + 6000, 24000) : 6000;` (the `+6000` offset maps Poolrooms Noon `0.0` → MC Noon `6000`, Sunset `0.25` → `12000`, Midnight `0.50` → `18000`, Sunrise `0.75` → `0`, aligning Iris `shadowModelView` with `PoolroomsDayCycle`!).
+  - If `worldDayCrossVersion == "NATIVE_WORLDDAY"`: `player.setPlayerTime(WorldDayCodec.toPlayerTimeTicks(encodedDay, timeOfDay), false);`.
+  - If `worldDayCrossVersion == "FALLBACK_WORLDTIME_NON_SUNLIT"` (only for cross-version clients on non-sunlit levels L0/L1/L2/L324): pack 14-bit `(lightState & 3) | ((flashlightOn ? 1 : 0) << 2) | ((overlayState & 7) << 3) | ((levelId & 7) << 6) | ((glitchQ & 31) << 9)` directly into `worldTime` (`0..16383`) as fallback alongside `encodedDay * 24000L`.
 - In `MultiPackDeliveryListener`: map protocol version (`>= 773` `1.21.9+` → `v1_21_9_plus`, `769..772` `1.21.4..1.21.8` → `v1_21_4_to_8`, `<= 768` `1.21.0..1.21.3` → `Legacy` + BetterModel legacy pack if configured) and send via `player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(list).replace(false).required(config.requirePack()).build())`.
 
 - [ ] **Step 3: Run `WorldDayCodecTest` and verify PASS**
@@ -168,11 +171,11 @@ git commit -m "feat: implement atomic binary SessionStore and multi-target /gimm
 
 ---
 
-### Task 3.3: 4-Phase Level 0 Fall Cutscene (`cameraRotZ`-as-Yaw) & `/casttothebackrooms`
+### Task 3.3: 4-Phase Level 0 Fall Cutscene (`R_y(cameraRotZ) * R_x(pitch) * R_y(yaw+180)`) & `/casttothebackrooms`
 
 **Files:**
-- Create: `theback-plugin/src/main/java/com/theback/cutscene/CutsceneEasing.java` (`easeInSine(t) = 1 - cos(t * PI / 2)`, `easeInOutSine(t) = -(cos(PI * t) - 1) / 2`, `easeInOutQuad(t)`, `sampleFrame(int tick)` exact math!)
-- Create: `theback-plugin/src/main/java/com/theback/cutscene/CutsceneManager.java` (suffocation detector in Overworld + 4-phase server spectator camera rail + vanilla Unicode blackScreen Title fallback + Iris `worldDay` `isCutscene`/`overlayState` sync!)
+- Create: `theback-plugin/src/main/java/com/theback/cutscene/CutsceneEasing.java` (`easeInSine(t)`, `easeInOutSine(t)`, `easeInOutQuad(t)`, exact matrix composition `M = R_y(rad(cameraRotZ)) * R_x(rad(rotX)) * R_y(rad(rotY + 180))` decomposed into vanilla `(yaw, pitch)` clamped to `pitch ∈ [-90°, 90°]` + `rollDeg`, `sampleFrame(int tick)` for `tick ∈ [0..140]`!)
+- Create: `theback-plugin/src/main/java/com/theback/cutscene/CutsceneManager.java` (suffocation detector in Overworld skipping `SPECTATOR` + 4-phase server spectator camera rail + vanilla Unicode blackScreen Title fallback + Iris `worldDay` `isCutscene`/`overlayState` sync!)
 - Create: `theback-plugin/src/main/java/com/theback/command/CastToTheBackroomsCommand.java`
 - Test: `theback-plugin/src/test/java/com/theback/cutscene/CutsceneTimelineTest.java`
 
@@ -180,21 +183,21 @@ git commit -m "feat: implement atomic binary SessionStore and multi-target /gimm
 - Consumes: `SessionStore`, `WorldDayShaderChannel`, `LevelManager`, `BackroomsItems` (or flashlight factory).
 - Produces: `CutsceneManager.isInCutscene(UUID)`, `CutsceneManager.startFallCutscene(Player)`, `CutsceneManager.triggerCastToBackrooms(Player)`.
 
-**Upstream References:** `PlayerComponent.java:537-568`, `CutsceneManager.java:56-277`, `GameRendererMixin.java:70-74`, `TitleText.java:16-50`, `CastToTheBackroomsCommand.java:32-55`, `project.md` §10.1.
+**Upstream References:** `PlayerComponent.java:537-568`, `CutsceneManager.java:56-277`, `GameRendererMixin.java:58-74`, `TitleText.java:16-50`, `CastToTheBackroomsCommand.java:32-55`, `project.md` §10.1.
 
 - [ ] **Step 1: Write failing test `CutsceneTimelineTest.java`**
 
-Assert exact camera frames sampled from `CutsceneEasing`:
-1. Fall tick `0`: pos `(0.5, 220.0, 0.5)`, pitch `80.0`, `rotY = 0.0`, `cameraRotZ = 20.0` → **effective yaw `20.0°`**.
-2. Fall tick `70` (midpoint): pitch `60.0`, `rotY = 60.0`, `cameraRotZ = -20.0` → **effective yaw `40.0°`**.
-3. Fall tick `140` (end): pos `(0.5, 27.0, 0.5)`, pitch `110.0`, `rotY = 120.0`, `cameraRotZ = 0.0` → **effective yaw `120.0°`**.
-4. Phase 3 (`BackroomsBySP`) camera: pos `(3.0, 21.0, 1.5)`, pitch `83.0`, **effective yaw `5.0 + 100.0 = 105.0°`**!
+Assert exact decomposed frames from `CutsceneEasing.composeUpstreamCamera(rotX, rotY, cameraRotZ)` (matching `GameRendererMixin.java:58-73` left-multiplied `R_y(cameraRotZ) * R_x(rotX) * R_y(rotY + 180)`!):
+1. Fall tick `0`: pos `(0.5, 220.0, 0.5)`, raw `rotX=80°`, `rotY=0°`, `cameraRotZ=20°`, decomposed `pitch ∈ [-90°, 90°]`.
+2. Fall tick `70` (midpoint): raw `rotX=60°`, `rotY=60°`, `cameraRotZ=-20°`.
+3. Fall tick `140` (end): pos `(0.5, 27.0, 0.5)`, raw `rotX=110°`, `rotY=120°`, `cameraRotZ=0°` → `pitch` cleanly clamped to `90.0°` (never illegal `110°` entity pitch!).
+4. Phase 3 (`BackroomsBySP`) camera at `(3.0, 21.0, 1.5)` with raw `(rotX=83°, rotY=5°, cameraRotZ=100°)`: decomposed forward vector points **nearly horizontally across the carpet** (`abs(decomposedPitch) < 15°`, NOT staring `83°` straight down at the floor!) with `abs(rollDeg) > 75°`!
 
 - [ ] **Step 2: Implement `CutsceneEasing`, `CutsceneManager`, and `CastToTheBackroomsCommand`**
 
 Exact tick-by-tick sequence in `CutsceneManager`:
-- **Suffocation detector (Overworld only, `!isInCutscene(uuid)`):**
-  - Check if player eye block is solid occluding (`player.getEyeLocation().getBlock().getType().isOccluding()` — same as MC `isInsideWall()`).
+- **Suffocation detector (Overworld only, `!isInCutscene(uuid)` AND `player.getGameMode() != GameMode.SPECTATOR`!):**
+  - Check if player eye block is solid occluding (`player.getEyeLocation().getBlock().getType().isOccluding()` — skips `SPECTATOR` matching MC `Entity.isInWall()` `!noPhysics`!).
   - Increment `suffocationTicks`:
     - `== 1`: play personal `theback:glitch` (`vol=1.0f, pitch=1.0f`).
     - `== 40`: stash Overworld inventory into `SessionStore(ENTERING_FALL)`, clear inventory, reset `suffocationTicks = 0`, call `startFallCutscene(player)`.
@@ -203,13 +206,13 @@ Exact tick-by-tick sequence in `CutsceneManager`:
   - Teleport player to `theback:level0` `(1.5, 22.0, 1.5)`, velocity `0`, spawn invisible `ItemDisplay` camera rail (`persistent=false, teleportDuration=1`), set player `GameMode.SPECTATOR` + `player.setSpectatorTarget(cameraRail)`. Cancel `PlayerStopSpectatingEntityEvent` & `PlayerStartSpectatingEntityEvent` while `isInCutscene(uuid)`.
   - Set `worldDay` `isCutscene = true, overlayState = 1 (blackScreen)` + send vanilla Unicode black-screen Title (`\uE000`, font `theback:overlays`).
   - **Tick `0..57` (`2900ms` Phase 1 pause):** Black screen (`60t` = `3000ms`), stop all sounds.
-  - **Tick `58` (Phase 2 start — `Fall`, `140t` = `7000ms`):** Clear black screen (`overlayState = 0`), play `theback:falling` (`vol=1.0f, pitch=1.0f`), place camera rail at `(1.5, 300.0, 1.5, yaw=0, pitch=90)`.
-  - **Ticks `59..198` (`i = 0..139`):** Teleport camera rail each tick to `(0.5, y(i), 0.5)` with `yaw = rotY(i) + cameraRotZ(i)` and `pitch = rotX(i)` (Paper `teleport_duration = 1` smoothly interpolates 20Hz → client frame rate!).
-  - **Tick `199` (Phase 2 end → Phase 3 impact black screen, `50t` = `2500ms`):** Set `overlayState = 1` + vanilla `\uE000` black screen, stop sounds, snap camera rail to `(3.0, 21.0, 1.5, yaw=15f, pitch=90f)`.
-  - **Tick `249` (Phase 3 title card, `100t` = `5000ms`):** Clear black screen, snap camera rail to `(3.0, 21.0, 1.5, yaw=105f, pitch=83f)` (`5° + 100°`!), send Adventure Title: main `"The Backrooms"` (`NamedTextColor.WHITE`), subtitle `"A Mod By "` (`WHITE`) + `"SpacePotato"` (`GOLD`), times `(fadeIn=0ms, stay=5000ms, fadeOut=0ms)`.
-  - **Tick `349` (Phase 4 reset, `40t` = `2000ms`):** Set `overlayState = 1` + vanilla `\uE000` black screen; remove camera rail, set `GameMode.SURVIVAL`, teleport to `(1.5, 22.0, 1.5)`, grant `flashlight_off` in slot 0, mark `SessionStore` `ACTIVE`.
-  - **Tick `389`:** Clear `isCutscene = false, overlayState = 0`, remove cutscene lock.
-- **`/casttothebackrooms <targets>`:** Using Paper's Bukkit scheduler (NOT raw threads!), at `200t` (`10,000ms`): enable noclip (`SPECTATOR` / no-gravity visual shake) + play `theback:noescape` (`1.0, 1.0`); at `206t` (`10,300ms`): trigger `startFallCutscene(target)`!
+  - **Tick `58` (Phase 2 start — `Fall`, `141t` covering `i = 0..140`):** Clear black screen (`overlayState = 0`), play `theback:falling` (`vol=1.0f, pitch=1.0f`), place camera rail at `(1.5, 300.0, 1.5, yaw=0, pitch=90)`.
+  - **Ticks `59..199` (`i = 0..140` inclusive!):** Teleport camera rail each tick to `(0.5, y(i), 0.5)` using `CutsceneEasing.sampleFrame(i)` decomposed `(yaw, clampedPitch)` (Paper `teleport_duration = 1` smoothly interpolates 20Hz → client frame rate!).
+  - **Tick `200` (Phase 2 end → Phase 3 impact black screen, `50t` = `2500ms`):** Set `overlayState = 1` + vanilla `\uE000` black screen, stop sounds, snap camera rail to `(3.0, 21.0, 1.5, yaw=15f, pitch=90f)`.
+  - **Tick `250` (Phase 3 title card, `100t` = `5000ms`):** Clear black screen, snap camera rail to `(3.0, 21.0, 1.5)` oriented with `CutsceneEasing.composeUpstreamCamera(83f, 5f, 100f)` (decomposed horizontal corridor gaze; Iris shader adds sideways roll while `isCutscene == true`!), send Adventure Title: main `"The Backrooms"` (`NamedTextColor.WHITE`), subtitle `"A Mod By "` (`WHITE`) + `"SpacePotato"` (`GOLD`), times `(fadeIn=0ms, stay=5000ms, fadeOut=0ms)`.
+  - **Tick `350` (Phase 4 reset, `40t` = `2000ms`):** Set `overlayState = 1` + vanilla `\uE000` black screen; remove camera rail, set `GameMode.SURVIVAL`, teleport to `(1.5, 22.0, 1.5)`, grant `flashlight_off` in slot 0, mark `SessionStore` `ACTIVE`.
+  - **Tick `390`:** Clear `isCutscene = false, overlayState = 0`, remove cutscene lock.
+- **`/casttothebackrooms <targets>`:** Using Paper's Bukkit scheduler (NOT raw threads!), at `200t` (`10,000ms`): enable noclip (`SPECTATOR` / no-gravity visual shake) + play `theback:noescape` (`1.0, 1.0`); at `206t` (`10,300ms`): **stash Overworld inventory into `SessionStore(ENTERING_FALL)` and clear inventory FIRST** (exact upstream `suffocationTimer = 40` parity!), THEN trigger `startFallCutscene(target)`!
 
 - [ ] **Step 3: Run `CutsceneTimelineTest` and verify PASS**
 
@@ -226,9 +229,9 @@ git commit -m "feat: implement exact 4-phase Level 0 Fall Cutscene and /casttoth
 **Task Test:** `./gradlew test --tests com.theback.cutscene.CutsceneTimelineTest` exits `0`.
 
 **Task Review Checklist:**
-- [ ] `cameraRotZ` is added to **YAW** (never roll/pitch!), yielding `105°` yaw in Phase 3 (`BackroomsBySP`).
-- [ ] Spectator dismount/target-switch events are cancelled during cutscene.
-- [ ] Zero raw `Executors.newSingleThreadScheduledExecutor()` threads used (all scheduled on Paper main tick loop!).
+- [ ] `CutsceneEasing` composes left-multiplied `R_y(cameraRotZ) * R_x(rotX) * R_y(rotY + 180)` and clamps entity pitch to `[-90°, 90°]` (Phase 3 looks nearly horizontally across the room, NOT 83° straight into the floor!).
+- [ ] Suffocation detector skips `GameMode.SPECTATOR`; `/casttothebackrooms` stashes & clears Overworld inventory before `startFallCutscene`.
+- [ ] Spectator dismount/target-switch events are cancelled during cutscene, with zero raw `ScheduledExecutorService` threads.
 
 ---
 
@@ -257,15 +260,18 @@ Assert:
 
 - [ ] **Step 2: Implement `FlashlightDda`, `FlashlightItemFactory`, and `FlashlightManager`**
 
-Exact NaN-free DDA initialization:
+Exact NaN-free DDA initialization (MUST normalize `(dirX, dirY, dirZ)` first so `maxDist = 25.0` is true world blocks!):
 ```java
+double len = Math.sqrt(dirX * dirX + dirY * dirY + dirZ * dirZ);
+if (len < 1e-7) return List.of();
+double dx = dirX / len, dy = dirY / len, dz = dirZ / len;
 double stepDistX = (Math.abs(dx) < 1e-7) ? Double.POSITIVE_INFINITY : Math.abs(1.0 / dx);
 int stepX = (dx >= 0.0) ? 1 : -1;
 double tMaxX = (Math.abs(dx) < 1e-7) ? Double.POSITIVE_INFINITY
     : ((dx > 0.0) ? ((bx + 1.0 - eyeX) * stepDistX) : ((eyeX - bx) * stepDistX));
 ```
 (Identical for Y and Z; advance whichever axis has minimum `tMax` using `<=` tie-breaking!)
-Place 2 leased lights per lit player: one near-beam light (`level=12` at ~4m or hit-1) and one impact light (`level=15` at the last air block before solid hit, or `level=11` at `12m` in open space), owned by `"flashlight:" + uuid`. Release all leases immediately on toggle OFF, quit, death, or level change.
+Place 2 leased lights per lit player using **reserved flashlight levels** (preventing Phase 6C double-lighting!): one near-beam light (`level=11` at ~4m or hit-1, ignored by Iris `shadow.vsh`) and one impact light (**`level=13`** at the last air block before solid hit, or `12m` in open space — mapped to `mc_Entity = 103` in Phase 6C so teammates see your beam while your own Iris shader skips `103` within `2.5m` of your local cone!), owned by `"flashlight:" + uuid`. Release all leases immediately on toggle OFF, quit, death, or level change.
 
 - [ ] **Step 3: Run `FlashlightDdaTest` and verify PASS**
 
@@ -307,19 +313,21 @@ git commit -m "feat: implement NaN-free 3D DDA FlashlightManager with F-key swap
 - [ ] **Step 1: Write failing test `FlickerEngineTest.java`**
 
 Assert:
-1. **Per-fixture blackout semantics (exact upstream parity):**
+1. **Per-fixture blackout & OFF semantics (exact upstream parity):**
    - Setting Level 0 `BLACKOUT` → `ON` with `level0-permanent-blackout-latch = true`: `FLUORESCENT` latches `blackout=true` permanently (stays unlit after `ON`!), `THIN_FLUORESCENT` goes dark during `BLACKOUT` and **turns back ON** on `ON`, `TINY_FLUORESCENT` stays **ON** throughout!
+   - Setting Level 0 `OFF` (`LightState.OFF`): `FLUORESCENT` turns OFF, **`THIN_FLUORESCENT` stays ON** (`ThinFluorescentLightBlockEntity.java:90-121`), and `TINY_FLUORESCENT` stays ON!
    - Setting `level0-permanent-blackout-latch = false`: `FLUORESCENT` turns back `ON` cleanly when `ON` is restored!
 2. **Flicker rates:** `FLUORESCENT` rolls `randInt ∈ [1..5]` (inclusive); `THIN_FLUORESCENT` rolls `randInt ∈ [1..7]` (inclusive); `TINY_FLUORESCENT` never flickers!
 3. **Copy chain:** A `FLUORESCENT` fixture whose north or west neighbor is also `FLUORESCENT` copies its state and does NOT double-emit `LIGHT_BLINK` sound or duplicate `LightLeaseRegistry` lights.
-4. **Emergency light redstone:** Powering ON sets `red_light = true` immediately (`0t`); removing redstone power schedules `red_light = false` after **4 ticks** (`EmergencyLightBlock.java:81`).
+4. **Emergency light redstone:** Because `NoteBlockProtectionListener` cancels `BlockPhysicsEvent` on managed `note_block`s (and Bukkit does not fire `BlockRedstoneEvent` on `NOTE_BLOCK`), detect lever toggles via `PlayerInteractEvent` (and `BlockRedstoneEvent` on `LEVER`/redstone blocks adjacent to indexed `EMERGENCY_LIGHT` fixtures)! Powering ON sets `red_light = true` immediately (`0t`); removing redstone power schedules `red_light = false` after **4 ticks** (`EmergencyLightBlock.java:81`).
 5. **Performance test:** Ticking 2,000 indexed fixtures during a `BLACKOUT` state transition finishes in **`< 5 ms`**.
 
 - [ ] **Step 2: Implement `LightState`, `FixtureType`, `FixtureIndex`, and `FlickerEngine`**
 
-- When a `FLUORESCENT` block transitions `lit ↔ unlit`, swap its `note_block` carrier state between `fluorescent_light[lit]` (`mc_Entity=100`) and `fluorescent_light[unlit]` (`mc_Entity=101`) AND acquire/release its `LightLeaseRegistry` `minecraft:light[level=15]` at `pos.down()` (only for non-copy leaders!).
-- When a `THIN_FLUORESCENT` transitions `lit ↔ unlit`, swap its `ItemDisplay` model between `lit`/`unlit` AND acquire/release its `LightLeaseRegistry` `minecraft:light[level=14]` at its air-adjacent block!
-- `TINY_FLUORESCENT` keeps its `lit` model and `LightLeaseRegistry` `level=12` permanently.
+- Active radius reads `config.mechanics().flickerActiveRadiusChunks()` (`PLAN.md` §C, default `6`).
+- When a `FLUORESCENT` block transitions `lit ↔ unlit`, swap its `note_block` carrier state between `fluorescent_light[lit]` (`mc_Entity=100`) and `fluorescent_light[unlit]` (`mc_Entity=101`) AND acquire/release its `LightLeaseRegistry` **`minecraft:light[level=15]`** at `pos.down()` (only for non-copy leaders — `level=15` is vanilla-only fill and ignored by Iris `shadow.vsh` so Level 0 NEVER double-lights!).
+- When a `THIN_FLUORESCENT` transitions `lit ↔ unlit`, swap its `ItemDisplay` model between `lit`/`unlit` AND acquire/release its `LightLeaseRegistry` **`minecraft:light[level=14]`** at its air-adjacent block (strictly replaceable air, never overwriting its `BARRIER` collider; `level=14` maps to `mc_Entity=102` in Iris!).
+- `TINY_FLUORESCENT` keeps its `lit` model and `LightLeaseRegistry` **`minecraft:light[level=12]`** placed in its **air-adjacent block** (NEVER overwriting its own `BARRIER` collider; `level=12` maps to `mc_Entity=102` in Iris!).
 
 - [ ] **Step 3: Run `FlickerEngineTest` and verify PASS**
 
@@ -346,14 +354,14 @@ git commit -m "feat: implement chunk-section FixtureIndex and FlickerEngine with
 
 1. `cd theback-plugin; ./gradlew test jar verifyJarBudget` → ALL tests PASS (`WorldDayCodecTest`, `SessionStoreTest`, `CutsceneTimelineTest`, `FlashlightDdaTest`, `FlickerEngineTest`), jar `< 5 MB`.
 2. **Real `1.21.11` Vanilla Client Verification:**
-   - Suffocate in sand in Overworld → `theback:glitch` plays → at `40t` inventory stashes & clears → full 4-phase Fall Cutscene plays → Phase 3 camera faces exact `+105°` yaw with `"The Backrooms"` / `"A Mod By SpacePotato"` → wakes up at `(1.5, 22, 1.5)` holding `flashlight_off`.
+   - Suffocate in sand in Overworld → `theback:glitch` plays → at `40t` inventory stashes & clears → full 4-phase Fall Cutscene plays → Phase 3 camera gazes horizontally across the corridor (`CutsceneEasing.composeUpstreamCamera(83, 5, 100)`) with `"The Backrooms"` / `"A Mod By SpacePotato"` → wakes up at `(1.5, 22, 1.5)` holding `flashlight_off`.
    - Press `F` and Right-Click → toggles `flashlight_off ↔ flashlight_on` with click sound and moving beam light.
    - Quit mid-Backrooms, restart server, rejoin → still in Backrooms with Backrooms inventory; run `/spb leave` → returns to Overworld with full original main + armor + offhand inventory intact (zero duplication!).
 
 ## Phase 3 Review Gate
 
-- [ ] `worldDay` bits `0..22` never drift on `/time set`, and Overworld calls `resetPlayerTime()`.
+- [ ] `worldDay` bits `0..22` never drift on `/time set`, Poolrooms uses `+6000` tick offset, and Overworld calls `resetPlayerTime()`.
 - [ ] `SessionStore` never loses armor/offhand and never restores Overworld inventory while player is still in Backrooms.
-- [ ] Fall cutscene Phase 3 yaw is `105°` (`5° + 100°`).
+- [ ] Fall cutscene Phase 3 decomposes left-multiplied `R_y(100°) * R_x(83°) * R_y(185°)` cleanly (horizontal gaze, NOT staring 83° straight into the carpet!).
 - [ ] `FlashlightDda` handles zero-axis and unloaded chunks with zero `NaN`.
 - [ ] `FlickerEngine` reproduces exact permanent L0 `fluorescent_light` latch vs temporary `thin_fluorescent_light` vs immune `tiny_fluorescent_light`, with `< 5 ms` blackout cost.

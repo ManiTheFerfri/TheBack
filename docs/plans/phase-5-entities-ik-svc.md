@@ -2,9 +2,9 @@
 
 > **For agentic workers:** Load `docs/plans/PLAN.md`, `docs/phase-0-decisions.json`, and THIS file only. All IK segment lengths, rest offsets, AI priorities, timing constants, and DSP formulas below are verified verbatim against `upstream/`.
 
-**Goal:** Implement the server-side FABRIK IK engine (`TargetReachingIKChain`, `BendReachingIKChain`, `ServerLimb`) driving BetterModel `3.7+` bone rigs at 20 TPS, complete SkinWalker (fake-player NPC disguise + true-form BetterModel rig + capture/suspicion/reveal/release + 6 goals + jumpscare/locks/taunts + `/skinwalker`/`/release`), `Billboard.VERTICAL` `2.75m` Smiler (30t/20t alpha frames + stare dispel + server-authoritative glitch damage), Walker (26-ray avoidance/tilting + 6-leg 9-ray IK + BetterModel 52-bone rig), and the optional Simple Voice Chat soft-dep module with `0.8×` PCM resampling.
+**Goal:** Implement the server-side FABRIK IK engine (`TargetReachingIKChain`, `BendReachingIKChain`, `ServerLimb`) driving BetterModel `3.7+` (`EntityTracker` / `RenderedBone`) rigs at 20 TPS, complete SkinWalker (invisible Paper `Husk` `Mob` carrier with `Mob#getPathfinder()` + BetterModel `PlayerLimb` human disguise with live captured-player skin & `t=0..220` `transition` animation → `skin_walker_final` BetterModel IK rig at `t=220` + capture/suspicion/reveal/release + 6 goals + jumpscare/locks/taunts + `/skinwalker`/`/release`), `Billboard.VERTICAL` `2.75m` Smiler (exact `+1.375` Y center & `+1.7` stare eye Y, 30t/20t alpha frames, stare dispel, server-authoritative glitch damage), Walker (26-ray avoidance/tilting + 6-leg 9-ray IK + BetterModel 52-bone rig), and the optional Simple Voice Chat soft-dep module (`BukkitVoicechatService`, thread-safe UDP handoff, `0.8×` PCM resampling).
 
-**Architecture:** Entities run cleanly on Paper's main tick loop using invisible Paper carrier entities (or server-managed controllers) paired with BetterModel `3.7+` `ModelEntity` bone transforms for SkinWalker true-form & Walker, packet fake-player NPC for disguised SkinWalker, and a single `ItemDisplay` (`Billboard.VERTICAL`) for Smiler. All security-sensitive checks (SkinWalker FOV capture, 6m look suspicion, Smiler LOS glitch & damage) are 100% server-authoritative!
+**Architecture:** Entities run cleanly on Paper's main tick loop using invisible Paper `Mob` (`Husk` / `Zombie`, silent + no-burn + no-AI-vanilla-goals) carriers paired with BetterModel `3.7+` (`kr.toxicity.model.api.BetterModel` → `EntityTracker` → `RenderedBone`) for BOTH SkinWalker (disguised `PlayerLimb` with live player skin → `skin_walker_final` IK rig) and Walker (`walker` 52-bone IK rig), and a single `ItemDisplay` (`Billboard.VERTICAL`) for Smiler. Using an invisible Paper `Mob` + BetterModel `PlayerLimb` gives real `Mob#getPathfinder()` maze navigation, native live Mojang skins, AND full `1.21.1–26.x` compatibility with ZERO PacketEvents/NMS/Mannequin hacks! All security-sensitive checks (SkinWalker FOV capture, 6m look suspicion, Smiler LOS glitch & damage) are 100% server-authoritative!
 
 **Tech Stack:** Java 25, Paper API, JOML (`Vector3d`, `Quaterniond`, `Quaternionf`), BetterModel `3.7+` API, Simple Voice Chat API (soft-depend), JUnit 5.
 
@@ -20,7 +20,7 @@
 - Create: `theback-plugin/src/main/java/com/theback/entity/ik/TargetReachingIKChain.java` (SkinWalker pre-stretch: `flatDir = normalize(flat(target - base))`, stretch pos = `base + flatDir * maxLength + (0, maxLength, 0)`)
 - Create: `theback-plugin/src/main/java/com/theback/entity/ik/BendReachingIKChain.java` (Walker pre-stretch along `upDirection`: `flatTargetDir = normalize(target - base + up*3)`, `newPos = base + flatTargetDir*2 + up*maxLength`)
 - Create: `theback-plugin/src/main/java/com/theback/entity/ik/ServerLimb.java` (4-tick parabolic step `t += 0.3`, `h(t) = -a*t^2 + (yOff + a)*t` with `a = 2.0`, adjacent leg lock `[i-2, i+2, i^1]`, teleport snap at `>= 5 * maxLength`, step sound callback!)
-- Create: `theback-plugin/src/main/java/com/theback/entity/ik/BoneTransformMath.java` (exact `MowzieGeoBone.moveTo` port: local offset + `Quaternionf.rotateTo((0,0,1), normalize(facing - to))` with identity guard `dot > 0.9999999f`)
+- Create: `theback-plugin/src/main/java/com/theback/entity/ik/BoneTransformMath.java` (exact `MowzieGeoBone.moveTo` port: transforms world `from`/`to` into entity-local space via `-180 + bodyYaw` rotation `MowzieGeoBone.java:210-215`, then computes `Quaternionf.rotateTo((0,0,1), normalize(facing - to))` with identity guard `dot > 0.9999999f` and antiparallel `180°` guard `dot < -0.9999999f`!)
 - Test: `theback-plugin/src/test/java/com/theback/entity/ik/FabrikIkTest.java`
 
 **Interfaces:**
@@ -64,35 +64,51 @@ git commit -m "feat: port server-side FABRIK IK chains, ServerLimb parabolic gai
 
 ---
 
-### Task 5.2: SkinWalker (Fake-Player NPC, BetterModel True-Form + IK, 6 Goals, Jumpscare/Taunts, `/skinwalker` & `/release`)
+### Task 5.2: SkinWalker (`Husk` Carrier + BetterModel `PlayerLimb` Disguise & `skin_walker_final` IK, 6 Goals, Jumpscare/Taunts, `/skinwalker` & `/release`)
 
 **Files:**
 - Create: `theback-plugin/src/main/java/com/theback/entity/skinwalker/SkinWalkerState.java` (capture, suspicion, reveal ticks `0..220`, trueFormTime `0..1200`, release ticks `0..105`, jumpscare timer `0..14000ms`, taunt counters)
-- Create: `theback-plugin/src/main/java/com/theback/entity/skinwalker/SkinWalkerNpcDisguise.java` (spawns packet fake-player NPC or Paper mannequin/NPC with captured player's exact `PlayerProfile` skin & slim/classic model flag, head/body yaw clamped `|headYaw - bodyYaw| <= 50°`, `easeInOutCubic` look smoothing)
-- Create: `theback-plugin/src/main/java/com/theback/entity/skinwalker/SkinWalkerBetterModelRig.java` (spawns BetterModel `skin_walker_final` rig on true-form transition, applies captured player skin + fullbright `headwear` eyes `Brightness(15, 15)`, pushes 4-leg `TargetReachingIKChain` bone matrices + torso bob `(avg(4 limbs) - pos) * 0.2f` + `+35°` head pitch every tick with `interpolation_duration = 1`, plays `transition` animation during `t=0..220`!)
-- Create: `theback-plugin/src/main/java/com/theback/entity/skinwalker/SkinWalkerAi.java` (implements all 2 target selectors + 6 behavior goals cleanly in a direct priority tick loop — no bloated NMS PathGoal hacks! — with `SlightlyBetterMobNavigation` direct-LOS bypass when collider raycast misses!)
-- Create: `theback-plugin/src/main/java/com/theback/entity/skinwalker/SkinWalkerManager.java` (Level 0 capture scanner, `6.0m` look suspicion, reveal/release timelines, `0..14s` jumpscare dual Iris `worldDay` `3/4/5` + vanilla Unicode Title `\uE000`/`\uE002`/`\uE003`, chat/command/inventory/spectator locks, post-jumpscare flavor text & `t=100/135/300` taunts, death handler fixing upstream NPE & release race!)
+- Create: `theback-plugin/src/main/java/com/theback/entity/skinwalker/SkinWalkerBetterModelRig.java` (attaches to invisible silent `Husk` carrier via `kr.toxicity.model.api.BetterModel` + `BukkitAdapter.adapt(carrier)`:
+  - **Disguised & Reveal `t=0..220`:** spawns BetterModel **`PlayerLimb`** (`skin_walker_disguise` / `BetterModel.limb("steve")` or `"alex"`, natively binding the captured player's live Mojang skin profile — zero static-texture swap hacks!), clamps `|headYaw - bodyYaw| <= 50°` with `easeInOutCubic` look smoothing, and plays the baked `11.0s` (`220t`) `transition` reveal animation during `t=0..220`!
+  - **True Form `t >= 220`:** closes disguise `EntityTracker`, spawns `BetterModel.model("skin_walker_final")` `EntityTracker` on the same `Husk` carrier (torso/head/4 spider legs + fullbright `headwear` eyes `Brightness(15, 15)`), pushes 4-leg `TargetReachingIKChain` `RenderedBone` transforms + torso bob `(avg(4 limbs) - pos) * 0.2f` + `+35°` head pitch every tick using the exact Phase 0 Spike 3 verified `RenderedBone` transform API!)
+- Create: `theback-plugin/src/main/java/com/theback/entity/skinwalker/SkinWalkerAi.java` (drives the invisible `Husk` carrier's Paper `Mob#getPathfinder().moveTo(...)` — real maze wall pathfinding with ZERO NMS hacks! — plus `SlightlyBetterMobNavigation` direct-LOS bypass when collider raycast misses, running all 2 target selectors + 6 behavior goals cleanly in a priority tick loop!)
+- Create: `theback-plugin/src/main/java/com/theback/entity/skinwalker/SkinWalkerManager.java` (Level 0 capture scanner honoring `config.entities().skinwalker().requireMinPlayers()` & `captureWithoutSvc()`, `6.0m` look suspicion, reveal/release timelines, `0..14s` jumpscare dual Iris `worldDay` `3/4/5` + vanilla Unicode Title `\uE000`/`\uE002`/`\uE003`, chat/command/inventory/spectator locks, post-jumpscare flavor text & `t=100/135/300` taunts, death handler fixing upstream NPE & release race!)
 - Create: `theback-plugin/src/main/java/com/theback/command/SkinwalkerCommand.java` (`/skinwalker <target>` & `/release <target>`, null-safe on `activeSkinWalkerEntity`!)
 - Test: `theback-plugin/src/test/java/com/theback/entity/skinwalker/SkinWalkerStateMachineTest.java`
 
 **Interfaces:**
-- Consumes: `TargetReachingIKChain`, `ServerLimb`, `FlickerEngine`, `FlashlightManager`, `WorldDayShaderChannel`, `WorldEventScheduler.getIntercomCount()`, `VisibilityTracker`, `AmbienceScheduler`, optional `SvcBridge` (Task 5.5).
+- Consumes: `TargetReachingIKChain`, `ServerLimb`, `FlickerEngine`, `FlashlightManager`, `WorldDayShaderChannel`, `WorldEventScheduler.getIntercomCount()`, `VisibilityTracker`, `AmbienceScheduler`, `TheBackConfig`, optional `SvcBridge` (Task 5.5).
 - Produces: `SkinWalkerManager` (wired in `TheBackPlugin`, invoked on Level 0 tick + death/quit/chat/command/inventory events).
 
-**Upstream References:** `WorldEvents.java:105-272`, `SkinWalkerEntity.java:74-438`, `SkinWalkerComponent.java:37-51`, `SkinWalkerRenderer.java:122-138, 226-253`, all 8 goal classes in `entity/ai/goals/`, `SkinwalkerJumpscare.java:21-60`, `SkinWalkerCapturedFlavorText.java:9-84`, `SkinwalkerCommand.java:25-105`.
+**BetterModel `3.7+` Reference Pattern (exact package names — NEVER invent `ModelEntity`!):**
+```java
+import kr.toxicity.model.api.BetterModel;
+import kr.toxicity.model.api.bone.RenderedBone;
+import kr.toxicity.model.api.bukkit.platform.BukkitAdapter;
+import kr.toxicity.model.api.tracker.EntityTracker;
+import kr.toxicity.model.api.tracker.TrackerModifier;
+
+EntityTracker tracker = BetterModel.model("skin_walker_final")
+    .map(renderer -> renderer.create(BukkitAdapter.adapt(carrier), TrackerModifier.DEFAULT))
+    .orElseThrow();
+RenderedBone bone = tracker.bone("seg1_leg1");
+// Apply exact bone transform method verified via javap in Phase 0 Spike 3!
+```
+
+**Upstream References:** `WorldEvents.java:105-272`, `SkinWalkerEntity.java:74-438`, `SkinWalkerModel.java:35-65`, `SkinWalkerComponent.java:37-51`, `SkinWalkerRenderer.java:122-138, 226-253`, all 8 goal classes in `entity/ai/goals/`, `SkinwalkerJumpscare.java:21-60`, `SkinWalkerCapturedFlavorText.java:9-84`, `SkinwalkerCommand.java:25-105`.
 
 - [ ] **Step 1: Write failing test `SkinWalkerStateMachineTest.java`**
 
 Assert:
-1. Capture preconditions: blocked when `intercomCount < 2` OR `players <= 1` OR `done == true` OR another non-creative/spectator player within 50m has FOV (`<= 70°`) + LOS to target! Passes when `intercomCount >= 2`, `players >= 2`, target unseen.
+1. Capture preconditions: blocked when `intercomCount < 2` OR `players < config.requireMinPlayers()` (default `2`) OR `done == true` OR another non-creative/spectator player within 50m has FOV (`<= 70°`) + LOS to target! Passes when `intercomCount >= 2`, `players >= requireMinPlayers`, target unseen (and selects random player when SVC absent and `captureWithoutSvc == true`).
 2. `maxSuspicion == 1800 + 900 * (players - 1)` (e.g., `2700` for 2 players, `3600` for 3 players).
 3. `6.0m` crosshair look inside `15×15×15` box decrements `lookDelay` `60 → 0`, then adds `+1/t`; player melee hit adds `+100`; reveal triggers at `age >= 2400 || suspicion > maxSuspicion`.
-4. Exact reveal schedule: `t=9` `skinwalker_bone_crack`, `t=39` `skinwalker_bone_crack_long`, `t=99` `skinwalker_reveal`, `t=110` L0 `FLICKER`, `t=195` L0 `OFF` + flashlights OFF, `t=220` L0 `ON` + `trueForm=true` + chase!
+4. Exact reveal schedule: `t=0` plays `transition` animation on **disguise `PlayerLimb` rig**; `t=9` `skinwalker_bone_crack`, `t=39` `skinwalker_bone_crack_long`, `t=99` `skinwalker_reveal`, `t=110` L0 `FLICKER`, `t=195` L0 `OFF` + flashlights OFF, `t=220` L0 `ON` + swaps to `skin_walker_final` `trueForm=true` + chase!
 5. Exact release schedule (`trueFormTime >= 1200` OR kill): `t=1` `FLICKER`, `t=80` `OFF` + blackScreen + `skinwalker_release` + restore gamemode + flashlights OFF + discard, `t=105` `ON` + clear flags + **`releaseTick` resets to `0`** (proving a second `/skinwalker` capture works cleanly, fixing upstream's `WorldEvents.tick` bug!).
 6. Jumpscare timeline: `0..2000ms` `overlayState=3` (`jumpscareBlack`) + `theback:jumpscare` + stop all other sounds; `2000..12000ms` `overlayState=4` (`creepyFace1`); `12000..14000ms` `overlayState=5` (`creepyFace2`); `>= 14000ms` `beingCaptured=false`, `overlayState=0`.
 7. Post-jumpscare locks: chat blocked (`"No one can hear you scream"`), commands blocked EXCEPT substring `"release"`, inventory blocked (`"That isn't your inventory anymore"`), taunts fire ONLY when `textCount >= 2 && !shownTriedToChatText` at `t=100`, `t=135`, `t=300` with exact `en_us.json` strings!
 
-- [ ] **Step 2: Implement `SkinWalkerState`, `SkinWalkerNpcDisguise`, `SkinWalkerBetterModelRig`, `SkinWalkerAi`, `SkinWalkerManager`, and `SkinwalkerCommand`**
+- [ ] **Step 2: Implement `SkinWalkerState`, `SkinWalkerBetterModelRig`, `SkinWalkerAi`, `SkinWalkerManager`, and `SkinwalkerCommand`**
 
 Exact AI parameters to verify verbatim:
 - Hitbox `0.6 × 2.0`, `MAX_HEALTH = 10000`, `MOVEMENT_SPEED = 0.32`, `ATTACK_DAMAGE = 12.0`, invulnerable in `trueForm`.
@@ -131,7 +147,7 @@ git commit -m "feat: implement SkinWalker disguise NPC, BetterModel IK rig, 6 go
 
 **Files:**
 - Create: `theback-plugin/src/main/java/com/theback/entity/smiler/SmilerInstance.java` (`UUID id`, `Location pos`, `int variant 1..3`, `int age`, `int liveTime=100`, `boolean disappearing`, `int finalTicks=20`, `float maxOpacity`, `ItemDisplay display`)
-- Create: `theback-plugin/src/main/java/com/theback/entity/smiler/SmilerManager.java` (L1 `Level1Blackout` spawner `80t` delay `1/10` per player, L324 spawner `>100m && y>60` `80t` delay `100%` rate, `Billboard.VERTICAL` scale `2.75×2.75` `Brightness(15,15)`, 10-frame alpha model swapper, stare dispel, server-authoritative LOS glitch `0↔80` + `1.0f/t` `theback:smiler` damage while `glitchTimer >= 0.25f`, immediate L1 discard when lights return `ON`!)
+- Create: `theback-plugin/src/main/java/com/theback/entity/smiler/SmilerManager.java` (L1 `Level1Blackout` spawner `80t` delay `1/10` per player, L324 spawner `>100m && y>60` `80t` delay `100%` rate, `ItemDisplay` spawned at **`pos.y + 1.375`** so the `2.75m` quad sits cleanly `[0.0 .. 2.75]` above floor — NEVER sunk underground! — `Billboard.VERTICAL` scale `(2.75f, 2.75f, 2.75f)` `Brightness(15,15)`, swaps `Material.PAPER` `ITEM_MODEL` zero-padded **`theback:smiler_<v>_a<01..10>`** + Legacy CMD `1101..1130` from `carrier-manifest.json` and sets empty item when `opacity <= 0.01f`, stare dispel targeting exact **`pos.y + 1.7`** eye height matching `SmilerEntity.java:97`, server-authoritative LOS glitch `0↔80` + `1.0f/t` `theback:smiler` damage while `glitchTimer >= 0.25f`, immediate L1 discard when lights return `ON`!)
 - Test: `theback-plugin/src/test/java/com/theback/entity/smiler/SmilerLogicTest.java`
 
 **Interfaces:**
@@ -177,8 +193,8 @@ git commit -m "feat: implement Billboard.VERTICAL Smiler with 30t/20t alpha fram
 ### Task 5.4: Walker (26-Ray Physics, 6-Leg 9-Ray `BendReachingIKChain` & BetterModel 52-Bone Rig)
 
 **Files:**
-- Create: `theback-plugin/src/main/java/com/theback/entity/walker/WalkerPhysics.java` (pure-Java 26-ray obstacle avoidance `3.0m`, 26-ray surface tilting `5.0m` `nlerp(..., 0.6)`, 9-ray ground fan in `upDirection` space, velocity `rotVec * dist * 0.01` capped `< 4.0 b/t`, yaw/pitch/roll root quaternion!)
-- Create: `theback-plugin/src/main/java/com/theback/entity/walker/WalkerController.java` (summon via `/spb summon walker`, follows closest player within `100m` holding `Material.BONE` in main hand, drives BetterModel `walker` 52-bone rig: `root` `(yaw, pitch+90, roll)`, fullbright `eyes`, 6 `BendReachingIKChain`s updating `segment{1..5}_leg{1..2}` & `segment{1..6}_leg{3..6}` at 20 TPS, plays `theback:walker_footstep` `HOSTILE` vol `10.0f`!)
+- Create: `theback-plugin/src/main/java/com/theback/entity/walker/WalkerPhysics.java` (pure-Java 26-ray obstacle avoidance `3.0m`, 26-ray surface tilting `5.0m` keeping **`Quaterniond upOrientation`** (`new Quaterniond(1, 0, 0, 1)`, `nlerp(..., 0.6)`) strictly distinct from derived **`Vector3d getUpDirection()`** (`upOrientation.transform(new Vector3d(0, 1, 0))`), 9-ray ground fan transformed by `upOrientation`, velocity `rotVec * dist * 0.01` capped `< 4.0 b/t`, clamped **`Math.acos(Math.clamp(dot, -1.0, 1.0))`** in `roll` so `|dot| > 1.0` NEVER produces `NaN`!)
+- Create: `theback-plugin/src/main/java/com/theback/entity/walker/WalkerController.java` (summon via `/spb summon walker`, follows closest player within `100m` holding `Material.BONE` in main hand, drives BetterModel `walker` 52-bone `EntityTracker` / `RenderedBone` rig: `root` `(yaw, pitch+90, roll)`, fullbright `eyes`, 6 `BendReachingIKChain`s updating `segment{1..5}_leg{1..2}` & `segment{1..6}_leg{3..6}` at 20 TPS, plays `theback:walker_footstep` `HOSTILE` vol `10.0f`!)
 - Test: `theback-plugin/src/test/java/com/theback/entity/walker/WalkerPhysicsTest.java`
 
 **Interfaces:**
@@ -222,9 +238,12 @@ git commit -m "feat: implement Walker 26-ray wall-climbing physics, 6-leg 9-ray 
 ### Task 5.5: Optional Simple Voice Chat Soft-Dep Module (`demonizeVoice` + `0.8×` Linear PCM Resampling)
 
 **Files:**
-- Create: `theback-plugin/src/main/java/com/theback/compat/svc/VoiceDsp.java` (pure Java PCM DSP — testable with ZERO SVC dependency!)
-- Create: `theback-plugin/src/main/java/com/theback/compat/svc/SvcBridge.java` (interface with `NoopSvcBridge` default + `SimpleVoiceChatPlugin` loaded ONLY if `Bukkit.getPluginManager().isPluginEnabled("voicechat")`!)
-- Create: `theback-plugin/src/main/java/com/theback/compat/svc/SimpleVoiceChatPlugin.java` (implements `VoicechatPlugin`: `speakingTime += 0.0001f`, `speakingBuffer = 80t`, mutes captured & cutscene players, `dbToPerc(highestAudioLevel) >= 0.8` → `VisibilityTracker.markTalkingTooLoud(uuid)`, records `40 < frames < 200` clips up to `20`/player fixing upstream overwrite index bug, replays via `LocationalAudioChannel` in `SpeakGoal` with `VoiceDsp.demonizeAndPitchDown` in `trueForm`!)
+- Create: `theback-plugin/src/main/java/com/theback/compat/svc/VoiceDsp.java` (pure Java PCM DSP — testable with ZERO SVC dependency! Includes self-contained `highestAudioLevelDb(short[] pcm)` & `dbToPerc(double db)` because upstream's `de.maxhenkel.voicechat.voice.common.Utils` is **NOT** in public `voicechat-api`!)
+- Create: `theback-plugin/src/main/java/com/theback/compat/svc/SvcBridge.java` (interface with `NoopSvcBridge` default + `SimpleVoiceChatPlugin` loaded ONLY if `Bukkit.getPluginManager().isPluginEnabled("voicechat")` and registered via **`Bukkit.getServicesManager().load(BukkitVoicechatService.class).registerPlugin(plugin)`**!)
+- Create: `theback-plugin/src/main/java/com/theback/compat/svc/SimpleVoiceChatPlugin.java` (implements `VoicechatPlugin`:
+  - **CRITICAL THREAD SAFETY:** `MicrophonePacketEvent` fires on SVC's async **UDP thread**! NEVER call `Player.getGameMode()` or mutate non-thread-safe Bukkit/component maps directly inside `MicrophonePacketEvent`! Read cached thread-safe `ConcurrentHashMap<UUID, Boolean> mutedFlags` / `allowCaptureFlags` updated on Paper's main tick, accumulate PCM in `ConcurrentHashMap`, and dispatch `VisibilityTracker.markTalkingTooLoud(uuid)` via `Bukkit.getScheduler().runTask(plugin, ...)`!
+  - Uses **`api.fromServerLevel(bukkitWorld)`** (NEVER Fabric's internal `ServerLevelImpl`!) to open `LocationalAudioChannel` in `SpeakGoal` with `VoiceDsp.demonizeAndPitchDown` (`0.8×`) in `trueForm`!
+  - Records `40 < frames < 200` clips up to `20`/player fixing upstream overwrite index bug!)
 - Test: `theback-plugin/src/test/java/com/theback/compat/svc/VoiceDspTest.java`
 
 **Interfaces:**
@@ -245,8 +264,26 @@ Assert:
 
 - [ ] **Step 2: Implement `VoiceDsp`, `SvcBridge`, and `SimpleVoiceChatPlugin`, and wire soft-depend guard in `TheBackPlugin`**
 
-Exact linear PCM resampler (`0.8×` pitch):
+Exact self-contained dB & linear PCM resampler (`0.8×` pitch) in `VoiceDsp`:
 ```java
+public static double highestAudioLevelDb(short[] pcm) {
+    double maxRms = 0.0;
+    for (int i = 0; i < pcm.length; i += 100) {
+        int end = Math.min(i + 100, pcm.length);
+        double sumSq = 0.0;
+        for (int j = i; j < end; j++) {
+            double norm = pcm[j] / 32768.0;
+            sumSq += norm * norm;
+        }
+        maxRms = Math.max(maxRms, Math.sqrt(sumSq / (end - i)));
+    }
+    return (maxRms <= 1e-7) ? -127.0 : Math.max(-127.0, 20.0 * Math.log10(maxRms));
+}
+
+public static double dbToPerc(double db) {
+    return Math.clamp((db + 127.0) / 127.0, 0.0, 1.0);
+}
+
 public static short[] resamplePitch(short[] input, float pitchRatio) {
     if (input.length == 0 || pitchRatio <= 0f) return new short[0];
     int outLen = Math.max(1, Math.round(input.length / pitchRatio));
@@ -260,6 +297,15 @@ public static short[] resamplePitch(short[] input, float pitchRatio) {
         out[i] = (short) Math.clamp(Math.round(sample), Short.MIN_VALUE, Short.MAX_VALUE);
     }
     return out;
+}
+```
+Exact Paper SVC registration in `TheBackPlugin.onEnable()`:
+```java
+BukkitVoicechatService svc = Bukkit.getServicesManager().load(BukkitVoicechatService.class);
+if (svc != null) {
+    SimpleVoiceChatPlugin vcPlugin = new SimpleVoiceChatPlugin(this, visibilityTracker);
+    svc.registerPlugin(vcPlugin);
+    this.svcBridge = vcPlugin;
 }
 ```
 

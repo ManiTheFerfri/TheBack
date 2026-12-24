@@ -2,9 +2,9 @@
 
 > **For agentic workers:** Load `docs/plans/PLAN.md`, `docs/phase-0-decisions.json`, and THIS file only. Pay extreme attention to the **inverted maze compass (`North=+Z / West=+X`)** and the **two RNG endpoint semantics (`MC nextBetween` inclusive vs `java.util.Random.nextInt` exclusive-upper)**!
 
-**Goal:** Implement validated `TheBackConfig`, O(1) `CarrierRegistry` + `NoteBlock` protection + `DisplayChunkIndex`, fail-closed Gzip NBT structure loader & palette translator (all 285 NBTs), Caffeine-cached virtual `MacroCell` (`80×80`) engine, all 6 exact upstream chunk/maze generators (`parallel-deterministic` + `source-replay`), `LightLeaseRegistry`, `/spb` & `/level` commands, headless Paper `SelfTest`, and the 120-fixture Fabric ↔ Paper parity diff harness.
+**Goal:** Implement validated `TheBackConfig`, O(1) `CarrierRegistry` + `NoteBlock` protection + `DisplayChunkIndex`, fail-closed Gzip NBT structure loader & palette translator (all 285 NBTs), Caffeine-cached virtual `MacroCell` (`80×80`) engine, all 6 exact upstream chunk/maze generators (`parallel-deterministic` + `source-replay`), `LightLeaseRegistry`, `/spb` (including `/spb gamerule stuck_in_the_backrooms`) & `/level` commands, headless Paper `SelfTest`, and a deterministic golden-snapshot & structural-invariant parity harness.
 
-**Architecture:** Moonrise async chunk threads never touch neighbor worlds. Instead, `ChunkGenerator#generateNoise` queries a single-flight Caffeine `LoadingCache<MacroCellKey, MacroCell>` that runs exact upstream structure + maze placement inside an in-memory `short[]` `VirtualStructureWorld`, then copies ONLY the requested `16×16` chunk slice into Paper's `ChunkData` and records chunk-scoped `ItemDisplay` props & crate coordinates into a persistent `ChunkPropsStore`.
+**Architecture:** Moonrise async chunk threads never touch neighbor worlds OR chunk PDC (`ChunkData` has no `PersistentDataContainer` and `world.getChunkAt` deadlocks Moonrise!). Instead, `ChunkGenerator#generateNoise` queries a single-flight Caffeine `LoadingCache<MacroCellKey, MacroCell>` that runs exact upstream structure + maze placement inside a per-level-height-bounded `short[]` `VirtualStructureWorld`, copies ONLY the requested `16×16` chunk slice into Paper's `ChunkData`, and leaves the `MacroCell`'s chunk-scoped `ItemDisplay` prop list cached for main-thread `ChunkLoadEvent` to persist once into chunk PDC (`theback:props_v1`)!
 
 **Tech Stack:** Java 25, Paper API, Caffeine, JOML (`SimplexNoise`), JUnit 5, Node (`tools/snapshot-diff.mjs`).
 
@@ -49,8 +49,8 @@ Assert:
   - Cancel `NotePlayEvent` whenever `registry.isManagedNoteBlock(event.getBlock().getBlockData())` OR world is a `theback:*` world.
   - Cancel `BlockPhysicsEvent` on managed `note_block`s (prevents redstone/adjacent-block updates from changing `instrument`/`powered`!).
   - Cancel `PlayerInteractEvent` (`RIGHT_CLICK_BLOCK`) on managed `note_block`s (unless `wooden_crate` handled by Phase 4's crate listener!) and schedule next-tick `player.sendBlockChange(loc, data)` so client prediction never shows a retuned note block.
-- `ChunkPropsStore`: persists compact binary records `(relX, y, relZ, carrierStateId)` in chunk PDC (`theback:props_v1`) — zero extra files, automatically moves/deletes with Minecraft region files!
-- `DisplayChunkIndex`: on `ChunkLoadEvent`, reads chunk PDC `theback:props_v1`, removes any orphan `ItemDisplay` with `theback:managed_prop` not matching the list, spawns missing `ItemDisplay`s (`persistent = false` so they never bloat region `.mca` entity storage — regenerated deterministically on chunk load from compact `props_v1`!). On `ChunkUnloadEvent`, removes them cleanly.
+- `ChunkPropsStore`: persists compact binary records `(relX, y, relZ, carrierStateId)` in chunk PDC (`theback:props_v1`) — written strictly on the **main thread** during `ChunkLoadEvent` (when `theback:props_v1` is absent, pulling the chunk's prop slice from `MacroCellCache` and writing it to `chunk.getPersistentDataContainer()` — **NEVER** from async `ChunkGenerator#generateNoise`!).
+- `DisplayChunkIndex`: on `ChunkLoadEvent`, ensures `ChunkPropsStore` has hydrated `theback:props_v1`, removes any orphan `ItemDisplay` with `theback:managed_prop` not matching the list, spawns missing `ItemDisplay`s (`persistent = false` so they never bloat region `.mca` entity storage — regenerated deterministically on chunk load from compact `props_v1`!). On `ChunkUnloadEvent`, removes them cleanly.
 
 - [ ] **Step 3: Run test and verify PASS**
 
@@ -177,7 +177,10 @@ public static final int WEST  = 1 << 2; // +X
 public static final int SOUTH = 1 << 1; // -Z
 public static final int EAST  = 1;      // -X
 ```
-Allocate `VirtualStructureWorld` for `MacroCell(mx, mz)` with exact bounds:
+Allocate `VirtualStructureWorld` for `MacroCell(mx, mz)` with exact **per-level Y-bounds** (NEVER allocate full 384-block height or 256 cached cells burn `1.26 GB` RAM!):
+- Level 0: `y ∈ [0..63]` (`64` height → `80×64×80×2B = 800 KB`/cell, fits `stairwell_0` `y=4..25` & `megaroom2` `y=18..55`!)
+- Level 1: `y ∈ [0..47]` (`48` height → `600 KB`/cell)
+- Poolrooms: `y ∈ [0..119]` (`120` height → `1.5 MB`/cell, fits `poolrooms_exit` `y=18..111`!)
 - Anchor chunk `(5*mx, 5*mz)`, `anchorX = mx * 80`, `anchorZ = mz * 80`.
 - World span of the 25 owned chunks `(5*mx - 2 .. 5*mx + 2)`: `x ∈ [anchorX - 32 .. anchorX + 47]`, `z ∈ [anchorZ - 32 .. anchorZ + 47]` (`80 × height × 80`).
 - **Overlap note:** In Level 0, `megaroom1/2` 2×2 places copies at `(anchorX - 32, 18, anchorZ - 32)` through `(anchorX, 18, anchorZ)` with size `48×...×48` → spans `[anchorX - 32 .. anchorX + 47]`, fitting **EXACTLY** inside the `80×80` MacroCell with ZERO spill outside `(mx, mz)`!
@@ -243,7 +246,10 @@ Assert:
 
 Exact critical details:
 - **Level 0 `parallel-deterministic` 2-phase `isNearMegaRooms(mx, mz)`:**
-  - Pure helper `boolean wantsMega12(long seed, int mx, int mz)`: `(mx != 0 || mz != 0)` AND `cellRng(mx, mz).nextBetweenInclusive(1, 2) == 1` AND `cellRng(mx, mz).nextBetweenInclusive(1, 6) <= 2` (or evaluate `prio(mx, mz) = mix64(seed, mx, mz)` so if two adjacent cells both want `mega12`, ONLY the higher-priority cell wins — exact deterministic symmetry breaking across all 8 neighbors `dx, dz ∈ {-1, 0, 1}`!).
+  - Pure helper `boolean wantsMega12(long seed, int mx, int mz)`:
+    - If `mx == 0 && mz == 0`: return **`true`** (spawn cell `(0, 0)` ALWAYS stamps 4× `megaroom1` putting `RED_WOOL` at `(0, 19, 0)`, blocking all 8 adjacent cells `(-1,-1)..(1,1)`!).
+    - Else instantiate **ONE** `RngSource rng = RngSource.forMacroCell(seed, mx, mz, SALT_L0_CELL);` and draw sequentially from that single stream: `boolean isMega = rng.nextBetweenInclusive(1, 2) == 1; int megaType = isMega ? rng.nextBetweenInclusive(1, 6) : 0; return megaType == 1 || megaType == 2;` (NEVER call `forMacroCell(...)` twice!).
+  - Pure helper `boolean hasActiveMega12(long seed, int mx, int mz)`: `(mx == 0 && mz == 0)` OR (`wantsMega12(seed, mx, mz)` AND no 8-neighbor `(nx, nz)` is `(0, 0)` or has `wantsMega12 && mix64(seed, nx, nz) > mix64(seed, mx, mz)`). Any cell where an 8-neighbor has `hasActiveMega12 == true` (including `megaroom3..6` attempts!) falls back cleanly to `Level0MazeGenerator`, matching upstream `isNearMegaRooms` blocking ALL mega-rooms adjacent to `RED_WOOL`!
   - In `source-replay` mode, check `RED_WOOL` at `(x + i, 19, z + j)` for `i, j ∈ {-80, 0, +80}` against already-generated neighbor macro cells (exact upstream order-dependent replay!).
 - **Level 0 roof pass:** ALWAYS runs inside `Level0Synthesizer` *after* mega-rooms and maze, looping all 25 chunks of the macro cell (`i,j ∈ {0,1}`: if `(cx*16 + 8i, 18, cz*16 + 8j) != CYAN_WOOL && (..., 25, ...) == AIR`, place `roof2` 1/5 else `roof1` 4/5 at `y=25`, `NONE` 1/2 else `CW_90` at `x + 7 + 8i` 1/2).
 - **Level 1 `Level1MazeGenerator`:**
@@ -305,7 +311,7 @@ Assert:
 3. **Infinite Field:** `y=30` is 100% `dirt`; `SimplexNoise.noise(chunkStartX, 0) >= 0.6` spawns `utility_pole` at `(x, 31, floor(z + j + sampler * 10.0))` cleanly even when `sampler * 10.0` spills into `cz + 1`!
 4. **Level 324:**
    - `gas_station` at `(8, -2, 0)` cleanly slices across chunks `cx ∈ [0..3], cz ∈ [0..1]` and overwrites corner pillars inside its footprint.
-   - `fix-road-alignment = true`: `road` lands at `Math.floorMod(worldX, 1000) < 8` (works at negative X too, e.g. `worldX = -1000..-993`!), aligned with `utility_pole` at `X = 9`!
+   - `fix-road-alignment = true`: `road` lands at `Math.floorMod(worldX, 1000) < 8` AND `utility_pole` lands at `Math.floorMod(worldX, 1000) == 9 && Math.floorMod(worldZ, 21) == 0` (works cleanly at negative X too, e.g. `worldX = -1000..-993` road + `worldX = -991` utility pole!).
    - `fix-road-alignment = false`: reproduces exact upstream `(i + Math.abs(chunkStartX * 16)) % 1000 < 8` AND exact cutout off-by-1 (`x < 55` noise vs `x < 56` structures) AND signed `%` pole lattice (zero poles at negative X, poles at `worldX % 1000 == 9 && worldZ % 21 == 0`)!
    - `hanging_lamp_on` appears ~1/6 (`nextBetweenInclusive(0, 5) == 0`) at `(x+8, 4, z+7)` outside cutout.
 
@@ -338,21 +344,21 @@ git commit -m "feat: implement exact Level 2, Poolrooms, Infinite Field, and Lev
 
 ---
 
-### Task 2.6: `LevelManager`, `LightLeaseRegistry`, `/spb` + `/level`, Headless Paper `SelfTest` & 120-Fixture Parity Gate
+### Task 2.6: `LevelManager`, `LightLeaseRegistry`, `/spb` + `/level`, Headless Paper `SelfTest` & 120-Chunk Deterministic Golden Parity Gate
 
 **Files:**
 - Create: `theback-plugin/src/main/java/com/theback/level/BackroomsLevelId.java` (enum `LEVEL0`, `LEVEL1`, `LEVEL2`, `POOLROOMS`, `INFINITE_FIELD`, `LEVEL324`, `OVERWORLD` with exact `levelId`, `worldKey`, `spawnPos`, `worldDayLevelId (0..6)`, `allowsTorch`, `hasVanillaLighting`, `nextEventDelay(Random)`)
-- Create: `theback-plugin/src/main/java/com/theback/level/LevelManager.java` (binds all 6 `theback:*` worlds using the Phase 0 Spike 1 verified method, sets `doDaylightCycle = false`, `doMobSpawning = false`, `doWeatherCycle = false`, forces thunder+rain in `level324`, registers gamerule / `/spb reset`)
-- Create: `theback-plugin/src/main/java/com/theback/light/LightLeaseRegistry.java` (ref-counted per-block `Map<BlockKey, Map<LeaseOwner, Integer>>` placing `minecraft:light[level=max]` when `max > 0` and restoring original air/waterlogged state when all leases release, using `paperLightPropagation` from `docs/phase-0-decisions.json`!)
-- Create: `theback-plugin/src/main/java/com/theback/command/SpbCommand.java` (`/spb info`, `/spb reload`, `/spb selftest`, `/spb reset <level>`, `/spb leave`)
+- Create: `theback-plugin/src/main/java/com/theback/level/LevelManager.java` (binds all 6 `theback:*` worlds using the Phase 0 Spike 1 verified method, sets `doDaylightCycle = false`, `doMobSpawning = false`, `doWeatherCycle = false`, forces thunder+rain in `level324`, tracks `stuckInTheBackrooms` via `config.yml` + world PDC — **note:** Paper/Bukkit plugins CANNOT register custom vanilla `GameRule`s, so expose `/spb gamerule stuck_in_the_backrooms <true|false>`!)
+- Create: `theback-plugin/src/main/java/com/theback/light/LightLeaseRegistry.java` (ref-counted per-block `Map<BlockKey, Map<LeaseOwner, Integer>>` placing `minecraft:light[level=max]` **ONLY when the target block is replaceable (`AIR`, `CAVE_AIR`, `VOID_AIR`, `WATER`, or `LIGHT`)** — NEVER overwrites solid walls, `BARRIER` colliders, or pipes! — restoring original air/waterlogged state when all leases release, using `paperLightPropagation` from `docs/phase-0-decisions.json`!)
+- Create: `theback-plugin/src/main/java/com/theback/command/SpbCommand.java` (`/spb info`, `/spb reload`, `/spb selftest`, `/spb reset <level>`, `/spb leave`, `/spb gamerule stuck_in_the_backrooms [true|false]`)
 - Create: `theback-plugin/src/main/java/com/theback/command/LevelCommand.java` (`/level <levelId>` matching `LevelCommand.java:20-50`, permission `theback.admin`, default OP)
 - Create: `theback-plugin/src/main/java/com/theback/diagnostics/PaperSelfTest.java` (boots when `diagnostics.self-test-on-startup: true` or `/spb selftest`, verifies all 6 dimensions loaded with exact `minY` & `hasSkylight`, forces chunk generation around spawn in all 6 levels, measures real `getLightFromBlocks()` ON→OFF via `LightLeaseRegistry`, asserts zero exceptions, prints `SELFTEST: PASS` and exits cleanly in CI mode!)
 - Create: `theback-plugin/src/test/java/com/theback/light/LightLeaseRegistryTest.java`
-- Create: `tools/snapshot-diff.mjs` + `theback-plugin/src/test/java/com/theback/worldgen/ParitySnapshotExporterTest.java` (exports deterministic `source-replay` block snapshots across 120 chunk fixtures — 20 per level — and diffs against Fabric 1.20.1 reference snapshots; **fails closed** if `tools/parity-refs/` is missing!)
+- Create: `tools/snapshot-diff.mjs` + `theback-plugin/src/test/java/com/theback/worldgen/ParitySnapshotTest.java` (deterministic seeded golden + structural-invariant parity verifier across 120 chunks — 20 per level: spawn rooms, seam borders, negative-X coordinates, L2 `cx=-1` wall spill, L324 gas-station slice, Poolrooms `CCW_90` rooms, InfField pole spill — plus exact `BlockState` counts & hashes verified against upstream structure templates; **note:** upstream Fabric 1.20.1 uses unseeded `Random.create()` everywhere, so golden hashes lock our deterministic seeded output while structural assertions verify 1:1 upstream geometry invariants!)
 
 **Interfaces:**
 - Consumes: All 6 `ChunkGenerator`s, `TheBackConfig`, `DatapackInstaller`, `DisplayChunkIndex`.
-- Produces: Bootable Paper plugin with all 6 live worlds, `LightLeaseRegistry` (consumed by Phase 3 Flashlight & Flicker!), `PaperSelfTest`, and 120-fixture parity gate.
+- Produces: Bootable Paper plugin with all 6 live worlds, `LightLeaseRegistry` (consumed by Phase 3 Flashlight & Flicker!), `PaperSelfTest`, and 120-chunk deterministic parity regression gate.
 
 **Upstream References:** `BackroomsLevels.java`, `LevelCommand.java:20-50`, `project.md` §6.1, §13.
 
@@ -362,18 +368,19 @@ Assert:
 1. Two owners leasing `(0, 21, 0)` at levels `10` and `15` sets block light to `15`.
 2. Releasing the `15` lease drops block light to `10` (does NOT extinguish!).
 3. Releasing the `10` lease restores original `AIR` (or `WATER` if waterlogged!).
-4. Releasing an unknown lease is an idempotent no-op.
-5. `releaseAll(owner)` cleans up all blocks leased by a disconnected player or extinguished fixture.
+4. Attempting to lease a non-replaceable block (`BARRIER`, `NOTE_BLOCK`, `STONE`) is rejected cleanly without overwriting the block!
+5. Releasing an unknown lease is an idempotent no-op, and `releaseAll(owner)` cleans up all blocks leased by a disconnected player or extinguished fixture.
 
 - [ ] **Step 2: Implement `BackroomsLevelId`, `LevelManager`, `LightLeaseRegistry`, `SpbCommand`, `LevelCommand`, `PaperSelfTest`, and wire into `TheBackPlugin` & `TheBackBootstrap`**
-- [ ] **Step 3: Capture the 120 Fabric 1.20.1 reference fixtures (`tools/parity-refs/`, 20 chunks per level) from `upstream/` (fixed seed) and implement `tools/snapshot-diff.mjs`**
+- [ ] **Step 3: Implement `ParitySnapshotTest.java` and `tools/snapshot-diff.mjs` (120-chunk structural + golden regression gate)**
 
-`tools/snapshot-diff.mjs` compares every `(x, y, z)` block in all 120 fixtures between `tools/parity-refs/` and Paper's `source-replay` export:
-- If `tools/parity-refs/` has `< 120` fixture files → exit `1` (`FAIL_CLOSED: missing reference snapshots`).
-- Any block mismatch prints exact `(level, cx, cz, x, y, z, expected, actual)` and exits `1`.
-- 120/120 match prints `PARITY_GATE_PASS: 120/120 fixtures matched 100%` and exits `0`.
+1. `ParitySnapshotTest.java` runs deterministic fixed-seed (`seed = 0x5PB2026L`) synthesis across 120 chunks (20 per level), asserting every upstream geometry invariant (exact L0 `(0,25,0)` `ghost_ceiling_tile`, zero leftover `drawing_marker`, L0 roof coverage, L1 `(0,0)` `stairwell_1`, L2 `cx=-1` wall column, Poolrooms `(0,0)` `entrance` + valid `CCW_90` fits, InfField `y=30` `dirt` + pole spill, L324 `gas_station` 8-chunk slice with zero protruding pillars & road/pole alignment) and writes canonical SHA-256 block-array digests to `theback-plugin/build/parity-actual/` (plus `--update-golden` bootstrap flag to lock `tools/parity-golden/` after manual verification of the 120 chunks!).
+2. `tools/snapshot-diff.mjs` compares all 120 chunk digests between `tools/parity-golden/` and `theback-plugin/build/parity-actual/`:
+   - If `tools/parity-golden/` has `< 120` files → exit `1` (`FAIL_CLOSED: missing golden snapshots`).
+   - Any digest mismatch prints the exact `(level, cx, cz)` and exits `1`.
+   - 120/120 match prints `PARITY_GATE_PASS: 120/120 fixtures matched 100%` and exits `0`.
 
-- [ ] **Step 4: Run unit tests, live headless Paper `SelfTest`, and 120-fixture parity gate**
+- [ ] **Step 4: Run unit tests, live headless Paper `SelfTest`, and 120-chunk parity gate**
 
 Run:
 ```powershell
@@ -385,16 +392,16 @@ And boot headless Paper in `run/selftest/` with `diagnostics.self-test-on-startu
 - [ ] **Step 5: Commit**
 
 ```powershell
-git add theback-plugin/src/main/java/com/theback/level/ theback-plugin/src/main/java/com/theback/light/ theback-plugin/src/main/java/com/theback/command/ theback-plugin/src/main/java/com/theback/diagnostics/ theback-plugin/src/main/java/com/theback/TheBackPlugin.java theback-plugin/src/main/java/com/theback/TheBackBootstrap.java theback-plugin/src/test/java/com/theback/light/ theback-plugin/src/test/java/com/theback/worldgen/ParitySnapshotExporterTest.java tools/snapshot-diff.mjs tools/parity-refs/
-git commit -m "feat: add LevelManager, LightLeaseRegistry, /spb + /level commands, headless SelfTest, and 120-fixture parity gate"
+git add theback-plugin/src/main/java/com/theback/level/ theback-plugin/src/main/java/com/theback/light/ theback-plugin/src/main/java/com/theback/command/ theback-plugin/src/main/java/com/theback/diagnostics/ theback-plugin/src/main/java/com/theback/TheBackPlugin.java theback-plugin/src/main/java/com/theback/TheBackBootstrap.java theback-plugin/src/test/java/com/theback/light/ theback-plugin/src/test/java/com/theback/worldgen/ParitySnapshotTest.java tools/snapshot-diff.mjs tools/parity-golden/
+git commit -m "feat: add LevelManager, LightLeaseRegistry, /spb + /level commands, headless SelfTest, and 120-chunk parity gate"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.light.LightLeaseRegistryTest --tests com.theback.worldgen.ParitySnapshotExporterTest` exits `0`, `node tools/snapshot-diff.mjs` prints `PARITY_GATE_PASS: 120/120 fixtures matched 100%`, and headless Paper prints `SELFTEST: PASS`.
+**Task Test:** `./gradlew test --tests com.theback.light.LightLeaseRegistryTest --tests com.theback.worldgen.ParitySnapshotTest` exits `0`, `node tools/snapshot-diff.mjs` prints `PARITY_GATE_PASS: 120/120 fixtures matched 100%`, and headless Paper prints `SELFTEST: PASS`.
 
 **Task Review Checklist:**
-- [ ] `LightLeaseRegistry` preserves waterlogged state on release and never leaves orphaned `minecraft:light` blocks.
-- [ ] `tools/snapshot-diff.mjs` fails closed (exits `1`) if `< 120` files exist in `tools/parity-refs/`.
-- [ ] `LevelManager` sets `doDaylightCycle=false`, `doMobSpawning=false`, `doWeatherCycle=false` on all 6 Backrooms worlds and forces storm on `theback:level324`.
+- [ ] `LightLeaseRegistry` guards replaceable blocks (`AIR`/`WATER`/`LIGHT`), preserves waterlogged state on release, and never overwrites `BARRIER` or solid blocks.
+- [ ] `tools/snapshot-diff.mjs` fails closed (exits `1`) if `< 120` files exist in `tools/parity-golden/`.
+- [ ] `LevelManager` sets `doDaylightCycle=false`, `doMobSpawning=false`, `doWeatherCycle=false` on all 6 Backrooms worlds, forces storm on `theback:level324`, and exposes `stuck_in_the_backrooms` via `/spb gamerule` (NOT impossible custom vanilla `GameRule` registration).
 
 ---
 

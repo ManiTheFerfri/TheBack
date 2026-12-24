@@ -15,7 +15,7 @@
 ### Task 7.1: Pack Reject / Bad-Hash UX & Cross-Version Protocol Verification (`1.21.1`, `1.21.4`, `1.21.11`, `26.x`)
 
 **Files:**
-- Create: `theback-plugin/src/main/java/com/theback/compat/ResourcePackStatusListener.java` (handles `PlayerResourcePackStatusEvent`: tracks per-pack UUID status for BOTH Core and BetterModel packs; on `DECLINED` or `FAILED_DOWNLOAD` when `config.requirePack()` is `true`, kicks cleanly with a plain actionable message — NEVER leaves player walking on untextured note blocks! When `requirePack == false`, sends a clear warning and logs bad-hash diagnostics for operators!)
+- Create: `theback-plugin/src/main/java/com/theback/compat/ResourcePackStatusListener.java` (handles `PlayerResourcePackStatusEvent`: tracks per-pack UUID status for BOTH Core and BetterModel packs; handles ALL four failure statuses — **`DECLINED`, `FAILED_DOWNLOAD`, `INVALID_URL`, AND `FAILED_RELOAD`**! When `config.requirePack()` is `true`, kicks cleanly with a plain actionable message — NEVER leaves player walking on untextured note blocks! When `requirePack == false`, sends a clear warning and logs bad-hash/URL/reload diagnostics for operators!)
 - Create: `theback-plugin/src/test/java/com/theback/compat/ProtocolPackSelectorTest.java` (tests protocol number routing: `767` `1.21.1` → `Legacy` + `BetterModel-Legacy`, `769` `1.21.4` → `v1_21_4_to_8` + `BetterModel`, `773` `1.21.9` / `774` `1.21.11` / `>= 775` `26.x` → `v1_21_9_plus` + `BetterModel`; verifies lowercase 40-char hex SHA-1 validation fails closed on malformed hashes!)
 - Create: `docs/cross-version-qa.md`
 
@@ -39,7 +39,7 @@ Expected: PASS.
 - [ ] **Step 3: Execute live 4-client smoke test and record results in `docs/cross-version-qa.md`**
 
 Test each client version connecting to the server (with ViaVersion `5.13.2+` + ViaBackwards `v5.x` + BetterModel `3.7+`):
-1. **`1.21.1` (ViaBackwards + `TheBack-RP-Legacy.zip`):** Verify custom blocks render (no raw note blocks), `flashlight_off`/`on` CMD overrides work, BetterModel rigs render, and Iris `world_fallback/` decodes `worldDay` `levelId` cleanly!
+1. **`1.21.1` (ViaBackwards + `TheBack-RP-Legacy.zip`):** Verify custom blocks render (no raw note blocks), `flashlight_off`/`on` CMD overrides work, BetterModel rigs render, and Iris root `shaders/` decodes `worldDay` `levelId` cleanly!
 2. **`1.21.4` (`TheBack-RP-v1_21_4_to_8.zip`):** Verify `items/*.json` models, stacked BetterModel rigs, crates, and audio.
 3. **`1.21.11` (Primary Target, `TheBack-RP-v1_21_9_plus.zip`):** Verify Vanilla + Iris `Cinema-GL43` + Iris `Compat-GL41` (live `R` reload!).
 4. **Latest `26.x` (`26.4.1`, ViaVersion `5.13.2+`, `TheBack-RP-v1_21_9_plus.zip`):** Verify custom blocks (zero `trumpet*` instrument conflicts!), stacked BetterModel rigs, flashlight, crates, and Overworld cleanliness!
@@ -57,7 +57,7 @@ git commit -m "feat: add ResourcePackStatusListener, SHA-1 validation, and cross
 **Task Review Checklist:**
 - [ ] Invalid SHA-1 hashes fail closed at config load time.
 - [ ] Declining a required resource pack kicks cleanly with an actionable message.
-- [ ] `1.21.1` Iris client via ViaBackwards renders Backrooms cleanly via `world_fallback/` + `worldDay` `levelId`.
+- [ ] `1.21.1` Iris client via ViaBackwards renders Backrooms cleanly via root `shaders/` + `worldDay` `levelId`.
 - [ ] `26.x` client renders all 53 `note_block` carriers cleanly with zero `trumpet*` instrument conflicts.
 
 ---

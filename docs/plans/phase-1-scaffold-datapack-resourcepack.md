@@ -46,10 +46,10 @@ Configure `theback-plugin/build.gradle.kts`:
   - `../upstream/src/main/resources/data/spb-revamped/structures/**` → `data/spb-revamped/structures/`
   - `../upstream/src/main/resources/data/spb-revamped/loot_tables/crate_loot_table.json` → `data/spb-revamped/loot_tables/crate_loot_table.json`
   - `../datapack/**` → `datapack/`
-  - `../resourcepack/carrier-manifest.json` → `carrier-manifest.json` (once Task 1.3 generates it)
-  - `../resourcepack/sound-durations.json` → `sound-durations.json` (once Task 1.5 generates it)
+  - `../resourcepack/carrier-manifest.json` → `carrier-manifest.json` (guarded `if (file("../resourcepack/carrier-manifest.json").exists())` so Task 1.1 builds cleanly before Task 1.3!)
+  - `../resourcepack/sound-durations.json` → `sound-durations.json` (guarded `if (file("../resourcepack/sound-durations.json").exists())` so Task 1.1 builds cleanly before Task 1.5!)
 - Add a Gradle verification task `verifyJarBudget` that asserts `jarFile.length() < 5L * 1024L * 1024L` AND that zero `.png` or `.ogg` entries exist inside the jar!
-- Configure `paper-plugin.yml` (`name: TheBack`, `version: 0.1.0`, `main: com.theback.TheBackPlugin`, `bootstrapper: com.theback.TheBackBootstrap`, `api-version: '<paperTarget>'`, `authors: [Mani Keikhosravi, SpacePotato, Herr Chaos, MetaOne]`, `dependencies.server`: soft-depend `BetterModel`, `ViaVersion`, `ViaBackwards`, `voicechat`).
+- Configure `paper-plugin.yml` (`name: TheBack`, `version: 0.1.0`, `description: "1:1 Paper port of SpacePotatoee's SP-Backrooms Revamped (GPL-3.0)"`, `main: com.theback.TheBackPlugin`, `bootstrapper: com.theback.TheBackBootstrap`, `api-version: '<paperTarget>'`, `authors: [Mani Keikhosravi, SpacePotato, Herr Chaos, MetaOne]`, `dependencies.server`: soft-depend `BetterModel`, `ViaVersion`, `ViaBackwards`, `voicechat`).
 
 - [ ] **Step 2: Write failing test `PluginBuildContractTest.java`**
 
@@ -224,6 +224,7 @@ Deterministic allocation rules inside `build-manifest.mjs`:
   - Remaining 13 (`chain_fence`, `pipe`, `pipe_middle`, `big_pipe`, `big_pipe_middle`, `pipe_corner`, `pool_tile_wall`, `red_metal_casing`, `pillar`, `lamp`, `window`, `double_sided_shelf`, `one_sided_shelf`) → `DISPLAY_WITH_COLLIDER` (`BARRIER` for full/14px shelves/pillars/pipes/lamps; `thinColliderBlock` for `chain_fence`, `window`, `red_metal_casing`). Store exact `VoxelShape` pixel bounds, sound group, and LabPBR glossy reflection strength (`pillar=1`, `red_metal_casing=10`, `window=1`).
 - **Category G (24 non-colliding blocks, 135 states):** `DISPLAY_NONCOLLIDING` (with optional `tripwire` carrier pool pre-reserved for chunks exceeding `decalTripwireThresholdPerChunk`).
 - **Category H (`drawing_marker`):** `WORLDGEN_MARKER` (0 runtime states).
+- Also emit the frozen `"items"` section from `PLAN.md` §Shared Contracts (B2) inside `carrier-manifest.json` (`theback:flashlight_off` CMD `1001`, `theback:flashlight_on` CMD `1002`, `theback:backshroom` CMD `1003`, `theback:canned_food` CMD `1004`, `theback:smiler_{1..3}_a{01..10}` CMD `1101..1130`, and every `DISPLAY_*` prop model `theback:prop/<id>` CMD `1200..1999` on `PAPER`) so Phases 1–5 share ONE exact frozen JSON schema!
 - Also emit `docs/carrier-fidelity.md` as a clean auto-generated Markdown table of all 74 blocks.
 
 - [ ] **Step 4: Run generator and test**
@@ -348,10 +349,10 @@ Assert:
    - `Legacy`: `pack_format: 34`, `supported_formats: [34, 42]`.
 3. `assets/theback/sounds.json` has all **65** upstream keys, `light_blink` has **8 unique entries** (zero `light_blink8` duplicates!), and `assets/minecraft/sounds.json` silences ONLY `block.wood.step` and `block.copper.step` (with `"replace": true, "sounds": [{"name": "theback:silence", "volume": 0.0}]`) for Overworld-safe footsteps on `note_block` and waxed-copper carriers!
 4. `resourcepack/sound-durations.json` has positive `durationMs > 0` for all 15 looping ambience tracks (`ambience`, `water_pipe`, `gas_pipe`, `level2_warp_creaking_loop`, `poolrooms_ambience_noon`, `poolrooms_ambience_sunset`, `smiler_laugh`, `smiler_glitch`, `infinite_grass_ambience`, `wind_tunnel_ambience`, `fluorescent_light`, `fluorescent_light2`, `emergency_light_alarm`, `skinwalker_chase`, `falling`).
-5. `v1_21_9_plus` & `v1_21_4_to_8` contain `assets/minecraft/items/{carrot_on_a_stick,warped_fungus_on_a_stick,paper,mushroom_stew,cooked_beef}.json` (or exact `item_model` paths `theback:flashlight_off`, `theback:flashlight_on`, `theback:backshroom`, `theback:canned_food`, plus all `ItemDisplay` prop models & 3×10 Smiler alpha frame models).
-6. `Legacy` contains `assets/minecraft/models/item/*.json` with matching `custom_model_data` `overrides` (sorted ascending by `custom_model_data`!).
+5. `v1_21_9_plus` & `v1_21_4_to_8` contain standalone **`assets/theback/items/*.json`** referenced via `DataComponentTypes.ITEM_MODEL` (`theback:flashlight_off`, `theback:flashlight_on`, `theback:backshroom`, `theback:canned_food`, all 30 `theback:smiler_{1..3}_a{01..10}`, plus all `theback:prop/*` `ItemDisplay` models) — ZERO collision with `assets/minecraft/items/*`!
+6. `Legacy` contains `assets/minecraft/models/item/{carrot_on_a_stick,warped_fungus_on_a_stick,paper,mushroom_stew,cooked_beef}.json` with matching `custom_model_data` `overrides` (sorted ascending by `custom_model_data` from `carrier-manifest.json`'s `"items"` table, strictly `< 50000`!).
 7. `assets/theback/font/overlays.json` defines exact private-use Unicode glyphs (`\uE000` black screen, `\uE001` `you_cant_escape`, `\uE002` `creepy_face1`, `\uE003` `creepy_face2`, `\uE010..\uE020` 17-step stamina gauge frames).
-8. `assets/minecraft/blockstates/note_block.json` contains ONLY the 53 allocated states from `carrier-manifest.json` and ZERO `trumpet*` instruments.
+8. `assets/minecraft/blockstates/note_block.json` maps the **53 allocated custom states** to their `theback:block/*` models AND maps **all remaining unallocated `(instrument, note, powered)` states** cleanly to **`minecraft:block/note_block`** (so Overworld `note_block`s NEVER turn into purple-black missing textures!), with ZERO `trumpet*` instruments allocated to custom blocks (in `v1_21_9_plus`, map `trumpet*` states to `minecraft:block/note_block` as well so `26.1+` copper note blocks in the Overworld render vanilla!).
 
 - [ ] **Step 2: Implement `resourcepack/ogg-duration.mjs`**
 
@@ -396,8 +397,9 @@ git commit -m "feat: build multi-version 1:1 resource pack pipeline with font ov
 ### Task 1.6: BetterModel `.bbmodel` Rigs & Legacy Pack Converter (`models/`)
 
 **Files:**
-- Create: `models/build-bbmodels.mjs` (converts `upstream/src/main/resources/assets/spb-revamped/geo/entity/{skin_walker_final_default,walker}.geo.json` + `animations/entity/skinwalker.animation.json` + textures deterministically into valid Blockbench `.bbmodel` v4.10 files!)
+- Create: `models/build-bbmodels.mjs` (converts `upstream/src/main/resources/assets/spb-revamped/geo/entity/{skin_walker_final_default,walker}.geo.json` + `animations/entity/skinwalker.animation.json` + textures deterministically into valid Blockbench `.bbmodel` v4.10 files, adds a LabPBR `_s.png` porosity sentinel `B = 254` on `final_form_head_texture` so Phase 6G's `distorted_entity` shader targets ONLY SkinWalker's head without affecting other `ItemDisplay`s, exports the human disguise `transition` animation `.bbmodel` for BetterModel `PlayerLimb`, and zips `models/build/TheBack-BetterModel-Sources.zip` for Phase 8!)
 - Create: `models/skin_walker_final.bbmodel`
+- Create: `models/skin_walker_disguise.bbmodel` (BetterModel `PlayerLimb` human disguise rig with the baked `11.0s` = `220`-tick `transition` reveal animation played during `t=0..220` BEFORE swapping to `skin_walker_final`!)
 - Create: `models/walker.bbmodel`
 - Create: `resourcepack/build-bettermodel-legacy.mjs` (used if `docs/phase-0-decisions.json` `betterModelLegacySupport === "GENERATED_LEGACY_OVERLAY"`)
 - Create: `models/test/bbmodel.test.mjs`

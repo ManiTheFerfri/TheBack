@@ -21,22 +21,32 @@
 - [ ] **Step 1: Implement all 3 exact volumetric raymarchers in `shaderpack/shaders/lib/volumetrics.glsl`**
 
 1. **Poolrooms 150-step Bayer sun shafts (`levelId == 4 && matId != 15 && (sunsetTimer < 0.35 || sunsetTimer > 0.60)`):**
+   - Guarded by `#if VOLUMETRIC_LIGHT == 1` (declare `#define VOLUMETRIC_LIGHT 1 // [0 1]`).
    - Exact 4×4 Bayer matrix `[[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]] / 16.0 - 0.5` at `uv * vec2(viewWidth, viewHeight) * 0.9`.
-   - `rayDir = normalize(playerSpacePos + ditherVal * 0.5)`.
-   - Loop `i = 0..150` (break if `dist > maxDist`): sample `shadowtex0` at `distortShadowPos(shadowProj * shadowMV * (rayDir * dist))` with `z -= 0.0001`; if lit: `brightness += 0.0002; dist += 0.01;`, else `dist += 0.2;`; cap `brightness = min(brightness, 0.2)`.
+   - `float maxDist = length(playerSpacePos); vec3 rayDir = normalize(playerSpacePos + ditherVal * 0.5);`
+   - Loop `i = 0..150` (break if `dist > maxDist`):
+     ```glsl
+     vec4 sc = shadowProjection * (shadowModelView * vec4(rayDir * dist, 1.0));
+     vec3 sUv = distortShadowPos(sc.xyz / sc.w) * 0.5 + 0.5;
+     sUv.z -= 0.0001;
+     ```
+     If `sUv.z < texture(shadowtex0, sUv.xy).r`: `brightness += 0.0002; dist += 0.01;`, else `dist += 0.2;`; cap `brightness = min(brightness, 0.2)`.
    - Add `brightness * getPoolroomsLightColor(sunsetTimer)` in linear space (`pow(2.2)` → `pow(1/2.2)`).
 2. **Level 1 `Y=21.75` 100-step 3D-noise ground mist (`levelId == 2`):**
+   - Guarded by `#if LEVEL1_FOG == 1` (`#define LEVEL1_FOG 1 // [0 1]`).
    - `noise3D(p)`: `OFFSET = vec2(0.1965249, 0.6546237)`, `z1 = (floor(p.z) * OFFSET + p.xz) / 5.0`, `z2 = ((floor(p.z) + 1.0) * OFFSET + p.xz) / 5.0`, `mix(tex(superNoiseTex, z1 + getGameTime() * 100.0).r, tex(superNoiseTex, z2 + getGameTime() * 100.0).r, fract(p.z))`.
    - Sphere-trace `d = p.y - 21.75` until inside (`d < 0.001`), then step `+0.1` accumulating `fog += 0.001 * noise3D(p)` until `travDist > worldDepth || travDist > 50.0 || fog >= 1.0 || p.y < 20.5`.
    - Blend `mix(color, vec3(0.8), fog)`.
-3. **Level 324 125-step 9 Gas-Station Cones & Ground Haze (`levelId == 6 && cameraPosition.y > 40.0`):**
+3. **Level 324 125-step 9 Gas-Station Cones & Ground Haze (`applyLevel324Cones(...)` — called POST-BLOOM in `composite6.fsh`, matching `upstream/vhs.json:45-53` so overlapping canopy cones NEVER trigger blinding HDR bloom!):**
+   - Active when `levelId == 6 && cameraPosition.y > 40.0`:
    - Exact 9 cone apexes (`const vec3 CONES[9]`):
      - Canopy (6): `(10.5, 71.5, 13.5)`, `(10.5, 71.5, 21.5)`, `(22.5, 71.5, 5.5)`, `(10.5, 71.5, 5.5)`, `(22.5, 71.5, 13.5)`, `(22.5, 71.5, 21.5)`
      - Storefront (3): `(31.5, 70.5, 23.5)`, `(31.5, 70.5, 13.5)`, `(31.5, 70.5, 3.5)`
+   - Define `vec3 ditherDir = normalize(worldRayDir + (hash12(uv * vec2(viewWidth, viewHeight)) - 0.5) * 0.01);` and `vec3 ditherPos = cameraPosition + ditherDir * travDist;`!
    - Loop `i = 0..124` (`step = 0.2`, break if `travDist > depthDist || rayPos.y < 64.0`):
      - For each of 9 cones: if `cone.y > ditherPos.y` and `r < R` where `r = length(cone.xz - ditherPos.xz)`, `R = (cone.y - ditherPos.y) * 0.5`: `acc += vec3(0.015) * pow(0.1, r / R)`.
      - Ground haze: if `rayPos.y < 66.0 && length(rayPos.xz - vec2(13.0, 12.0)) < 20.0`: `acc += vec3(0.005) * ((66.0 - rayPos.y) * 0.5)`.
-   - Add `acc` to `color`.
+   - Add `acc` to post-bloom `color` in `composite6.fsh` (Phase 6G)!
 
 **Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` with `volumetrics.glsl` and `deferred1.fsh` passing `glslangValidator`.
 
@@ -66,20 +76,20 @@
   - `grassH  = (levelId == 5) ? 1.0  : 1.5;`
   - `windStr = (levelId == 5) ? 1.0  : 1.5;`
 - Intersect view ray `worldRayDir` from `cameraPosition` with horizontal slab `y ∈ [groundY, groundY + grassH]`. Skip if ray never enters slab, intersection is behind `depthDist`, or `length(hitXZ - cameraPosition.xz) >= 90.0` (exact single camera subtraction — fixing Bug #14b!).
-- Step top-down across `#define GRASS_SHELLS 32` (`32` Cinema / `16` High / `8` Medium/Compat):
+- Step top-down across `#define GRASS_SHELLS 32 // [8 16 32]` (`32` Cinema / `16` High / `8` Medium/Compat):
   - At slice `h ∈ (1.0 .. 0.0]`, compute exact `pXZ = cameraPosition.xz + worldRayDir.xz * tSlice`.
   - **L324 road & gas-station exclusion (`levelId == 6`):** skip if `(mod(pXZ.x, 1000.0) < 8.0) || (pXZ.z > 0.0 && pXZ.z < 27.0 && pXZ.x > 8.0 && pXZ.x < 56.0)`.
-  - Exact upstream wind & height modulation (`puddleNoiseTex`):
-    - `wind = texture(puddleNoiseTex, pXZ * 0.03 + getGameTime() * 100.0).r - 0.3;`
-    - `pAdv = pXZ + 2.0 * h * h * (wind * windStr) * grassH;`
+  - Exact upstream wind & height modulation (`puddleNoiseTex`, including `+ hMod` sway amplitude from `grass.vsh:108`!):
     - `hMod = clamp(texture(puddleNoiseTex, pXZ * 0.1).r * texture(puddleNoiseTex, pXZ * 0.01).r, 0.0, 1.0);`
     - `hMod = clamp(2.5 * (hMod - 0.5) + 0.5, 0.2, 1.0);`
+    - `wind = texture(puddleNoiseTex, pXZ * 0.03 + getGameTime() * 100.0).r - 0.3;`
+    - `pAdv = pXZ + 2.0 * h * h * (wind * windStr) * (grassH + hMod * 0.5);`
   - Evaluate dense Voronoi/grid blade mask (`cell = floor(pAdv * 7.0)`, tapered blade width `(1.0 - h) * 0.42`, per-blade height `0.35 + 0.65 * hash12(cell) * hMod`).
   - First hit where `bladeHeight >= h`: shade with exact upstream vertical gradient + AO:
     - InfField: `mix(vec3(0.0, 0.3, 0.0), vec3(0.48, 0.56, 0.0), h) * clamp(h, 0.2, 1.0)` + distance fog `linearFog(-10..90, vec3(0.8))`!
     - L324: `mix(vec3(0.3, 0.2, 0.1), vec3(0.32, 0.16, 0.0), h) * clamp(h, 0.2, 1.0)` + distance fog `linearFog(-10..90, vec3(0.0))` (bypassed on lightning!).
 
-- [ ] **Step 2: Implement `composite2.csh` & `birds.glsl` (strictly 32-byte `vec4` stride!)**
+- [ ] **Step 2: Implement `composite2.csh` (SSBO Boid Sim + Screen-Space Scatter Splat!) & O(1) `birds.glsl`**
 
 ```glsl
 // FIXED Bug #13: strictly 32-byte std430 stride (2 x vec4, NEVER vec3!)
@@ -91,9 +101,14 @@ struct BirdData {
 layout(std430, binding = 1) buffer BirdBuffer {
     BirdData birds[4096];
 };
+layout(r8) uniform writeonly image2D birdMaskImg;
 ```
-In `composite2.csh` (`layout(local_size_x = 64) in;`, dispatched `64 × 1 × 1` when `levelId == 5 || levelId == 6`): initialize uninitialized birds (`rotAndSeed.w == 0.0`) around 4 drifting flock centers at `Y ∈ [50..60]` within `100m` of `cameraPosition.xz`; evaluate neighbor cohesion (`1.0`), separation (`-0.7`), alignment (`1.0` using `other.rotAndSeed.xyz`!), flock pull (`* 0.01`), `mix(..., 0.6)`, advance `* 0.01` (`0.03` in L324).
-In `composite2.fsh`: project nearby visible flock birds (or procedural sky-flock silhouette on GL 4.1 Compat!) onto sky pixels (`depth >= 0.9999`) as crisp dark silhouettes (`vec3(0.0)` InfField / `vec3(0.3)` L324) before distance fog!
+- **In `composite2.csh` (`layout(local_size_x = 64) in;` + MANDATORY `const ivec3 workGroups = ivec3(64, 1, 1);` — NEVER omit `workGroups` or Iris launches 2M threads past `birds[4096]`!):**
+  1. Early-return if `levelId != 5 && levelId != 6` or `idx >= 4096u`.
+  2. Update boid `birds[idx]` (4 flocks wrapped within 100m at `Y ∈ [50..60]`, cohesion `1.0`, separation `-0.7`, alignment `1.0` using `other.rotAndSeed.xyz`, speed `0.01` InfField / `0.03` L324).
+  3. **Scatter-splat visible birds directly from `composite2.csh` into half-res `birdMaskImg` (`imageStore`)!** Project `birds[idx].posAndFlock.xyz - cameraPosition` via `gbufferProjection * gbufferModelView`; if inside frustum (`ndc ∈ [-1, 1]`), write `imageStore(birdMaskImg, pix + ivec2(dx, dy), vec4(1.0))` for a tiny 2×1 wing silhouette (`4,096` cheap compute threads total = `~0.03 ms`!).
+- **In `composite2.fsh` (STRICTLY O(1) — NEVER loop over `birds[4096]` in a fragment shader or GPU hits 4 billion reads/frame and TDR-crashes!):**
+  - On sky pixels (`depth >= 0.9999`), sample `float birdHit = texture(birdMaskSampler, uv).r;` (1 single texture tap on GL 4.3, or procedural sky-flock silhouette on GL 4.1 Compat!) and blend crisp dark silhouettes (`vec3(0.0)` InfField / `vec3(0.3)` L324) before distance fog!
 
 - [ ] **Step 3: Compile check & live Iris `1.21.11` verification (`R` reload)**
 

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Load `docs/plans/PLAN.md`, `docs/phase-0-decisions.json`, and THIS file only. Every single formula, sound volume, delay, and transition predicate below is source-verified against `upstream/`.
 
-**Goal:** Implement exact stamina (`0..300` + `ContinuedSprintFix`), no-jump (`JUMP_STRENGTH=0`), carpet fall immunity, Overworld-safe footsteps + swim audio, entity visibility timer, Poolrooms acid water, nametag hiding, custom foods (`backshroom`/`canned_food`), virtual 27-slot `wooden_crate` loot, `AmbienceScheduler` (all 15 looping tracks), `WorldEventScheduler` + all 12 active events + `/backroomsevent`, and `TransitionService` covering all 9 routes (8 active + opt-in L1→L324) + L324 wool teleporters + `stuck_in_the_backrooms` + void rescue + death/`youCantEscape`.
+**Goal:** Implement exact stamina (`0..300` + `ContinuedSprintFix`), no-jump (`JUMP_STRENGTH=0`), carpet fall immunity, Overworld-safe footsteps + swim audio, entity visibility timer, Poolrooms acid water, nametag hiding, custom foods (`backshroom`/`canned_food`), virtual 27-slot `wooden_crate` loot, `AmbienceScheduler` (all 14 looping tracks), `WorldEventScheduler` + all 12 active events + `/backroomsevent`, and `TransitionService` covering all 9 routes (8 active + opt-in L1→L324) + L324 wool teleporters + `stuck_in_the_backrooms` + void rescue + death/`youCantEscape`.
 
 **Architecture:** Clean, modular listeners & tick tasks wired directly in `TheBackPlugin`, sharing `PlayerBackroomsState` (stamina, tired, visibilityTimer, glitchTimer, deathPos, transitionLock) and reusing `WorldDayShaderChannel`, `SessionStore`, and `FlickerEngine` from Phase 3.
 
@@ -85,8 +85,8 @@ git commit -m "feat: implement stamina, ContinuedSprintFix, no-jump, carpet fall
 - [ ] **Step 1: Write failing test `CrateLootAndFootstepTest.java`**
 
 Assert:
-1. Over 10,000 simulated `CrateLootTable.roll(rng)` calls:
-   - Total roll count is in `[2, 3]` (`rolls: 1..2` + `bonus_rolls: 1`!).
+1. Over 10,000 simulated `CrateLootTable.roll(rng, luck)` calls:
+   - At default **`luck = 0.0`**: total roll count is in **`[1, 2]`** (in vanilla `LootPool`, `bonus_rolls: 1` is multiplied by `player.getLuck()` = `0`!); at `luck = 1.0`, total roll count is `[2, 3]`.
    - Every `backshroom` stack rolled has count in **`[1, 3]`** (1 base + `set_count 0..2` with `add=true` — NEVER `0`!).
    - Every `canned_food` stack rolled has count **`1`**.
    - Ratio of `backshroom` rolls to `canned_food` rolls is `~2:1` (`weight 10 : 5`).
@@ -98,10 +98,10 @@ Assert:
 
 - [ ] **Step 2: Implement `FootstepManager`, `BackroomsItems`, `CrateLootTable`, and `CrateStore`**
 
-Exact food effects (`PlayerItemConsumeEvent` + Paper `DataComponentTypes.FOOD` / `CONSUMABLE`):
-- `backshroom`: `nutrition=3`, `saturation=0.4f` (note: in MC `FoodComponent.Builder.saturationModifier(0.4f)`, actual saturation restored = `nutrition * 2 * 0.4f = 2.4f` — set Paper's `saturation` accordingly!), `10%` chance `PotionEffect(NAUSEA, 200, 2)` (Level III!), display name `"Backshrooms"`, lore `"If you've got nothing else to eat"` (`DARK_PURPLE`, italic).
-- `canned_food`: `nutrition=5`, `saturation=0.8f` (`5 * 2 * 0.8f = 8.0f`), `5%` chance `PotionEffect(POISON, 200, 2)` (Level III!), display name `"Canned Food"`, lore `"Could be rotten"` (`DARK_PURPLE`, italic).
-- `CrateStore`: intercepts `PlayerInteractEvent` (`RIGHT_CLICK_BLOCK`) on `wooden_crate` carrier BEFORE `NoteBlockProtectionListener` swallows it, opens 27-slot `Bukkit.createInventory(holder, 27, Component.text("Wooden Crate"))`, plays `Sound.BLOCK_BARREL_OPEN` (`vol=0.5f, pitch=0.9f + rng.nextFloat()*0.1f`) when viewer count goes `0 → 1`, and `Sound.BLOCK_BARREL_CLOSE` on `InventoryCloseEvent` when viewer count returns `1 → 0`. Saves modified contents to disk on close & `onDisable()`.
+Exact food items & effects (`DataComponentTypes.FOOD` + `CONSUMABLE` + `ITEM_MODEL` + `MAX_STACK_SIZE` + `PlayerItemConsumeEvent`):
+- `backshroom`: base `Material.MUSHROOM_STEW` (for Legacy CMD `1003` compatibility), **explicitly set `DataComponentTypes.MAX_STACK_SIZE` = `64` AND call `item.unsetData(DataComponentTypes.USE_REMAINDER)`** (so `1..3` stacked crate drops work and eating NEVER gives an empty bowl!), `DataComponentTypes.ITEM_MODEL = NamespacedKey("theback", "backshroom")`, `FoodProperties.food().nutrition(3).saturation(2.4f).build()` (`3 * 2 * 0.4f = 2.4f`), `CONSUMABLE`, `10%` chance `PotionEffect(NAUSEA, 200, 2)` (Level III!), display name `"Backshrooms"`, lore `"If you've got nothing else to eat"` (`DARK_PURPLE`, italic).
+- `canned_food`: base `Material.COOKED_BEEF` (Legacy CMD `1004`), `DataComponentTypes.ITEM_MODEL = NamespacedKey("theback", "canned_food")`, `FoodProperties.food().nutrition(5).saturation(8.0f).build()` (`5 * 2 * 0.8f = 8.0f`), `CONSUMABLE`, `5%` chance `PotionEffect(POISON, 200, 2)` (Level III!), display name `"Canned Food"`, lore `"Could be rotten"` (`DARK_PURPLE`, italic).
+- `CrateStore`: intercepts `PlayerInteractEvent` (`RIGHT_CLICK_BLOCK`) on `wooden_crate` carrier BEFORE `NoteBlockProtectionListener` swallows it, **MUST call `event.setCancelled(true)` AND schedule next-tick `player.sendBlockChange(loc, data)`** (so opening a crate NEVER retunes the note block or plays a harp note!), opens 27-slot `Bukkit.createInventory(holder, 27, Component.text("Wooden Crate"))`, plays `Sound.BLOCK_BARREL_OPEN` (`vol=0.5f, pitch=0.9f + rng.nextFloat()*0.1f`) when viewer count goes `0 → 1`, and `Sound.BLOCK_BARREL_CLOSE` on `InventoryCloseEvent` when viewer count returns `1 → 0`. Saves modified contents to disk on close & `onDisable()`.
 
 - [ ] **Step 3: Run `CrateLootAndFootstepTest` and verify PASS**
 
@@ -124,7 +124,7 @@ git commit -m "feat: implement Overworld-safe footsteps, backshroom/canned_food 
 
 ---
 
-### Task 4.3: `SoundCatalog` & Server-Emulated `AmbienceScheduler` (All 15 Looping Tracks)
+### Task 4.3: `SoundCatalog` & Server-Emulated `AmbienceScheduler` (All 14 Looping Tracks)
 
 **Files:**
 - Create: `theback-plugin/src/main/java/com/theback/audio/SoundCatalog.java` (loads bundled `/sound-durations.json`, verifies all 65 `theback:*` keys exist at startup, provides `int durationTicks(String key)` and `Key key(String name)`)
@@ -139,7 +139,7 @@ git commit -m "feat: implement Overworld-safe footsteps, backshroom/canned_food 
 
 - [ ] **Step 1: Write failing test `SoundCatalogTest.java`**
 
-Assert `SoundCatalog.loadBundled()` contains all 65 keys and every one of the 15 looping ambience tracks has `durationTicks >= 10`:
+Assert `SoundCatalog.loadBundled()` contains all 65 keys and every one of the 14 looping ambience tracks (plus `falling` one-shot) has `durationTicks >= 10`:
 `ambience`, `water_pipe`, `gas_pipe`, `level2_warp_creaking_loop`, `poolrooms_ambience_noon`, `poolrooms_ambience_sunset`, `smiler_laugh`, `smiler_glitch`, `infinite_grass_ambience`, `wind_tunnel_ambience`, `fluorescent_light`, `fluorescent_light2`, `emergency_light_alarm`, `skinwalker_chase`, `falling`.
 
 - [ ] **Step 2: Implement `SoundCatalog` and `AmbienceScheduler`**
@@ -155,8 +155,8 @@ Exact loop activation matrix in `AmbienceScheduler.tick(Player)` (all muted when
 | `poolrooms_ambience_sunset` | `POOLROOMS && !isNoon()` | player | `0.5f` |
 | `smiler_laugh` | `LEVEL1 && lightState == BLACKOUT` | player | `0.5f` |
 | `smiler_glitch` | `glitchTimer > 0.0f` | player | `Math.min(1.0f, glitchTimer + 0.1f)` |
-| `infinite_grass_ambience` | `INFINITE_FIELD` OR (`LEVEL324 && py > 20`) | player | `0.85f` |
-| `wind_tunnel_ambience` | `LEVEL324 && py <= 20` | player | `0.85f` |
+| `infinite_grass_ambience` | `INFINITE_FIELD` OR (`LEVEL324 && py >= 20`) | player | `0.85f` |
+| `wind_tunnel_ambience` | `LEVEL324 && py < 20` | player | `0.85f` |
 | `fluorescent_light` | nearest lit non-copy `FLUORESCENT` `< 16m` | fixture `(x, y-0.5, z)` | `0.4f` |
 | `fluorescent_light2` | nearest lit non-copy `THIN`/`TINY` `< 15m` | fixture | `0.2f` |
 | `emergency_light_alarm` | nearest red `EMERGENCY_LIGHT` `< 80m` | fixture | `10.0f` |
@@ -207,7 +207,7 @@ Assert:
 3. Level 0 `blackoutCount > 2` re-rolls past `LightLevelBlackout` (max 2 natural blackouts).
 4. `Level0IntercomBasic` progression: `count<=1` → 50/50 `basic1/2` (`200t`), `==2` → `reversed` (`200t`), `>=3` → 100% `friend` (`800t`: `t=460` `FLICKER`, `t=528` `OFF` + `lights_out`, `t=656` `ON`), increments `intercomCount` every time.
 5. `Level0Music`: if `intercomCount > 2` plays `creepy_music1/2`/`far_crowd` (`980t`); else falls back to intercom (`200t`) and increments `intercomCount`.
-6. `Level2Warp` (`1200t`): sets `isWarping = true` AND advances `warpAngle = (tick * 0.03141592f * 0.002f) % 0.03141592f` into `WorldDayShaderChannel` (fixing upstream's missing sync!).
+6. `Level2Warp` (`1200t`): sets `isWarping = true` AND advances `warpAngle = (tick * 0.03141592f * 0.002f) % 0.03141592f` into `WorldDayShaderChannel`; when `isWarping` clears at `tick = 1200`, continues unwinding cleanly until `warpAngle == 0 || Math.abs(warpAngle - 0.03141592f * 0.5f) < 1e-5f` (`tick = 1250`, zero sine twist — exact `SPBRevampedClient.java:598-605` parity!) before resetting `warpTick = 0`!
 7. `PoolroomsSunset` (`200t`): advances `timeOfDay` by `+0.25f` (`0→0.25→0.5→0.75→0.0`), plays `sunset_transition` at `0.0`, `midnight_transition` at `0.25` & `0.5`, `sunset_transition_end` at `0.75`, smoothly interpolates `visualTimeOfDay` over `160t` (`8000ms`) via `easeInOutQuad`!
 8. `ScreechSoundEvent`: plays ONLY when zero players in L324 have `y > 60`.
 9. `/backroomsevent ambience` in Level 2 triggers `Level2Ambience` (NOT `Level1Ambience`!).
@@ -240,7 +240,7 @@ git commit -m "feat: implement WorldEventScheduler, all 12 upstream world events
 **Files:**
 - Create: `theback-plugin/src/main/java/com/theback/transitions/TransitionRoute.java`
 - Create: `theback-plugin/src/main/java/com/theback/transitions/TransitionService.java` (per-UUID claim lock + cooldown, all 9 transition routes — 8 active + opt-in L1→L324, solo vs fixed `party-mode`, `stuck_in_the_backrooms` gamerule check BEFORE inventory restore, L324 16 puddle coords, L324 wool teleporters!)
-- Create: `theback-plugin/src/main/java/com/theback/transitions/DeathAndVoidListener.java` (void rescue, keepInventory in Backrooms, `80t` auto-respawn at `lastDeathPos` preserving yaw/pitch, `0..8000ms` `youCantEscape` sequence: `t=0` invulnerable + vanish + `overlayState=2` + vanilla `\uE001` Title + `theback:noescape` vol `100.0f`; `t=6000ms` unvanish + `overlayState=6` entity `StaticTimer` + vanilla particle shimmer; `t=8000ms` clear!)
+- Create: `theback-plugin/src/main/java/com/theback/transitions/DeathAndVoidListener.java` (void rescue, keepInventory in Backrooms, `80t` auto-respawn at `lastDeathPos` preserving yaw/pitch — guarding `if (player.isDead()) player.spigot().respawn()` in case player clicked Respawn early! — `0..8000ms` `youCantEscape` sequence: `t=0` `setInvulnerable(true)` + vanish + `overlayState=2` + vanilla `\uE001` Title + `theback:noescape` vol `100.0f`; `t=6000ms` unvanish + **`setInvulnerable(false)`** + `overlayState=6` ramping `warpAngle` bits `0..7` linearly `0..255` over `40t` for exact one-shot entity `StaticTimer` + vanilla particle shimmer; `t=8000ms` clear `overlayState=0, warpAngle=0`; ALSO clear `setInvulnerable(false)` on `PlayerQuitEvent` / `onDisable()` so invulnerability NEVER leaks!)
 - Test: `theback-plugin/src/test/java/com/theback/transitions/TransitionServiceTest.java`
 
 **Interfaces:**
@@ -260,10 +260,10 @@ Assert EVERY transition predicate and destination formula:
 6. **InfGrass → Overworld:** `y > 57.5 && onGround`, delay `1`:
    - When `stuck_in_the_backrooms == true`: redirects to Level 0 `(0, 21, 0)` and **SessionStore backup is NOT consumed or restored**!
    - When `stuck_in_the_backrooms == false`: teleports to Overworld respawn/spawn FIRST, THEN restores backup!
-7. **L324 → InfGrass:** supporting block `red_dirt` `&& distSq((x,y,z),(0,65,0)) >= (exitRadius/3)^2`, delay `40`, dest `(0, 31, 0)`.
-8. **L324 → Poolrooms:** `y < 20 && distSq((x,z), any of 16 puddles) < 4.0`, delay `10`, dest `(16, 106, 16)`.
-9. **L324 wool teleporters:** `block(0,-3,0)==YELLOW_WOOL` → `y+64`; `block(0,-3,0)==RED_WOOL` → `y-64` (instant when `level324-green-wool-ramp=false`); `block(0,-2,0)==GREEN_WOOL` → glitch ramp `+4/t` (`glitchTimer = tick/30`, max `4.0`) + when `level324-green-wool-ramp=true` and `glitchTimer >= 3.0` → `y-65`!
-10. **Party mode fix:** With `party-mode = true` and 3 players in L0, ALL 3 transition to L1 (NOT only index `0`!).
+7. **L324 → InfGrass:** supporting block `red_dirt` `&& distSq((x,y,z),(0,65,0)) >= (exitRadius/3)^2`, delay `40` (ramps `glitchTimer = elapsed / 120.0f`, clears `glitchTimer = 0` on teleport!), dest `(0, 31, 0)`.
+8. **L324 → Poolrooms:** `y < 20 && distSq((x,z), any of 16 puddles) < 4.0`, delay `10` (ramps `glitchTimer = elapsed / 120.0f`, clears `glitchTimer = 0` on teleport!), dest `(16, 106, 16)`.
+9. **L324 wool teleporters:** `block(0,-3,0)==YELLOW_WOOL` → `y+64`; `block(0,-3,0)==RED_WOOL` → `y-64` (instant when `level324-green-wool-ramp=false`); `block(0,-2,0)==GREEN_WOOL` → glitch ramp `+4/t` (`glitchTimer = tick/30`, max `4.0`) + when `level324-green-wool-ramp=true` and `glitchTimer >= 3.0` → `y-65` and reset `glitchTimer = 0`!
+10. **Party mode fix:** With `party-mode = true` and 3 players in L0 (1 in stairwell chunk at `y=11`, 2 wandering in other chunks at `y=20`), ALL 3 transition to L1 — players in the triggering player's stairwell chunk keep their relative `(px - chunkStartX, py + 15, pz - chunkStartZ)` offset, while companions in other chunks land safely at **`targetLevel.spawnPos()`** (`(8, 21, 8)` in L1, `(0, 21, 0)` in L2 — NEVER `y = 35` above the ceiling!).
 
 - [ ] **Step 2: Implement `TransitionRoute`, `TransitionService`, and `DeathAndVoidListener`**
 - [ ] **Step 3: Run `TransitionServiceTest` and verify PASS**
