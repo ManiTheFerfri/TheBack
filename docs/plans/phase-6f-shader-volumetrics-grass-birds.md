@@ -62,7 +62,7 @@
 **Files:**
 - Create: `shaderpack/shaders/lib/grass_shells.glsl` (zero `.gsh`! Works identically on GL 4.3 Cinema & GL 4.1 Compat!)
 - Create: `shaderpack/shaders/lib/birds.glsl` (fixed **32-byte `vec4` stride** `BirdData`, fixing Bug #13!)
-- Create: `shaderpack/shaders/composite2.csh` (GL 4.3 double-buffered ping-pong boid simulation on `bufferObject.1 = 262144`: `birds[2][4096]`, reading strictly from `birds[readBuf]` and writing strictly to `birds[writeBuf]` where `readBuf = uint(frameCounter & 1)`, `writeBuf = readBuf ^ 1u` — 4096 birds across 4 flocks wrapped within 100m of player at `Y ∈ [50, 60]`, exact cohesion `1.0`, separation `-0.7`, alignment `1.0` using **neighbor's rotation** fixing upstream quirk, speed `0.01` InfField / `0.03` L324!)
+- Create: `shaderpack/shaders/composite2.csh` (GL 4.3 double-buffered ping-pong boid simulation on `bufferObject.1 = 262144`: `birds[2][4096]`, reading strictly from `birds[readBuf]` and writing strictly to `birds[writeBuf]` where `readBuf = birdParity & 1u`, `writeBuf = readBuf ^ 1u` driven by persistent `birdParity` toggled in `begin.csh` ONLY on Levels 5 & 6 — 4096 birds across 4 flocks wrapped within 100m of player at `Y ∈ [50, 60]`, exact cohesion `1.0`, separation `-0.7`, alignment `1.0` using **neighbor's rotation** fixing upstream quirk, speed `0.01` InfField / `0.03` L324!)
 - Create: `shaderpack/shaders/composite2.{vsh,fsh}` (runs Volumetrics + Shell 3D Grass + Boid Bird projection!)
 
 **Interfaces:**
@@ -106,7 +106,7 @@ layout(r8) uniform writeonly image2D birdMaskImg;
 ```
 - **In `composite2.csh` (`layout(local_size_x = 64) in;` + MANDATORY `const ivec3 workGroups = ivec3(64, 1, 1);` — NEVER omit `workGroups` or Iris launches 2M threads past `birds[4096]`!):**
   1. Early-return if `levelId != 5 && levelId != 6` or `idx >= 4096u`.
-  2. Select frame ping-pong indices: **`uint readBuf = uint(frameCounter & 1); uint writeBuf = readBuf ^ 1u;`** (never rely on a workgroup barrier across the 64-workgroup dispatch!).
+  2. Read persistent ping-pong parity from `EmitterBuffer` (`binding = 0`, toggled once per frame in single-threaded `begin.csh` **ONLY when `levelId == 5 || levelId == 6`**): **`uint readBuf = birdParity & 1u; uint writeBuf = readBuf ^ 1u;`** — never rely on `frameCounter & 1` (which drifts across non-bird dimension frames) or a workgroup barrier across the 64-workgroup dispatch!
   3. Read own state `BirdData self = birds[readBuf][idx]` (initializing lazily on first frame if `length(self.rotAndSeed.xyz) < 0.1`) and scan neighbor boids strictly from **`birds[readBuf][j]`** (4 flocks wrapped within 100m at `Y ∈ [50..60]`, cohesion `1.0`, separation `-0.7`, alignment `1.0` using `other.rotAndSeed.xyz`, speed `0.01` InfField / `0.03` L324).
   4. Write updated state strictly to **`birds[writeBuf][idx] = nextSelf;`** (zero cross-workgroup read/write races!).
   5. **Scatter-splat visible birds directly from `composite2.csh` into half-res `birdMaskImg` (`imageStore`)!** Project `nextSelf.posAndFlock.xyz - cameraPosition` via `gbufferProjection * gbufferModelView`; if inside frustum (`ndc ∈ [-1, 1]`), write `imageStore(birdMaskImg, pix + ivec2(dx, dy), vec4(1.0))` for a tiny 2×1 wing silhouette (`4,096` cheap compute threads total = `~0.03 ms`!).

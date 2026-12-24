@@ -126,9 +126,31 @@ WorldDayState decodeWorldDay(int wd, int wt) {
 
     #if USE_WORLDTIME_FALLBACK == 1
     int fbLevel = wt & 7;
-    if (wd == 0 && (fbLevel == 1 || fbLevel == 2 || fbLevel == 3 || fbLevel == 6)) {
+    if (wd == 0 && fbLevel >= 1 && fbLevel <= 6) {
+        s.levelId = fbLevel;
+        if (fbLevel == 4 || fbLevel == 5) {
+            // Sunlit Poolrooms (4) & Infinite Field (5): solar time intact, levelId preserved!
+            return s;
+        }
+        if (fbLevel == 3) {
+            // Level 2 dedicated layout: carries independent warpAngle (0..31) & glitchTimer (0..10)!
+            int payload = wt >> 3;
+            s.flashlightOn = ((payload & 1) != 0) || s.flashlightOn;
+            int l2ov = (payload >> 1) & 3;
+            s.overlayState = (l2ov == 3) ? 6 : l2ov;
+            int v = payload >> 3;
+            if (s.overlayState == 6) {
+                s.staticProgress = float(min(v, 255)) / 255.0;
+            } else {
+                int warpQ5  = v & 31;
+                int glitchQ = min(v >> 5, 10);
+                s.warpAngle  = (float(warpQ5) / 31.0) * 0.03141592;
+                s.glitchTime = float(glitchQ) / 10.0;
+            }
+            return s;
+        }
+        // Non-sunlit L0 (1), L1 (2), L324 (6): 10-bit base + aux in [0..22]
         int aux = (wt >> 10) & 31;
-        s.levelId      = fbLevel;
         s.lightState   = (wt >> 3) & 3;
         s.flashlightOn = (((wt >> 5) & 1) != 0) || s.flashlightOn;
         s.isCutscene   = ((wt >> 6) & 1) != 0;
@@ -137,10 +159,6 @@ WorldDayState decodeWorldDay(int wd, int wt) {
             s.cutsceneRollRad = radians((float(min(aux, 22)) / 22.0) * 360.0 - 180.0);
         } else if (s.overlayState == 6) {
             s.staticProgress = float(min(aux, 22)) / 22.0;
-        } else if (s.levelId == 3 && aux <= 15) {
-            s.warpAngle = (float(aux) / 15.0) * 0.03141592;
-        } else if (s.levelId == 3) {
-            s.glitchTime = float(min(aux, 22) - 15) / 7.0;
         } else if (aux <= 15) {
             s.glitchTime = float(aux) / 15.0;
         } else {
@@ -218,7 +236,7 @@ git commit -m "feat(shaders): implement Phase 6A Core-profile skeleton, worldDay
 ## Phase 6A Test Gate
 
 1. `node shaderpack/build-shaders.mjs && node --test shaderpack/test/properties.test.mjs && pwsh -File tools/glsl-matrix-check.ps1` → exits `0` (`0 errors, 0 warnings` across all profiles and packaged entry stubs).
-2. `(Get-ChildItem -Path shaderpack/shaders -Recurse -File | Select-String -Pattern "gl_Vertex|gl_ModelViewMatrix|gl_MultiTexCoord|ftransform|gl_FragColor").Count` → equals `0`.
+2. `(Get-ChildItem -Path shaderpack/shaders -Recurse -File | Select-String -Pattern "\b(gl_Vertex|gl_ModelViewMatrix|gl_MultiTexCoord\d*|ftransform|gl_FragColor)\b").Count` → equals `0` (word boundaries `\b` reject legacy `gl_Vertex` while allowing Core `gl_VertexID`!).
 3. Live Iris `1.21.11` (`-Dshaders.debug.save=true`) loads cleanly and survives 3× `R` live-reload with zero errors in `logs/latest.log`.
 
 ## Phase 6A Review Gate

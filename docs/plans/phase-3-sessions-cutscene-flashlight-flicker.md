@@ -68,16 +68,28 @@ class WorldDayCodecTest {
     }
 
     @Test
-    void roundTripsSymmetricFallbackWorldTimeOnNonSunlitLevels() {
-        var l2 = new PlayerShaderState().levelId(3).lightState(1).flashlightOn(true).warpAngle(0.02f);
-        int wt = WorldDayCodec.encodeFallbackWorldTime(l2);
-        assertTrue(wt >= 0 && wt < 24000 && (wt & 7) == 3);
-        var dec = WorldDayCodec.decodeFallbackWorldTime(wt);
-        assertEquals(3, dec.levelId());
-        assertEquals(1, dec.lightState());
-        assertTrue(dec.flashlightOn());
-        assertEquals(0.02f, dec.warpAngle(), 0.0025f);
+    void roundTripsSymmetricFallbackWorldTimeAcrossAllSixLevelsIncludingL2Overlap() {
+        // Level 2 simultaneous warpAngle + exit glitch overlap (independent!)
+        var l2 = new PlayerShaderState().levelId(3).flashlightOn(true).warpAngle(0.02f).glitchTimer(0.6f);
+        int wtL2 = WorldDayCodec.encodeFallbackWorldTime(l2);
+        assertTrue(wtL2 >= 0 && wtL2 < 24000 && (wtL2 & 7) == 3);
+        var decL2 = WorldDayCodec.decodeFallbackWorldTime(wtL2);
+        assertEquals(3, decL2.levelId());
+        assertTrue(decL2.flashlightOn());
+        assertEquals(0.02f, decL2.warpAngle(), 0.0012f);
+        assertEquals(0.6f, decL2.glitchTimer(), 0.11f);
 
+        // Sunlit levels preserve BOTH levelId (4=Poolrooms, 5=InfField) AND solar time!
+        int wtPool = WorldDayCodec.encodeFallbackWorldTime(new PlayerShaderState().levelId(4).poolroomsTimeOfDay(0.25f));
+        assertEquals(4, wtPool & 7);
+        assertEquals(12004, wtPool);
+        assertEquals(4, WorldDayCodec.decodeFallbackWorldTime(wtPool).levelId());
+        int wtInf = WorldDayCodec.encodeFallbackWorldTime(new PlayerShaderState().levelId(5));
+        assertEquals(5, wtInf & 7);
+        assertEquals(6005, wtInf);
+        assertEquals(5, WorldDayCodec.decodeFallbackWorldTime(wtInf).levelId());
+
+        // L0 cutscene roll + L2 respawn staticProgress
         var cs = new PlayerShaderState().levelId(1).isCutscene(true).cutsceneRollDeg(83.0f);
         var decCs = WorldDayCodec.decodeFallbackWorldTime(WorldDayCodec.encodeFallbackWorldTime(cs));
         assertTrue(decCs.isCutscene());
@@ -86,7 +98,7 @@ class WorldDayCodecTest {
         var st = new PlayerShaderState().levelId(3).overlayState(6).staticProgress(0.5f);
         var decSt = WorldDayCodec.decodeFallbackWorldTime(WorldDayCodec.encodeFallbackWorldTime(st));
         assertEquals(6, decSt.overlayState());
-        assertEquals(0.5f, decSt.staticProgress(), 0.05f);
+        assertEquals(0.5f, decSt.staticProgress(), 0.01f);
     }
 
     @Test
@@ -132,9 +144,31 @@ return (b07 & 0xFF)
     | ((s.isCutscene() ? 1 : 0) << 19)
     | ((s.levelId() & 0x07) << 20);
 ```
-Exact symmetric fallback encoder `WorldDayCodec.encodeFallbackWorldTime(PlayerShaderState s)` (used for non-sunlit levels `levelId ∈ {1, 2, 3, 6}` when `worldDayCrossVersion == "FALLBACK_WORLDTIME_NON_SUNLIT"`, producing `worldTime ∈ [0..23551] < 24000` with `(worldTime & 7) ∈ {1, 2, 3, 6}` so it NEVER collides with sunlit Poolrooms/InfField `worldTime & 7 == 0`!):
+Exact symmetric fallback encoder `WorldDayCodec.encodeFallbackWorldTime(PlayerShaderState s)` (used across ALL 6 Backrooms levels when `worldDayCrossVersion == "FALLBACK_WORLDTIME_NON_SUNLIT"`, producing `worldTime ∈ [0..23995] < 24000` with `(worldTime & 7) == s.levelId()` so every level `1..6` is uniquely identified!):
 ```java
-int packed10 = (s.levelId() & 0x07)
+int lvl = s.levelId() & 0x07;
+if (lvl == 4) { // Poolrooms: preserve solar time + embed levelId=4 in low 3 bits (<0.06 deg delta)
+    int solar = Math.floorMod(Math.round(s.poolroomsTimeOfDay() * 24000f) + 6000, 24000);
+    return (solar & ~7) | 4;
+}
+if (lvl == 5) { // Infinite Field: fixed Noon + embed levelId=5 in low 3 bits
+    return (6000 & ~7) | 5; // 6005
+}
+if (lvl == 3) { // Level 2: dedicated layout carrying BOTH warpAngle & glitchTimer independently!
+    int l2ov = switch (s.overlayState()) { case 1 -> 1; case 2 -> 2; case 6 -> 3; default -> 0; };
+    int v;
+    if (l2ov == 3) {
+        v = Math.clamp(Math.round(Math.clamp(s.staticProgress(), 0f, 1f) * 255.0f), 0, 255);
+    } else {
+        int warpQ5  = Math.clamp(Math.round((Math.clamp(s.warpAngle(), 0f, 0.03141592f) / 0.03141592f) * 31.0f), 0, 31);
+        int glitchQ = Math.clamp(Math.round(Math.clamp(s.glitchTimer(), 0f, 1f) * 10.0f), 0, 10);
+        v = (glitchQ << 5) | warpQ5; // 0..351 <= 374
+    }
+    int payload = (s.flashlightOn() ? 1 : 0) | (l2ov << 1) | (v << 3); // max 2815 <= 2999
+    return (payload << 3) | 3; // max 22523 < 24000
+}
+// Non-sunlit levels L0 (1), L1 (2), L324 (6): 10-bit base + aux in [0..22]
+int packed10 = lvl
     | ((s.lightState() & 0x03) << 3)
     | ((s.flashlightOn() ? 1 : 0) << 5)
     | ((s.isCutscene() ? 1 : 0) << 6)
@@ -144,14 +178,10 @@ if (s.isCutscene()) {
     aux = Math.clamp(Math.round(((s.cutsceneRollDeg() + 180.0f) / 360.0f) * 22.0f), 0, 22);
 } else if (s.overlayState() == 6) {
     aux = Math.clamp(Math.round(Math.clamp(s.staticProgress(), 0f, 1f) * 22.0f), 0, 22);
-} else if (s.levelId() == 3 && s.glitchTimer() <= 0.001f) {
-    aux = Math.clamp(Math.round((Math.clamp(s.warpAngle(), 0f, 0.03141592f) / 0.03141592f) * 15.0f), 0, 15);
-} else if (s.levelId() == 3) {
-    aux = 15 + Math.clamp(Math.round(Math.clamp(s.glitchTimer(), 0f, 1f) * 7.0f), 1, 7);
 } else if (s.glitchTimer() <= 1.0f) {
     aux = Math.clamp(Math.round(Math.max(0f, s.glitchTimer()) * 15.0f), 0, 15);
 } else {
-    aux = 15 + Math.clamp(Math.round(((Math.min(4.0f, s.glitchTimer()) - 1.0f) / 3.0f) * 7.0f), 0, 7);
+    aux = 15 + Math.clamp(Math.round(((Math.min(4.0f, s.glitchTimer()) - 1.0f) / 3.0f) * 7.0f), 1, 7);
 }
 return (aux << 10) | packed10; // max = (22 << 10) | 1023 = 23551 < 24000
 ```
@@ -160,9 +190,7 @@ In `WorldDayShaderChannel`:
 - Any `theback:*` world (`levelId ∈ 1..6`):
   - **`timeOfDay`** = `(levelId == 4) ? Math.floorMod(Math.round(poolroomsTimeOfDay * 24000f) + 6000, 24000) : 6000;` (the `+6000` offset maps Poolrooms Noon `0.0` → MC Noon `6000`, Sunset `0.25` → `12000`, Midnight `0.50` → `18000`, Sunrise `0.75` → `0`, aligning Iris `shadowModelView` with `PoolroomsDayCycle`!).
   - If `worldDayCrossVersion == "NATIVE_WORLDDAY"`: `player.setPlayerTime(WorldDayCodec.toPlayerTimeTicks(encodedDay, timeOfDay), false);`.
-  - If `worldDayCrossVersion == "FALLBACK_WORLDTIME_NON_SUNLIT"`:
-    - On sunlit levels (`levelId == 4 || levelId == 5`): mask `timeOfDay = timeOfDay & ~7;` (guarantees `worldTime & 7 == 0`, `< 0.03%` sun-angle delta!) and send `WorldDayCodec.toPlayerTimeTicks(encodedDay, timeOfDay)`.
-    - On non-sunlit levels (`levelId ∈ {1, 2, 3, 6}`): send `WorldDayCodec.toPlayerTimeTicks(encodedDay, WorldDayCodec.encodeFallbackWorldTime(state))` — native clients with intact `worldDay != 0` read full 23-bit `worldDay`, while any Via-stripped client receiving `worldDay == 0` decodes the exact symmetric `worldTime` fallback in Phase 6A's `worldday_decode.glsl`!
+  - If `worldDayCrossVersion == "FALLBACK_WORLDTIME_NON_SUNLIT"`: send `WorldDayCodec.toPlayerTimeTicks(encodedDay, WorldDayCodec.encodeFallbackWorldTime(state))` for ALL 6 Backrooms levels (`1..6`) — native clients with intact `worldDay != 0` read full 23-bit `worldDay`, while any Via-stripped client receiving `worldDay == 0` decodes the exact symmetric `worldTime` fallback in Phase 6A's `worldday_decode.glsl` (including sunlit Poolrooms `4` and Infinite Field `5` with solar time intact, and independent L2 `warpAngle` + `glitchTimer`)!
 - In `MultiPackDeliveryListener`: map protocol version (`>= 773` `1.21.9+` → `v1_21_9_plus`, `769..772` `1.21.4..1.21.8` → `v1_21_4_to_8`, `<= 768` `1.21.0..1.21.3` → `Legacy` + BetterModel legacy pack if configured) and send via `player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(list).replace(false).required(config.requirePack()).build())`.
 
 - [ ] **Step 3: Run `WorldDayCodecTest` and verify PASS**
@@ -192,46 +220,50 @@ git commit -m "feat: implement 23-bit worldDay shader channel with symmetric wor
 **Files:**
 - Create: `theback-plugin/src/main/java/com/theback/session/SessionState.java` (`enum { ENTERING_FALL, ACTIVE, RESTORING, ESCAPED }`)
 - Create: `theback-plugin/src/main/java/com/theback/session/InventorySnapshot.java` (`byte[]` binary serialization via Paper `ItemStack.serializeAsBytes()` / `deserializeBytes()` for `main[36]`, `armor[4]`, `offhand[1]`, `extraContents`, `level`, `exp`, `health`, `foodLevel`, `saturation`)
-- Create: `theback-plugin/src/main/java/com/theback/session/PlayerSession.java` (`record PlayerSession(UUID playerId, UUID sessionId, SessionState state, InventorySnapshot snapshot)`)
-- Create: `theback-plugin/src/main/java/com/theback/session/SessionStore.java` (atomic file save `sessions/<uuid>.bin.tmp` → `Files.move(..., ATOMIC_MOVE, REPLACE_EXISTING)`, in-memory map hydrated on boot)
+- Create: `theback-plugin/src/main/java/com/theback/session/PlayerSession.java` (`record PlayerSession(UUID playerId, UUID sessionId, SessionState state, InventorySnapshot snapshot, EscapeTarget escapeTarget)` where `EscapeTarget` stores the Overworld world name + `(x, y, z, yaw, pitch)` once transitioning to `RESTORING`!)
+- Create: `theback-plugin/src/main/java/com/theback/session/PlayerDataDurabilityVerifier.java` (reads `<mainWorld>/playerdata/<uuid>.dat` via Phase 2's `NbtReader` and confirms BOTH `PublicBukkitValues["theback:restored_session_id"] == sessionId` AND `Dimension == minecraft:overworld` — because Paper's `player.saveData()` returns `void` and silently swallows write errors or disabled player-data saving!)
+- Create: `theback-plugin/src/main/java/com/theback/session/SessionStore.java` (atomic file save `sessions/<uuid>.bin.tmp` with `FileChannel.force(true)` → `Files.move(..., ATOMIC_MOVE, REPLACE_EXISTING)`, in-memory map hydrated on boot)
 - Create: `theback-plugin/src/main/java/com/theback/command/GimmeMyInventoryBackCommand.java` (fixes upstream's early-`return` bug so ALL targets in selector receive their saved inventory!)
 - Test: `theback-plugin/src/test/java/com/theback/session/SessionStoreTest.java`
 
 **Interfaces:**
-- Consumes: Plugin data folder (`plugins/TheBack/sessions/`).
+- Consumes: Plugin data folder (`plugins/TheBack/sessions/`), `NbtReader` (Phase 2).
 - Produces:
   - `boolean stashIfAbsent(UUID, InventorySnapshot, SessionState)` (idempotent — generates unique `sessionId`, NEVER overwrites an existing Overworld backup if player re-enters or restarts!)
   - `Optional<PlayerSession> get(UUID)`
   - `void markState(UUID, SessionState)`
-  - `Optional<PlayerSession> beginRestore(UUID)` (atomically transitions `ACTIVE`/`ENTERING_FALL` → `RESTORING` on disk while **retaining** `sessions/<uuid>.bin` and blocking concurrent restore attempts in-memory!)
-  - `void completeRestoreAndDelete(UUID playerId, UUID sessionId)` (deletes `sessions/<uuid>.bin` ONLY AFTER player inventory + PDC `theback:restored_session_id = sessionId` have been flushed durably via `player.saveData()`!)
+  - `Optional<PlayerSession> beginRestore(UUID, EscapeTarget overworldDest)` (atomically transitions `ACTIVE`/`ENTERING_FALL` → `RESTORING` + persists `overworldDest` on disk while **retaining** `sessions/<uuid>.bin` and blocking concurrent restore attempts in-memory!)
+  - `boolean completeRestoreIfDurable(UUID playerId, UUID sessionId, PlayerDataDurabilityVerifier verifier)` (deletes `sessions/<uuid>.bin` **IF AND ONLY IF** `verifier.isRestoredDurablyOnDisk(playerId, sessionId)` returns `true`!)
 
 **Upstream References:** `PlayerComponent.java:365-390` (upstream armor/offhand overwrite bug), `GimmeMyInventoryBack.java:28-36`, `project.md` §7.3, §12.
 
 - [ ] **Step 1: Write failing test `SessionStoreTest.java`**
 
 Assert (using temp dir, pure binary payloads without needing full CraftBukkit server):
-1. Round-trip preserves `sessionId`, `main`, `armor`, AND `offhand` separately (explicit regression test for upstream's armor-overwrites-offhand bug!).
+1. Round-trip preserves `sessionId`, `escapeTarget`, `main`, `armor`, AND `offhand` separately (explicit regression test for upstream's armor-overwrites-offhand bug!).
 2. Calling `stashIfAbsent` a second time for an already `ACTIVE` or `RESTORING` UUID does NOT overwrite the original Overworld backup (prevents wiping saved items on L0 re-entry / `stuck_in_the_backrooms`!).
 3. Reloading a fresh `SessionStore` instance from the same directory restores all `ACTIVE`, `ENTERING_FALL`, and `RESTORING` sessions identically (simulating server crash/restart!).
-4. **2-phase crash-safe & dupe-proof restore test:**
-   - `beginRestore(uuid)` marks session `RESTORING` on disk while **keeping `sessions/<uuid>.bin` present**; a concurrent second `beginRestore(uuid)` returns `Optional.empty()`.
-   - Simulating a crash BEFORE `player.saveData()` completes: reloading `SessionStore` from disk still finds the `RESTORING` session intact, and `retryPendingRestore(uuid, pdcRestoredSessionId = null)` yields the snapshot for recovery!
-   - Simulating a crash AFTER `player.saveData()` wrote `pdcRestoredSessionId == session.sessionId()` (but before `.bin` delete): `retryPendingRestore(uuid, pdcRestoredSessionId = session.sessionId())` deletes the stale `.bin` and returns `Optional.empty()` (**ZERO item duplication!**).
-   - Normal completion: `completeRestoreAndDelete(uuid, session.sessionId())` deletes `sessions/<uuid>.bin` cleanly!
+4. **2-phase crash-safe, verified-durability & destination-checked restore tests:**
+   - `beginRestore(uuid, overworldDest)` marks session `RESTORING` on disk while **keeping `sessions/<uuid>.bin` present**; a concurrent second `beginRestore(...)` returns `Optional.empty()`.
+   - **Silent `saveData()` failure test (CRITICAL):** When `saveData()` returns normally WITHOUT writing `<uuid>.dat` (`verifier.isRestoredDurablyOnDisk(...) == false`), `completeRestoreIfDurable(...)` returns `false` and **RETAINS `sessions/<uuid>.bin` on disk** (backup is NEVER deleted until `.dat` is proven durable!).
+   - **Destination-check on rejoin recovery test:** If a player rejoins with a `RESTORING` session while still inside a Backrooms world and the Overworld teleport fails (`inOverworld == false`), recovery **aborts without restoring inventory inside Backrooms and retains `sessions/<uuid>.bin`**!
+   - Simulating a crash AFTER `.dat` durably persisted `pdcRestoredSessionId == session.sessionId()` (but before `.bin` delete): after confirming player is in `NORMAL`, `retryPendingRestore(...)` sees matching `sessionId`, confirms durability, deletes stale `.bin`, and returns `Optional.empty()` (**ZERO item duplication!**).
+   - Normal completion: once `verifier` confirms `<uuid>.dat` holds `theback:restored_session_id == sessionId` and `minecraft:overworld`, `completeRestoreIfDurable(...)` deletes `sessions/<uuid>.bin` and returns `true`!
 
-- [ ] **Step 2: Implement `SessionState`, `InventorySnapshot`, `PlayerSession`, `SessionStore`, and `GimmeMyInventoryBackCommand`**
+- [ ] **Step 2: Implement `SessionState`, `InventorySnapshot`, `PlayerSession`, `PlayerDataDurabilityVerifier`, `SessionStore`, and `GimmeMyInventoryBackCommand`**
 
-Critical lifecycle rules (2-Phase Crash-Safe & Dupe-Proof Restore Protocol):
+Critical lifecycle rules (2-Phase Verified-Durability & Dupe-Proof Restore Protocol):
 - **Quit in Backrooms:** Do NOT restore inventory or delete session! Leave session `ACTIVE` on disk; on rejoin in a `theback:*` world, player resumes seamlessly.
 - **Quit during `ENTERING_FALL`:** On rejoin, cleanly complete placement at Level 0 `(1.5, 22, 1.5)`, `SURVIVAL`, grant `flashlight_off`, transition session to `ACTIVE`.
 - **Server shutdown (`onDisable`):** Flush all dirty sessions atomically; NEVER dump Overworld items onto players still inside Backrooms.
 - **Escape (`InfGrass → Overworld` or `/spb leave`):**
   1. Check `stuck_in_the_backrooms` FIRST; if `false`, teleport to Overworld FIRST and verify `player.getWorld().getEnvironment() == NORMAL`.
-  2. Call `beginRestore(uuid)` → atomically persists `SessionState.RESTORING` to disk (keeping the backup file intact!) and blocks any concurrent restore call.
-  3. Check player PDC `theback:restored_session_id`: if `!session.sessionId().toString().equals(pdcVal)`: restore `main`, `armor`, `offhand`, `exp`, `health`, `food`, write `session.sessionId().toString()` into player PDC `theback:restored_session_id`, and call **`player.saveData()`** to flush the player's `.dat` durably to disk!
-  4. ONLY AFTER `player.saveData()` succeeds, call `completeRestoreAndDelete(uuid, session.sessionId())` to delete `sessions/<uuid>.bin`!
-- **Crash recovery on `PlayerJoinEvent`:** if `get(uuid)` is in `SessionState.RESTORING`, compare player PDC `theback:restored_session_id` against `session.sessionId()` — if already equal, delete the stale `.bin` without re-granting items; if not equal, execute steps 3–4 cleanly so zero items can be lost OR duplicated on a mid-restore crash!
+  2. Call `beginRestore(uuid, escapeTarget)` → atomically persists `SessionState.RESTORING` + `escapeTarget` to disk (keeping the backup file intact!) and blocks any concurrent restore call.
+  3. Check player PDC `theback:restored_session_id`: if `!session.sessionId().toString().equals(pdcVal)`: restore `main`, `armor`, `offhand`, `exp`, `health`, `food`, write `session.sessionId().toString()` into player PDC `theback:restored_session_id`, and call `player.saveData()`.
+  4. Call **`completeRestoreIfDurable(uuid, session.sessionId(), verifier)`**, which reads `<mainWorld>/playerdata/<uuid>.dat` via `NbtReader` and deletes `sessions/<uuid>.bin` **ONLY IF** the on-disk `.dat` confirms `PublicBukkitValues["theback:restored_session_id"] == sessionId` AND `Dimension == minecraft:overworld`! If `saveData()` returned without writing (e.g. player-data saving disabled or swallowed IO error), log a severe warning, **retain `sessions/<uuid>.bin`**, and re-run `completeRestoreIfDurable` on `WorldSaveEvent` / `PlayerQuitEvent` / next join!
+- **Crash recovery on `PlayerJoinEvent`:** if `get(uuid)` is in `SessionState.RESTORING`:
+  1. **FIRST verify destination:** if `player.getWorld().getEnvironment() != NORMAL`, teleport player to `session.escapeTarget()` (falling back to Overworld spawn) and re-check `player.getWorld().getEnvironment() == NORMAL`. If the teleport is cancelled or fails, **STOP immediately — do NOT restore inventory inside Backrooms and do NOT delete `sessions/<uuid>.bin`!**
+  2. Once confirmed in `NORMAL`: if player PDC `theback:restored_session_id` already equals `session.sessionId()`, run `completeRestoreIfDurable(...)` (deletes stale `.bin` once on-disk `.dat` confirms `sessionId` — zero duplication!); otherwise run steps 3–4 cleanly!
 
 - [ ] **Step 3: Run `SessionStoreTest` and verify PASS**
 
@@ -249,7 +281,7 @@ git commit -m "feat: implement crash-safe 2-phase binary SessionStore and multi-
 
 **Task Review Checklist:**
 - [ ] `armor` and `offhand` are serialized under distinct fields (never overwritten).
-- [ ] Backup `.bin` is retained in `RESTORING` state until `player.saveData()` flushes inventory + PDC `theback:restored_session_id`, guaranteeing both crash-retry recovery and zero duplication!
+- [ ] Backup `.bin` is retained in `RESTORING` state until `PlayerDataDurabilityVerifier` confirms `<uuid>.dat` on disk contains `theback:restored_session_id == sessionId` + `minecraft:overworld`, and `PlayerJoinEvent` recovery verifies the Overworld teleport before restoring or deleting!
 - [ ] `/gimmmiemyinventoryback` loops over ALL target players (does not `return 1` on the first player).
 
 ---

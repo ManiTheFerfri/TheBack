@@ -31,7 +31,7 @@ struct Emitter {
 
 layout(std430, binding = 0) buffer EmitterBuffer {
     uint emitterCount;
-    uint _pad0;
+    uint birdParity;          // Persistent ping-pong parity toggled in begin.csh ONLY on Levels 5/6!
     uint _pad1;
     uint _pad2;
     vec4 laggedFlashlightDir; // xyz = persistent exponential-slerped flashlight world dir, w = initialized flag (1.0)
@@ -44,6 +44,7 @@ layout(std430, binding = 0) buffer EmitterBuffer {
 
 1. **`begin.csh` (`layout(local_size_x = 1) in;` + MANDATORY `const ivec3 workGroups = ivec3(1, 1, 1);`!):**
    - Resets `emitterCount = 0u;` every frame before `shadow.vsh` runs.
+   - Toggles `birdParity` **ONLY when `levelId == 5 || levelId == 6`**: `if (levelId == 5 || levelId == 6) { birdParity ^= 1u; }` — guarantees Phase 6F's double-buffered `composite2.csh` ALWAYS reads the last-written bird buffer even after returning from an even/odd number of frames in another dimension!
    - Updates persistent `laggedFlashlightDir` cleanly using `vec3 camFwd = normalize((gbufferModelViewInverse * vec4(0.0, 0.0, -1.0, 0.0)).xyz);`:
      ```glsl
      if (laggedFlashlightDir.w < 0.5) {

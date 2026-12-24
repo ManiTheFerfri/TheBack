@@ -94,7 +94,7 @@ Assert:
    - `carpet_block`: walking → `theback:carpet_walk` (`vol=0.15f`); sprinting → `theback:carpet_run` (`vol=1.0f`).
    - `concrete6`, `pool_tiles`, `road`, `floor_tiling`, `pavement`, `slope`, `new_stairs`, `double_sided_shelf`: walking → `theback:concrete_walk` (`0.15f`); sprinting → `theback:concrete_run` (`1.0f`).
    - `dirt`, `red_dirt`: walking → `theback:grass_walk` (`0.15f`); sprinting → `theback:grass_run` (`1.0f`).
-   - Overworld wooden blocks (`OAK_PLANKS`, `OAK_LOG`, etc.) & copper blocks (whose client `minecraft:block.wood.step` / `minecraft:block.copper.step` were muted in `assets/minecraft/sounds.json`): replays the separate audible events **`theback:vanilla_wood_step`** / **`theback:vanilla_copper_step`** (`vol=0.15f, pitch=1.0f`, defined in `assets/theback/sounds.json` referencing vanilla `minecraft:step/wood1..6` and `minecraft:block/copper/step1..6`) so Overworld wood & copper footsteps remain 100% audible!
+   - **Non-Backrooms worlds (`!LevelManager.isBackroomsWorld(world)` — Overworld, Nether, End, etc.):** wooden blocks (`OAK_PLANKS`, `OAK_LOG`, etc.) & copper blocks (whose client `minecraft:block.wood.step` / `minecraft:block.copper.step` were muted globally in `assets/minecraft/sounds.json`) broadcast (`world.playSound(...)`) the separate audible events **`theback:vanilla_wood_step`** / **`theback:vanilla_copper_step`** (`vol=0.15f, pitch=1.0f`) at the step position for **BOTH players AND moving non-player living entities within 16m of players** (tracked every 2 ticks via `walkDistance` delta) so wood & copper footsteps remain audible for all entities across all non-Backrooms worlds!
 
 - [ ] **Step 2: Implement `FootstepManager`, `BackroomsItems`, `CrateLootTable`, and `CrateStore`**
 
@@ -120,7 +120,7 @@ git commit -m "feat: implement Overworld-safe footsteps, backshroom/canned_food 
 **Task Review Checklist:**
 - [ ] `backshroom` crate drops are `1..3` (never `0`!).
 - [ ] Walking volume is `0.15f`, sprinting volume is `1.0f`, swim adds `+0.1f`.
-- [ ] Overworld wooden & copper blocks replay unmuted `theback:vanilla_wood_step` / `theback:vanilla_copper_step` cleanly; Backrooms floors never double-play.
+- [ ] Non-Backrooms wooden & copper footsteps broadcast unmuted `theback:vanilla_wood_step` / `theback:vanilla_copper_step` for players and nearby living entities across Overworld/Nether/End; Backrooms floors never double-play.
 
 ---
 

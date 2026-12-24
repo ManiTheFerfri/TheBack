@@ -75,7 +75,7 @@ git commit -m "feat(shaders): build Compat GL4.1 pack, Iris presets, and full du
 - Create: `docs/visual-qa-matrix.md`
 - Create: `docs/screenshots/phase-6/` (real Iris `1.21.11` screenshots from BOTH `Cinema-GL43` and `Compat-GL41`, launched with `-Dshaders.debug.save=true`!)
 
-- [ ] **Step 1: Capture and verify ALL 16 mandatory real-client scenes in BOTH `Cinema-GL43` AND `Compat-GL41` (`32` pack-specific captures total, matching `project.md:803-805`!)**
+- [ ] **Step 1: Capture and verify ALL 17 mandatory real-client scenes in BOTH `Cinema-GL43` AND `Compat-GL41` (`34` pack-specific captures total, matching `project.md:803-805`!)**
 
 Every row in `docs/visual-qa-matrix.md` must have two columns — **`Cinema-GL43` (`docs/screenshots/phase-6/cinema/<file>`)** AND **`Compat-GL41` (`docs/screenshots/phase-6/compat/<file>`)** — confirming pack-specific visual correctness, live `R` reload, and `0` Iris errors in `logs/latest.log` for BOTH packs:
 1. `01-overworld-clean.png` — Overworld untouched (no VHS, no corrupted blocks)
@@ -92,8 +92,9 @@ Every row in `docs/visual-qa-matrix.md` must have two columns — **`Cinema-GL43
 12. `11-inffield-grass-birds-fog.png` — Shell-raymarched green 3D grass + white fog + SSBO boid birds (`Cinema`) / procedural sky-flock birds (`Compat`)
 13. `12-level324-cones-puddles-grass.png` — 9 gas-station cones + ground haze + rust 3D grass excluding road & gas station + dry interior
 14. `13-level324-lightning-flash.png` — Lightning bolt bypassing black distance fog (`lightningBoltPosition.w > 0.5`)
-15. `14-respawn-youcantescape-static.png` — `you_cant_escape.png` RGB split + entity `StaticTimer` on local player model
-16. `15-skinwalker-jumpscare.png` — `CreepyFace1` / `CreepyFace2` + flash
+15. `14a-respawn-youcantescape.png` — Respawn `you_cant_escape.png` RGB split overlay (`overlayState == 2`, `t ∈ [0..6000ms]`)
+16. `14b-respawn-entity-static.png` — Local player model `StaticTimer` materialization after overlay clears (`overlayState == 6`, `t ∈ [6000..8000ms]`)
+17. `15-skinwalker-jumpscare.png` — `CreepyFace1` / `CreepyFace2` + flash
 
 - [ ] **Step 2: Commit Visual QA Matrix & Screenshots**
 
@@ -102,11 +103,11 @@ git add docs/visual-qa-matrix.md docs/screenshots/phase-6/
 git commit -m "docs: record verified Phase 6 Iris 1.21.11 Cinema GL4.3 and Compat GL4.1 Visual QA matrix"
 ```
 
-**Task Test:** `Test-Path docs/visual-qa-matrix.md` AND `(Get-ChildItem docs/screenshots/phase-6/cinema/*.png).Count -ge 16` AND `(Get-ChildItem docs/screenshots/phase-6/compat/*.png).Count -ge 16`.
+**Task Test:** `Test-Path docs/visual-qa-matrix.md` AND `(Get-ChildItem docs/screenshots/phase-6/cinema/*.png).Count -ge 17` AND `(Get-ChildItem docs/screenshots/phase-6/compat/*.png).Count -ge 17`.
 
 **Task Review Checklist:**
-- [ ] All 16 scenes are captured and verified independently for BOTH `Cinema-GL43` (`cinema/`) AND `Compat-GL41` (`compat/`) (`>= 32` real Iris `1.21.11` screenshots total, zero fabricated claims!).
-- [ ] Sunset (`10a-poolrooms-sunset.png`) and midnight (`10b-poolrooms-midnight.png`) have separate verified captures in both packs.
+- [ ] All 17 scenes are captured and verified independently for BOTH `Cinema-GL43` (`cinema/`) AND `Compat-GL41` (`compat/`) (`>= 34` real Iris `1.21.11` screenshots total, zero fabricated claims!).
+- [ ] Sunset (`10a`) vs midnight (`10b`), and `you_cant_escape` (`14a`, state 2) vs entity `StaticTimer` (`14b`, state 6), all have separate verified captures in both packs.
 - [ ] Every scene verified with zero `Iris` errors in `logs/latest.log` (`-Dshaders.debug.save=true`), and `R` live-reload works cleanly on both packs.
 
 ---
@@ -115,10 +116,10 @@ git commit -m "docs: record verified Phase 6 Iris 1.21.11 Cinema GL4.3 and Compa
 
 1. `node shaderpack/build-shaders.mjs && node --test shaderpack/test/*.test.mjs && pwsh -File tools/glsl-matrix-check.ps1` → exits `0` (`0 errors, 0 warnings` across both source matrix and packaged zips).
 2. Both `TheBack-Shaders-Cinema-GL43.zip` and `TheBack-Shaders-Compat-GL41.zip` are `< 15 MB`.
-3. `(Get-ChildItem docs/screenshots/phase-6/cinema/*.png).Count -ge 16` AND `(Get-ChildItem docs/screenshots/phase-6/compat/*.png).Count -ge 16`.
+3. `(Get-ChildItem docs/screenshots/phase-6/cinema/*.png).Count -ge 17` AND `(Get-ChildItem docs/screenshots/phase-6/compat/*.png).Count -ge 17`.
 
 ## Phase 6H Review Gate
 
-- [ ] All 16 scenes × 2 packs (`32` cells) in `docs/visual-qa-matrix.md` are verified with real Iris `1.21.11` screenshots (`-Dshaders.debug.save=true` clean, live `R` reload clean!).
+- [ ] All 17 scenes × 2 packs (`34` cells) in `docs/visual-qa-matrix.md` are verified with real Iris `1.21.11` screenshots (`-Dshaders.debug.save=true` clean, live `R` reload clean!).
 - [ ] Zero invented CRT scanlines, tracking bars, or dark vignette active by default.
 - [ ] All 17 upstream shader bugs in `project.md` §11.6 match their exact documented ruling.

@@ -54,7 +54,7 @@ if ($LASTEXITCODE -ne 0 -or $upstreamHead -ne "0c46c8301fc512c318ac93e23b669355b
 Write-Host "ENV_OK: $javaVer | Node $nodeVer | $glslVer | upstream=$upstreamHead"
 ```
 
-Create matching POSIX `tools/check-env.sh` (`#!/usr/bin/env bash`, `set -euo pipefail`, verifying `java -version` `25.`, `node -v` `v24.`, `command -v glslangValidator` + non-empty `glslangValidator --version`, and `upstream` `HEAD == 0c46c8301fc512c318ac93e23b669355b7d4b180`), and mark executable (`git update-index --chmod=+x tools/check-env.sh`).
+Create matching POSIX `tools/check-env.sh` (`#!/usr/bin/env bash`, `set -euo pipefail`, verifying `java -version` `25.`, `node -v` `v24.`, `command -v glslangValidator` + non-empty `glslangValidator --version`, and `upstream` `HEAD == 0c46c8301fc512c318ac93e23b669355b7d4b180`). *(The executable git mode bit is set in Step 5 after `git add`!)*
 
 - [ ] **Step 2: Run `tools/check-env.ps1` and verify it fails on missing `.tools/glslangValidator.exe`**
 
@@ -296,6 +296,7 @@ Run against `bricks`, `crate`, `concrete`, `road`, `pavement`, `floor_tiling`. R
 
 **Files:**
 - Create: `docs/phase-0-decisions.json`
+- Create: `tools/exporter-deps.json` (pinned Paper download URL + SHA-256 for the locked `paperTarget`, and pinned BetterModel `3.7+` jar URL + SHA-256 — consumed by Phase 8's `tools/provision-exporter-server.{ps1,sh}` so clean builds reproducibly provision `.tools/server/`!)
 - Create: `docs/phase-0-spike-report.md`
 - Create: `docs/screenshots/phase-0/` (proof screenshots from Spikes 1–3)
 - Delete: throwaway `run/spike1/`, `run/spike2/`, `run/spike3/` (already gitignored, clean up disk)
@@ -304,7 +305,7 @@ Run against `bricks`, `crate`, `concrete`, `road`, `pavement`, `floor_tiling`. R
 - Consumes: Empirical outputs from Tasks 0.1–0.4.
 - Produces: Locked `docs/phase-0-decisions.json` consumed by Phases 1–8.
 
-- [ ] **Step 1: Write `docs/phase-0-decisions.json` with exact empirical values (all 10 keys populated, zero `"TBD"`)**
+- [ ] **Step 1: Write `docs/phase-0-decisions.json` (all 10 keys populated, zero `"TBD"`) AND `tools/exporter-deps.json` (exact Paper + BetterModel `3.7+` URLs and SHA-256 checksums tested in Spikes 1 & 3)**
 - [ ] **Step 2: Write `docs/phase-0-spike-report.md` summarizing measured numbers (MSPT, FPS, light readings, `worldDay` bit verification, normal correlation, BetterModel version, exact Paper build number) and embedding proof screenshots from `docs/screenshots/phase-0/`**
 - [ ] **Step 3: Validate `docs/phase-0-decisions.json` schema with Node (strict allowlist + type check — rejects `null`, `"TBD"`, and `"|"`)**
 
@@ -317,7 +318,7 @@ Expected: `DECISIONS_LOCKED_OK { ... }`
 - [ ] **Step 4: Commit Phase 0 outputs**
 
 ```powershell
-git add tools/check-normal-handedness.mjs docs/phase-0-decisions.json docs/phase-0-spike-report.md docs/screenshots/phase-0/
+git add tools/check-normal-handedness.mjs tools/exporter-deps.json docs/phase-0-decisions.json docs/phase-0-spike-report.md docs/screenshots/phase-0/
 git commit -m "docs: lock Phase 0 feasibility spike decisions and proof screenshots"
 ```
 
