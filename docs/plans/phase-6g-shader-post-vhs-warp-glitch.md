@@ -188,7 +188,7 @@ Verify live:
 - [ ] **Step 4: Commit**
 
 ```powershell
-git add shaderpack/shaders/lib/{bloom,vhs,glitch,warp}.glsl shaderpack/shaders/composite{3,4,5,6,7}.* shaderpack/shaders/final.* shaderpack/shaders/gbuffers_{terrain,entities}.* shaderpack/shaders/program/
+git add shaderpack/shaders/lib/bloom.glsl shaderpack/shaders/lib/vhs.glsl shaderpack/shaders/lib/glitch.glsl shaderpack/shaders/lib/warp.glsl shaderpack/shaders/composite3.* shaderpack/shaders/composite4.* shaderpack/shaders/composite5.* shaderpack/shaders/composite6.* shaderpack/shaders/composite7.* shaderpack/shaders/final.* shaderpack/shaders/gbuffers_terrain.* shaderpack/shaders/gbuffers_entities.* shaderpack/shaders/program/
 git commit --no-verify -m "feat(shaders): implement Phase 6G 2-pass HDR bloom, post-bloom cones, NDC motion blur, authentic VHS, glitch, and warp"
 ```
 

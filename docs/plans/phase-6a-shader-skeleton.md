@@ -132,8 +132,9 @@ WorldDayState decodeWorldDay(int wd, int wt) {
             // Sunlit Poolrooms (4) & Infinite Field (5): `x & 2` selects the mode.
             int x = wt >> 3;
             if ((x & 2) == 0) {
-                // NORMAL: worldTime itself is already a valid solar time (<= 16-tick / 0.24 deg
-                // delta), and x bit 0 carries flashlightOn -> overlayState/staticProgress stay 0.
+                // NORMAL: worldTime itself is already a valid solar time (circular delta <= 16
+                // ticks / 0.24 deg, including the 23999->0 wrap), and x bit 0 carries flashlightOn
+                // -> overlayState/staticProgress stay 0.
                 // overlayState == 6 (player-model-only respawn static) is intentionally NOT carried
                 // on sunlit levels in fallback mode: the sky is visible, so the sun must stay valid.
                 s.flashlightOn = ((x & 1) != 0) || s.flashlightOn;
