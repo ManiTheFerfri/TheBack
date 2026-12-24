@@ -187,7 +187,7 @@ git commit --no-verify -m "feat: add SoundCatalog and server-emulated 14-track A
 
 **Files:**
 - Create: `theback-plugin/src/main/java/com/theback/events/BackroomsEvent.java` (`void init(World)`, `void tick(int ticks, World)`, `void finish(World)`, `int duration()`, `boolean isDone()`)
-- Create: `theback-plugin/src/main/java/com/theback/events/EventSounds.java` (`playSound` vol `100`, `playSoundWithRandLocation` 5× at `y=25, ±20` vol `100`, `playDistantSound` shared `±300` vol `1000`, `playLevel2Sound` `Z ± 200` vol `1000`, all `Sound.Source.AMBIENT`, pitch `1.0f`)
+- Create: `theback-plugin/src/main/java/com/theback/events/EventSounds.java` (`playSound` vol `100`, `playSoundWithRandLocation` 5× at `y=25, ±20` vol `100`, `playDistantSound` shared `±300` vol `1000`, `playLevel2Sound` `Z ± 200` vol `1000`, all `SoundCategory.AMBIENT` (Bukkit) / `net.kyori.adventure.sound.Sound.Source.AMBIENT` (Adventure), pitch `1.0f`)
 - Create: `theback-plugin/src/main/java/com/theback/events/WorldEventState.java` (per-level persistent state: `blackoutCount`, `intercomCount`, `isWarping`, `warpTick`, `poolroomsTimeOfDay`, `poolroomsSunsetTransitioning`, `poolroomsVisualTimeOfDay`, `delay`, `ticks`, `activeEvent`)
 - Create: `theback-plugin/src/main/java/com/theback/events/AllEvents.java` (clean static/nested implementations of all 12 active events — no unnecessary 15-file class explosion unless helpful, or 12 crisp small files under `events/impl/`!)
 - Create: `theback-plugin/src/main/java/com/theback/events/WorldEventScheduler.java`

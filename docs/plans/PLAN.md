@@ -146,7 +146,7 @@ Phase 0 empirically resolves **6 architectural switches** and writes them to `do
 ## Shared Cross-Phase Contracts
 
 ### A. `worldDay` 23-Bit Per-Player Shader Channel (Exact Bit Layout)
-Driven by `player.setPlayerTime(encodedDay * 24000L + timeOfDay, false)` on worlds with `has_fixed_time: false` and `doDaylightCycle = false`:
+Driven by `player.setPlayerTime(encodedDay * 24000L + timeOfDay, false)` on worlds with `has_fixed_time: false` and `advance_time = false` (`GameRules.ADVANCE_TIME`; `world.setFullTime(0)` right after disabling it — with `relative=false` Paper adds `floor(dayTime/24000)*24000` to the offset, so a non-zero base corrupts all 23 bits):
 - `worldTime` (`0..23999`): pinned to `6000` on L0, L1, L2, InfField, L324; on Poolrooms encodes **`Math.floorMod(Math.round(poolroomsTimeOfDay * 24000f) + 6000, 24000)`** so `0.0` (Noon) → `6000` (overhead sun!), `0.25` (Sunset) → `12000`, `0.50` (Midnight) → `18000`, `0.75` (Sunrise) → `0`! GLSL decodes `float sunsetTimer = fract(float(worldTime) / 24000.0 - 0.25);`.
 - `worldDay` (`0 .. 8,388,607`, 23 bits):
 
@@ -163,7 +163,7 @@ Driven by `player.setPlayerTime(encodedDay * 24000L + timeOfDay, false)` on worl
 - **Exact `glitchTimer` 5-bit encoding (preserves fine `0..1` Smiler/L2 precision AND L324 green-wool `0..4` ramp):**
   - Encode: if `glitch <= 1.0`: `q = round(clamp(glitch, 0, 1) * 24.0)` (`0..24`, step `0.0417`); else `q = 24 + round(clamp((glitch - 1.0) / 3.0, 0, 1) * 7.0)` (`25..31`, covering `1.0..4.0`).
   - Decode (GLSL): `float glitchTime = (q <= 24) ? (float(q) / 24.0) : (1.0 + float(q - 24) * (3.0 / 7.0));`
-- **`/time set` Guard:** Intercept and cancel `/time` commands targeting any `theback:*` world + re-assert `setPlayerTime` on every state transition, world change, and a 20-tick heartbeat!
+- **`/time set` Guard:** Intercept and cancel `/time` commands targeting any `theback:*` world, cancel `TimeSkipEvent` for `theback:*` worlds (canonical event for `/time set`/`/time add`/`setTime`/`setFullTime`), + re-assert `setPlayerTime` on every state transition, world change, and a 20-tick heartbeat!
 
 ### B. `block.properties` / `mc_Entity` Material ID Allocation (Zero Collisions!)
 Resolves upstream Bug #12 (where `ceiling_light`, grass, birds, and sky all shared ID `15`) and cleanly encodes PBR zoom/depth + emitter types:
