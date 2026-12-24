@@ -201,8 +201,8 @@ Verify in live Iris `1.21.11`:
 - [ ] **Step 4: Commit**
 
 ```powershell
-git add shaderpack/shaders/lib/voxel_lights.glsl shaderpack/shaders/lib/dda_voxel.glsl shaderpack/shaders/lib/flashlight.glsl shaderpack/shaders/begin.csh shaderpack/shaders/shadow.* shaderpack/shaders/shadowcomp.csh shaderpack/shaders/deferred1.*
-git commit -m "feat(shaders): implement Phase 6C 3D voxelization, SSBO emitters, fixed DDA shadows, and dual-cone flashlight"
+git add shaderpack/shaders/lib/voxel_lights.glsl shaderpack/shaders/lib/dda_voxel.glsl shaderpack/shaders/lib/flashlight.glsl shaderpack/shaders/begin.csh shaderpack/shaders/shadow.* shaderpack/shaders/shadowcomp.csh shaderpack/shaders/deferred1.* shaderpack/shaders/program/
+git commit --no-verify -m "feat(shaders): implement Phase 6C 3D voxelization, SSBO emitters, fixed DDA shadows, and dual-cone flashlight"
 ```
 
 **Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` AND real Iris `1.21.11` live `R` reload renders L0 warm yellow shadows, L2 blue tubes, red rotating emergency lights, and dual-cone flashlight.

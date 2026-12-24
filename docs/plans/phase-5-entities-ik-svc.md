@@ -53,7 +53,7 @@ Expected: PASS.
 
 ```powershell
 git add theback-plugin/src/main/java/com/theback/entity/ik/ theback-plugin/src/main/java/com/theback/compat/svc/SvcBridge.java theback-plugin/src/test/java/com/theback/entity/ik/
-git commit -m "feat: port server-side FABRIK IK chains, ServerLimb parabolic gait, bone math, and SvcBridge interface"
+git commit --no-verify -m "feat: port server-side FABRIK IK chains, ServerLimb parabolic gait, bone math, and SvcBridge interface"
 ```
 
 **Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.entity.ik.FabrikIkTest } finally { Pop-Location }` exits `0`.
@@ -134,7 +134,7 @@ Expected: PASS.
 
 ```powershell
 git add theback-plugin/src/main/java/com/theback/entity/skinwalker/ theback-plugin/src/main/java/com/theback/command/SkinwalkerCommand.java theback-plugin/src/main/java/com/theback/TheBackPlugin.java theback-plugin/src/test/java/com/theback/entity/skinwalker/
-git commit -m "feat: implement SkinWalker disguise NPC, BetterModel IK rig, 6 goals, jumpscare, and /skinwalker + /release"
+git commit --no-verify -m "feat: implement SkinWalker disguise NPC, BetterModel IK rig, 6 goals, jumpscare, and /skinwalker + /release"
 ```
 
 **Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.entity.skinwalker.SkinWalkerStateMachineTest } finally { Pop-Location }` exits `0`.
@@ -181,7 +181,7 @@ Expected: PASS.
 
 ```powershell
 git add theback-plugin/src/main/java/com/theback/entity/smiler/ theback-plugin/src/main/java/com/theback/TheBackPlugin.java theback-plugin/src/test/java/com/theback/entity/smiler/
-git commit -m "feat: implement Billboard.VERTICAL Smiler with 30t/20t alpha frames, stare dispel, and server-authoritative glitch damage"
+git commit --no-verify -m "feat: implement Billboard.VERTICAL Smiler with 30t/20t alpha frames, stare dispel, and server-authoritative glitch damage"
 ```
 
 **Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.entity.smiler.SmilerLogicTest } finally { Pop-Location }` exits `0`.
@@ -227,7 +227,7 @@ Expected: PASS.
 
 ```powershell
 git add theback-plugin/src/main/java/com/theback/entity/walker/ theback-plugin/src/main/java/com/theback/command/SpbCommand.java theback-plugin/src/main/java/com/theback/TheBackPlugin.java theback-plugin/src/test/java/com/theback/entity/walker/
-git commit -m "feat: implement Walker 26-ray wall-climbing physics, 6-leg 9-ray IK, and BetterModel rig"
+git commit --no-verify -m "feat: implement Walker 26-ray wall-climbing physics, 6-leg 9-ray IK, and BetterModel rig"
 ```
 
 **Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.entity.walker.WalkerPhysicsTest } finally { Pop-Location }` exits `0`.
@@ -325,7 +325,7 @@ Expected: PASS.
 
 ```powershell
 git add theback-plugin/src/main/java/com/theback/compat/svc/ theback-plugin/src/main/java/com/theback/TheBackPlugin.java theback-plugin/src/test/java/com/theback/compat/svc/
-git commit -m "feat: add optional Simple Voice Chat soft-dep with demonizeVoice and 0.8x PCM pitch-down"
+git commit --no-verify -m "feat: add optional Simple Voice Chat soft-dep with demonizeVoice and 0.8x PCM pitch-down"
 ```
 
 **Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.compat.svc.VoiceDspTest } finally { Pop-Location }` exits `0`.

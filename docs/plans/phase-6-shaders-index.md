@@ -63,7 +63,7 @@ const bool colortex6Clear = true;
 | Volumetrics, Grass & Birds | `composite2.csh` (`workGroups = ivec3(64,1,1)`) + `composite2.fsh` | `birdMaskImg` (splatted boids) → `colortex0` (Poolrooms 150-step shafts, L1 `Y=21.75` mist, shell 3D grass, O(1) bird mask) | 6F |
 | Bloom Extract | `composite3.fsh` | `colortex5` (extract `luminance >= 1.0` into 5-octave strip) | 6G |
 | Bloom Blur H & V | `composite4.fsh` (H) → `composite5.fsh` (V) | `colortex5` (genuine 2-pass separable 9-tap Gaussian blur!) | 6G |
-| Bloom Combine + L324 Cones | `composite6.fsh` | `colortex0` (5-octave full-weight bloom + diagonal CA `0.003 * |uv.x-0.5|` + **POST-BLOOM L324 9 gas-station cones & haze**!) | 6F / 6G |
+| Bloom Combine + L324 Cones | `composite6.fsh` | `colortex0` (5-octave full-weight bloom + diagonal CA `0.003 * \|uv.x-0.5\|` + **POST-BLOOM L324 9 gas-station cones & haze**!) | 6F / 6G |
 | VHS Post | `composite7.{vsh,fsh}` | `colortex0` (`1.4286×` barrel zoom via `vUV`, 51-tap NDC motion blur skipping hand, overlays `1..5`, clean YUV grain/specks/chroma) | 6G |
 | Final Glitch | `final.{vsh,fsh}` (`#include "/lib/buffers.glsl"`) | Screen (Smiler/transition/L324 glitch sampling post-VHS `colortex0` neighbors; passthrough when `glitchTime == 0`) | 6A / 6G |
 

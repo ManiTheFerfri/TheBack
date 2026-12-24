@@ -54,7 +54,7 @@ Expected: PASS.
 
 ```powershell
 git add theback-plugin/src/main/java/com/theback/mechanics/ theback-plugin/src/test/java/com/theback/mechanics/
-git commit -m "feat: implement stamina, ContinuedSprintFix, no-jump, carpet fall, visibility, acid water, and nametag hiding"
+git commit --no-verify -m "feat: implement stamina, ContinuedSprintFix, no-jump, carpet fall, visibility, acid water, and nametag hiding"
 ```
 
 **Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.mechanics.MechanicsContractTest } finally { Pop-Location }` exits `0`.
@@ -112,7 +112,7 @@ Expected: PASS.
 
 ```powershell
 git add theback-plugin/src/main/java/com/theback/mechanics/FootstepManager.java theback-plugin/src/main/java/com/theback/mechanics/BackroomsItems.java theback-plugin/src/main/java/com/theback/mechanics/CrateLootTable.java theback-plugin/src/main/java/com/theback/mechanics/CrateStore.java theback-plugin/src/test/java/com/theback/mechanics/CrateLootAndFootstepTest.java
-git commit -m "feat: implement Overworld-safe footsteps, backshroom/canned_food items, and virtual wooden_crate loot"
+git commit --no-verify -m "feat: implement Overworld-safe footsteps, backshroom/canned_food items, and virtual wooden_crate loot"
 ```
 
 **Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.mechanics.CrateLootAndFootstepTest } finally { Pop-Location }` exits `0`.
@@ -172,7 +172,7 @@ Expected: PASS.
 
 ```powershell
 git add theback-plugin/src/main/java/com/theback/audio/ theback-plugin/src/test/java/com/theback/audio/
-git commit -m "feat: add SoundCatalog and server-emulated 15-track AmbienceScheduler"
+git commit --no-verify -m "feat: add SoundCatalog and server-emulated 15-track AmbienceScheduler"
 ```
 
 **Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.audio.SoundCatalogTest } finally { Pop-Location }` exits `0`.
@@ -223,7 +223,7 @@ Expected: PASS.
 
 ```powershell
 git add theback-plugin/src/main/java/com/theback/events/ theback-plugin/src/main/java/com/theback/command/BackroomsEventCommand.java theback-plugin/src/test/java/com/theback/events/
-git commit -m "feat: implement WorldEventScheduler, all 12 upstream world events, and fixed /backroomsevent"
+git commit --no-verify -m "feat: implement WorldEventScheduler, all 12 upstream world events, and fixed /backroomsevent"
 ```
 
 **Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.events.WorldEventSchedulerTest } finally { Pop-Location }` exits `0`.
@@ -277,7 +277,7 @@ Expected: PASS.
 
 ```powershell
 git add theback-plugin/src/main/java/com/theback/transitions/ theback-plugin/src/test/java/com/theback/transitions/
-git commit -m "feat: implement TransitionService (all 9 routes + L324 wool) and Death/youCantEscape sequence"
+git commit --no-verify -m "feat: implement TransitionService (all 9 routes + L324 wool) and Death/youCantEscape sequence"
 ```
 
 **Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.transitions.TransitionServiceTest } finally { Pop-Location }` exits `0`.

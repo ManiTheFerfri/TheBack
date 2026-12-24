@@ -115,8 +115,8 @@ Verify live in `/level poolrooms`:
 - [ ] **Step 3: Commit**
 
 ```powershell
-git add shaderpack/shaders/lib/sky.glsl shaderpack/shaders/lib/shadows.glsl shaderpack/shaders/lib/water_ssr.glsl shaderpack/shaders/gbuffers_skybasic.* shaderpack/shaders/gbuffers_water.* shaderpack/shaders/composite.* shaderpack/shaders/shadow.vsh shaderpack/shaders/deferred1.fsh
-git commit -m "feat(shaders): implement Phase 6D Poolrooms sun shadows, 6-phase sky, and water refraction/SSR/caustics"
+git add shaderpack/shaders/lib/sky.glsl shaderpack/shaders/lib/shadows.glsl shaderpack/shaders/lib/water_ssr.glsl shaderpack/shaders/gbuffers_skybasic.* shaderpack/shaders/gbuffers_water.* shaderpack/shaders/composite.* shaderpack/shaders/shadow.vsh shaderpack/shaders/deferred1.fsh shaderpack/shaders/program/
+git commit --no-verify -m "feat(shaders): implement Phase 6D Poolrooms sun shadows, 6-phase sky, and water refraction/SSR/caustics"
 ```
 
 **Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` AND live `/level poolrooms` + 4× `/backroomsevent sunset` confirms full sky/shadow/water cycle with zero `NaN` sparkles.

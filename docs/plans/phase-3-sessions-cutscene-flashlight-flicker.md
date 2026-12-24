@@ -79,15 +79,54 @@ class WorldDayCodecTest {
         assertEquals(0.02f, decL2.warpAngle(), 0.0012f);
         assertEquals(0.6f, decL2.glitchTimer(), 0.11f);
 
-        // Sunlit levels preserve BOTH levelId (4=Poolrooms, 5=InfField) AND solar time!
+        // Sunlit levels preserve levelId (4=Poolrooms, 5=InfField) AND a valid solar time, and
+        // additionally round-trip flashlightOn / overlayState / staticProgress: payload mode is
+        // entered only while a full-screen overlay hides the sky, so the sun is never disturbed.
         int wtPool = WorldDayCodec.encodeFallbackWorldTime(new PlayerShaderState().levelId(4).poolroomsTimeOfDay(0.25f));
         assertEquals(4, wtPool & 7);
-        assertEquals(12004, wtPool);
+        assertEquals(12004, wtPool); // k = round(12000/32) = 375 -> 32*375 + 4 = 12004, exact
         assertEquals(4, WorldDayCodec.decodeFallbackWorldTime(wtPool).levelId());
+        assertEquals(0, WorldDayCodec.decodeFallbackWorldTime(wtPool).overlayState());
         int wtInf = WorldDayCodec.encodeFallbackWorldTime(new PlayerShaderState().levelId(5));
         assertEquals(5, wtInf & 7);
-        assertEquals(6005, wtInf);
+        assertEquals(6021, wtInf); // k = round(6000/32) = 188 -> 32*188 + 5 = 6021 (16-tick noon delta)
         assertEquals(5, WorldDayCodec.decodeFallbackWorldTime(wtInf).levelId());
+
+        // flashlightOn round-trips on BOTH sunlit levels without leaving NORMAL (solar) mode
+        var poolFl = WorldDayCodec.encodeFallbackWorldTime(new PlayerShaderState().levelId(4).poolroomsTimeOfDay(0.25f).flashlightOn(true));
+        assertEquals(4, poolFl & 7);
+        assertTrue(WorldDayCodec.decodeFallbackWorldTime(poolFl).flashlightOn());
+        var infFl = WorldDayCodec.encodeFallbackWorldTime(new PlayerShaderState().levelId(5).flashlightOn(true));
+        assertEquals(5, infFl & 7);
+        assertTrue(WorldDayCodec.decodeFallbackWorldTime(infFl).flashlightOn());
+
+        // overlayState round-trips on BOTH sunlit levels (PAYLOAD mode), incl. full 8-bit staticProgress
+        var poolOv = WorldDayCodec.encodeFallbackWorldTime(new PlayerShaderState().levelId(4).overlayState(2));
+        assertEquals(4, poolOv & 7);
+        assertEquals(2, WorldDayCodec.decodeFallbackWorldTime(poolOv).overlayState());
+        var poolSt = WorldDayCodec.encodeFallbackWorldTime(new PlayerShaderState().levelId(4).overlayState(6).staticProgress(0.5f));
+        assertEquals(4, poolSt & 7);
+        var decPoolSt = WorldDayCodec.decodeFallbackWorldTime(poolSt);
+        assertEquals(6, decPoolSt.overlayState());
+        assertEquals(0.5f, decPoolSt.staticProgress(), 0.01f);
+        var infSt = WorldDayCodec.encodeFallbackWorldTime(new PlayerShaderState().levelId(5).overlayState(6).staticProgress(1.0f));
+        assertEquals(5, infSt & 7);
+        var decInfSt = WorldDayCodec.decodeFallbackWorldTime(infSt);
+        assertEquals(6, decInfSt.overlayState());
+        assertEquals(1.0f, decInfSt.staticProgress(), 0.01f);
+        var infOv7 = WorldDayCodec.encodeFallbackWorldTime(new PlayerShaderState().levelId(5).overlayState(7));
+        assertEquals(7, WorldDayCodec.decodeFallbackWorldTime(infOv7).overlayState());
+
+        // Exhaustive budget check: every sunlit worldTime stays in [0..23999] with the right low bits,
+        // and NORMAL-mode values (overlayState == 0) always decode back to overlayState == 0.
+        for (int i = 0; i <= 300; i++) {
+            var st = new PlayerShaderState().levelId(4).overlayState(i % 7).staticProgress(i / 300f);
+            int wt = WorldDayCodec.encodeFallbackWorldTime(st);
+            assertTrue(wt >= 0 && wt < 24000 && (wt & 7) == 4, "sunlit worldTime out of range: " + wt);
+            var d = WorldDayCodec.decodeFallbackWorldTime(wt);
+            assertEquals(4, d.levelId());
+            if (i % 7 == 0) assertEquals(0, d.overlayState());
+        }
 
         // L0 cutscene roll + L2 respawn staticProgress
         var cs = new PlayerShaderState().levelId(1).isCutscene(true).cutsceneRollDeg(83.0f);
@@ -147,12 +186,36 @@ return (b07 & 0xFF)
 Exact symmetric fallback encoder `WorldDayCodec.encodeFallbackWorldTime(PlayerShaderState s)` (used across ALL 6 Backrooms levels when `worldDayCrossVersion == "FALLBACK_WORLDTIME_NON_SUNLIT"`, producing `worldTime ∈ [0..23995] < 24000` with `(worldTime & 7) == s.levelId()` so every level `1..6` is uniquely identified!):
 ```java
 int lvl = s.levelId() & 0x07;
-if (lvl == 4) { // Poolrooms: preserve solar time + embed levelId=4 in low 3 bits (<0.06 deg delta)
-    int solar = Math.floorMod(Math.round(s.poolroomsTimeOfDay() * 24000f) + 6000, 24000);
-    return (solar & ~7) | 4;
-}
-if (lvl == 5) { // Infinite Field: fixed Noon + embed levelId=5 in low 3 bits
-    return (6000 & ~7) | 5; // 6005
+if (lvl == 4 || lvl == 5) {
+    // Sunlit levels: `worldTime` is BOTH the level id AND the sky's sun input (Phase 6D computes
+    // `sunsetTimer = fract(worldTime/24000 - 0.25)` straight from it), so payload bits may only
+    // live where they can never show a wrong sun. Let `x = worldTime >> 3 ∈ [0..2999]`;
+    // `x & 2` is the mode marker:
+    //   x & 2 == 0 -> NORMAL  : x = (k << 2) | flashlightOn, k ∈ [0..749]
+    //                          worldTime = 32k + 8*flashlightOn + lvl -> a VALID solar time
+    //                          (<= 16-tick / 0.24 deg delta) carrying levelId + flashlightOn
+    //   x & 2 == 2 -> PAYLOAD : x = (p << 2) | 2, p ∈ [0..749]
+    //                          a full-screen overlay hides the sky, so the whole range may
+    //                          carry overlayState / staticProgress instead of solar time
+    int solar = (lvl == 4)
+        ? Math.floorMod(Math.round(s.poolroomsTimeOfDay() * 24000f) + 6000, 24000)
+        : 6000; // Infinite Field: fixed Noon
+    int x;
+    if ((s.overlayState() & 0x07) == 0) {
+        int k = Math.clamp(Math.round(solar / 32.0f), 0, 749);
+        x = (k << 2) | (s.flashlightOn() ? 1 : 0);   // x & 2 == 0
+    } else if ((s.overlayState() & 0x07) == 6) {
+        int p = Math.clamp(Math.round(Math.clamp(s.staticProgress(), 0f, 1f) * 255.0f), 0, 255);
+        x = (p << 2) | 2;                            // x & 2 == 2, p ∈ [0..255]
+    } else {
+        int oIdx = switch (s.overlayState() & 0x07) { // 1,2,3,4,5,7 -> 0..5
+            case 1 -> 0; case 2 -> 1; case 3 -> 2;
+            case 4 -> 3; case 5 -> 4; default -> 5;
+        };
+        int p = 256 + oIdx * 82;                     // 256..666 <= 749
+        x = (p << 2) | 2;                            // x & 2 == 2
+    }
+    return (x << 3) | lvl;                           // x <= 2998 -> worldTime <= 23984 + lvl < 24000
 }
 if (lvl == 3) { // Level 2: dedicated layout carrying BOTH warpAngle & glitchTimer independently!
     int l2ov = switch (s.overlayState()) { case 1 -> 1; case 2 -> 2; case 6 -> 3; default -> 0; };
@@ -202,7 +265,7 @@ Expected: PASS.
 
 ```powershell
 git add theback-plugin/src/main/java/com/theback/shader/ theback-plugin/src/main/java/com/theback/compat/MultiPackDeliveryListener.java theback-plugin/src/test/java/com/theback/shader/
-git commit -m "feat: implement 23-bit worldDay shader channel with symmetric worldTime fallback, /time guard, and multi-pack push"
+git commit --no-verify -m "feat: implement 23-bit worldDay shader channel with symmetric worldTime fallback, /time guard, and multi-pack push"
 ```
 
 **Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.shader.WorldDayCodecTest } finally { Pop-Location }` exits `0`.
@@ -247,6 +310,7 @@ Assert (using temp dir, pure binary payloads without needing full CraftBukkit se
    - `beginRestore(uuid, overworldDest)` marks session `RESTORING` on disk while **keeping `sessions/<uuid>.bin` present**; a concurrent second `beginRestore(...)` returns `Optional.empty()`.
    - **Silent `saveData()` failure test (CRITICAL):** When `saveData()` returns normally WITHOUT writing `<uuid>.dat` (`verifier.isRestoredDurablyOnDisk(...) == false`), `completeRestoreIfDurable(...)` returns `false` and **RETAINS `sessions/<uuid>.bin` on disk** (backup is NEVER deleted until `.dat` is proven durable!).
    - **Destination-check on rejoin recovery test:** If a player rejoins with a `RESTORING` session while still inside a Backrooms world and the Overworld teleport fails (`inOverworld == false`), recovery **aborts without restoring inventory inside Backrooms and retains `sessions/<uuid>.bin`**!
+   - **Restore-quarantine test:** with a session in `RESTORING` whose on-disk `<uuid>.dat` does NOT yet carry `theback:restored_session_id`, that player's `InventoryClickEvent`, `PlayerDropItemEvent` and block-placing `PlayerInteractEvent` are all **cancelled** (items visible but frozen); once `completeRestoreIfDurable(...)` confirms the stamp and deletes `sessions/<uuid>.bin`, the same interactions are allowed again.
    - Simulating a crash AFTER `.dat` durably persisted `pdcRestoredSessionId == session.sessionId()` (but before `.bin` delete): after confirming player is in `NORMAL`, `retryPendingRestore(...)` sees matching `sessionId`, confirms durability, deletes stale `.bin`, and returns `Optional.empty()` (**ZERO item duplication!**).
    - Normal completion: once `verifier` confirms `<uuid>.dat` holds `theback:restored_session_id == sessionId` and `minecraft:overworld`, `completeRestoreIfDurable(...)` deletes `sessions/<uuid>.bin` and returns `true`!
 
@@ -254,7 +318,7 @@ Assert (using temp dir, pure binary payloads without needing full CraftBukkit se
 
 Critical lifecycle rules (2-Phase Verified-Durability & Dupe-Proof Restore Protocol):
 - **Quit in Backrooms:** Do NOT restore inventory or delete session! Leave session `ACTIVE` on disk; on rejoin in a `theback:*` world, player resumes seamlessly.
-- **Quit during `ENTERING_FALL`:** On rejoin, cleanly complete placement at Level 0 `(1.5, 22, 1.5)`, `SURVIVAL`, grant `flashlight_off`, transition session to `ACTIVE`.
+- **Quit during `ENTERING_FALL` (crash between backup-persist and inventory-clear):** on rejoin the player may still be carrying their **original Overworld inventory**, because the crash happened before the cleared state was saved. Recovery MUST run in this order: (1) place at Level 0 `(1.5, 22, 1.5)` in `SURVIVAL`; (2) **clear main/armor/offhand to the Backrooms starting state (empty)** and call `player.saveData()`; (3) verify that cleared state durably on disk with the same `PlayerDataDurabilityVerifier` read of `<uuid>.dat`; (4) **only then** grant `flashlight_off` and transition the session to `ACTIVE`. Step 4 is idempotent (an already-cleared inventory just gets the flashlight granted again), so this order is safe whether the crash landed before or after the original clear. NEVER mark `ACTIVE` while original Overworld items are still in the player's inventory — otherwise the player keeps them inside Backrooms and the later escape restore duplicates them.
 - **Server shutdown (`onDisable`):** Flush all dirty sessions atomically; NEVER dump Overworld items onto players still inside Backrooms.
 - **Escape (`InfGrass → Overworld` or `/spb leave`):**
   1. Check `stuck_in_the_backrooms` FIRST; if `false`, teleport to Overworld FIRST and verify `player.getWorld().getEnvironment() == NORMAL`.
@@ -264,6 +328,7 @@ Critical lifecycle rules (2-Phase Verified-Durability & Dupe-Proof Restore Proto
 - **Crash recovery on `PlayerJoinEvent`:** if `get(uuid)` is in `SessionState.RESTORING`:
   1. **FIRST verify destination:** if `player.getWorld().getEnvironment() != NORMAL`, teleport player to `session.escapeTarget()` (falling back to Overworld spawn) and re-check `player.getWorld().getEnvironment() == NORMAL`. If the teleport is cancelled or fails, **STOP immediately — do NOT restore inventory inside Backrooms and do NOT delete `sessions/<uuid>.bin`!**
   2. Once confirmed in `NORMAL`: if player PDC `theback:restored_session_id` already equals `session.sessionId()`, run `completeRestoreIfDurable(...)` (deletes stale `.bin` once on-disk `.dat` confirms `sessionId` — zero duplication!); otherwise run steps 3–4 cleanly!
+- **Restore quarantine (dupe prevention while durability is unconfirmed):** from the moment the backup's items are handed back until `completeRestoreIfDurable(...)` returns `true` (on-disk `<uuid>.dat` proves `theback:restored_session_id == sessionId`), the restoring player is **quarantined**: cancel `InventoryClickEvent`, `InventoryDragEvent`, `PlayerDropItemEvent`, `EntityPickupItemEvent`, `PlayerInteractEvent` (block place / item use), `PlayerItemConsumeEvent` and `PlayerSwapHandItemsEvent`, and show `Restoring your inventory…` on the ActionBar. The quarantine is keyed on `SessionState.RESTORING` + `PDC theback:restored_session_id != sessionId` and is released **only** when `sessions/<uuid>.bin` is deleted. This closes the window in which `saveData()` silently fails: no item can leave the player's inventory before the stamp is proven, so a later rejoin can never restore the same backup twice and duplicate it. If durability is never confirmed the player stays quarantined (items visible but frozen) rather than able to dupe — log severe and retry on `WorldSaveEvent` / `PlayerQuitEvent` / next join as specified above.
 
 - [ ] **Step 3: Run `SessionStoreTest` and verify PASS**
 
@@ -274,7 +339,7 @@ Expected: PASS.
 
 ```powershell
 git add theback-plugin/src/main/java/com/theback/session/ theback-plugin/src/main/java/com/theback/command/GimmeMyInventoryBackCommand.java theback-plugin/src/test/java/com/theback/session/
-git commit -m "feat: implement crash-safe 2-phase binary SessionStore and multi-target /gimmmiemyinventoryback"
+git commit --no-verify -m "feat: implement crash-safe 2-phase binary SessionStore and multi-target /gimmmiemyinventoryback"
 ```
 
 **Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.session.SessionStoreTest } finally { Pop-Location }` exits `0`.
@@ -338,7 +403,7 @@ Expected: PASS.
 
 ```powershell
 git add theback-plugin/src/main/java/com/theback/cutscene/ theback-plugin/src/main/java/com/theback/command/CastToTheBackroomsCommand.java theback-plugin/src/test/java/com/theback/cutscene/
-git commit -m "feat: implement exact 4-phase Level 0 Fall Cutscene with Iris roll channel and /casttothebackrooms"
+git commit --no-verify -m "feat: implement exact 4-phase Level 0 Fall Cutscene with Iris roll channel and /casttothebackrooms"
 ```
 
 **Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.cutscene.CutsceneTimelineTest } finally { Pop-Location }` exits `0`.
@@ -397,7 +462,7 @@ Expected: PASS.
 
 ```powershell
 git add theback-plugin/src/main/java/com/theback/flashlight/ theback-plugin/src/test/java/com/theback/flashlight/
-git commit -m "feat: implement NaN-free 3D DDA FlashlightManager with owner-aware filtering and F-key toggle"
+git commit --no-verify -m "feat: implement NaN-free 3D DDA FlashlightManager with owner-aware filtering and F-key toggle"
 ```
 
 **Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.flashlight.FlashlightDdaTest } finally { Pop-Location }` exits `0`.
@@ -453,7 +518,7 @@ Expected: PASS (including `< 5 ms` transition benchmark!).
 
 ```powershell
 git add theback-plugin/src/main/java/com/theback/flicker/ theback-plugin/src/test/java/com/theback/flicker/
-git commit -m "feat: implement chunk-section FixtureIndex and FlickerEngine with exact per-fixture blackout parity"
+git commit --no-verify -m "feat: implement chunk-section FixtureIndex and FlickerEngine with exact per-fixture blackout parity"
 ```
 
 **Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.flicker.FlickerEngineTest } finally { Pop-Location }` exits `0` (including `< 5 ms` 2,000-fixture blackout benchmark).

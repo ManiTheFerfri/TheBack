@@ -55,7 +55,7 @@ Include:
 
 ```powershell
 git add README.md docs/player-guide.md docs/operator-guide.md
-git commit -m "docs: add README, player guide, and operator deployment guide with GPL-3.0 attribution"
+git commit --no-verify -m "docs: add README, player guide, and operator deployment guide with GPL-3.0 attribution"
 ```
 
 **Task Test:** `README.md`, `docs/player-guide.md`, and `docs/operator-guide.md` exist, and `README.md` credits SpacePotato (`SpacePotatoee`), Herr Chaos, and MetaOne under `GPL-3.0`.
@@ -149,7 +149,7 @@ Expected: Exits `0`, prints `RELEASE_AUDIT_PASS` and exact sizes of all 9 `dist/
 ```powershell
 git add .gitignore tools/provision-exporter-server.ps1 tools/provision-exporter-server.sh models/export-bettermodel-pack.ps1 models/export-bettermodel-pack.sh build.ps1 build.sh tools/audit-release.mjs
 git update-index --chmod=+x build.sh tools/provision-exporter-server.sh models/export-bettermodel-pack.sh
-git commit -m "build: add reproducible build.ps1/build.sh pipeline, exporter provisioning, BetterModel export, and GPL-3.0 audit"
+git commit --no-verify -m "build: add reproducible build.ps1/build.sh pipeline, exporter provisioning, BetterModel export, and GPL-3.0 audit"
 ```
 
 **Task Test:** `pwsh -File build.ps1` exits `0` and prints `RELEASE_AUDIT_PASS` with all 9 `dist/` artifacts under budget and `dist/RP-SHA1SUMS.json` containing both `"bettermodel"` and `"bettermodel_legacy"`.

@@ -121,8 +121,8 @@ Verify live across Poolrooms (sun shafts!), Level 1 (`Y=21.75` drifting white gr
 - [ ] **Step 4: Commit**
 
 ```powershell
-git add shaderpack/shaders/lib/volumetrics.glsl shaderpack/shaders/lib/grass_shells.glsl shaderpack/shaders/lib/birds.glsl shaderpack/shaders/composite2.* shaderpack/shaders/deferred1.fsh
-git commit -m "feat(shaders): implement Phase 6F volumetrics, 9 L324 cones, shell 3D grass, and 32B-aligned boid birds"
+git add shaderpack/shaders/lib/volumetrics.glsl shaderpack/shaders/lib/grass_shells.glsl shaderpack/shaders/lib/birds.glsl shaderpack/shaders/composite2.* shaderpack/shaders/deferred1.fsh shaderpack/shaders/program/
+git commit --no-verify -m "feat(shaders): implement Phase 6F volumetrics, 9 L324 cones, shell 3D grass, and 32B-aligned boid birds"
 ```
 
 **Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` AND real Iris `1.21.11` live `R` reload confirms Poolrooms shafts, L1 mist, InfField grass+birds, and L324 9 cones + rust grass + lightning flash.

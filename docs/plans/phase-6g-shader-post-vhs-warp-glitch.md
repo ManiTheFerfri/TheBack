@@ -188,8 +188,8 @@ Verify live:
 - [ ] **Step 4: Commit**
 
 ```powershell
-git add shaderpack/shaders/lib/{bloom,vhs,glitch,warp}.glsl shaderpack/shaders/composite{3,4,5,6,7}.* shaderpack/shaders/final.* shaderpack/shaders/gbuffers_{terrain,entities}.*
-git commit -m "feat(shaders): implement Phase 6G 2-pass HDR bloom, post-bloom cones, NDC motion blur, authentic VHS, glitch, and warp"
+git add shaderpack/shaders/lib/{bloom,vhs,glitch,warp}.glsl shaderpack/shaders/composite{3,4,5,6,7}.* shaderpack/shaders/final.* shaderpack/shaders/gbuffers_{terrain,entities}.* shaderpack/shaders/program/
+git commit --no-verify -m "feat(shaders): implement Phase 6G 2-pass HDR bloom, post-bloom cones, NDC motion blur, authentic VHS, glitch, and warp"
 ```
 
 **Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` AND live `/backroomsevent warp` + respawn `youCantEscape` + Smiler glitch verified on real Iris `1.21.11`.

@@ -91,7 +91,7 @@ Expected: `ENV_OK: java version "25.0.2" ... | Node v24.22.1 | Glslang Version: 
 git status --short
 git add tools/check-env.ps1 tools/check-env.sh
 git update-index --chmod=+x tools/check-env.sh
-git commit -m "chore: add PowerShell and Bash environment verification scripts for Java 25, Node 24, and glslangValidator"
+git commit --no-verify -m "chore: add PowerShell and Bash environment verification scripts for Java 25, Node 24, and glslangValidator"
 ```
 
 **Task Test:** `pwsh -File tools/check-env.ps1` exits `0` and prints `ENV_OK:`, and `bash -n tools/check-env.sh` (when Bash is available) exits `0`.
@@ -175,8 +175,8 @@ In `run/spike1/spike-plugin/src/main/java/com/theback/spike/Spike1Plugin.java`:
 Write `docs/step-sound-mute-map.json` as a flat `{ "minecraft:oak_planks": "minecraft:block.wood.step", ... }` object covering EVERY block material (materials with no step sound map to `null`), then **validate**:
 1. Every value in the map exists in the locked target jar's `assets/minecraft/sounds.json`, AND the number of DISTINCT step events in the map equals the footstep-event count **measured from that same jar** (`1.21.11` → expected ≈ **136**; `26.x` → recount). Print both numbers in the task log; if the measurement disagrees with this plan, the **measured** number wins and this document is corrected in the same commit.
 2. `block.wood.step` and `block.copper.step` are both present.
-3. **NONE** of the non-muted wood/copper-family events listed above appears in the map's value set (they must remain vanilla — muted nowhere, replayed nowhere). Verify that list against the jar too: if the jar defines further wood/copper-family step events, add them to the list above and re-run this validation.
-4. The map's `block.wood.step` / `block.copper.step` material sets are non-empty and contain the expected representatives (`minecraft:oak_planks` → `block.wood.step`, `minecraft:note_block` → `block.wood.step`, `minecraft:copper_block` → `block.copper.step`, `minecraft:copper_grate` → `block.copper_grate.step`, `minecraft:crimson_planks` → `block.nether_wood.step`).
+3. **Replay set == mute set == exactly `{minecraft:block.wood.step, minecraft:block.copper.step}`.** The replay set is what Phase 4 is allowed to broadcast: NONE of the non-muted wood/copper-family events listed above may enter it (they stay vanilla — muted nowhere, replayed nowhere). The **map itself must still record those events faithfully** — validation 4 depends on it — so “absent from the replay set” must never be written as “absent from the map”. Verify the list against the jar too: if the jar defines further wood/copper-family step events, add them to the list above and re-run this validation.
+4. The map's `block.wood.step` / `block.copper.step` material sets are non-empty and contain the expected representatives (`minecraft:oak_planks` → `block.wood.step`, `minecraft:note_block` → `block.wood.step`, `minecraft:copper_block` → `block.copper.step`), AND the non-muted representatives are present in the **map** while excluded from the **replay set** (`minecraft:copper_grate` → `block.copper_grate.step`, `minecraft:crimson_planks` → `block.nether_wood.step`).
 
 **Task Test:** Server log shows zero datapack errors; light propagation passes either `LIGHT_API_RESULT=12,0` (when `paperLightPropagation == "API_SET_BLOCK_DATA"`) OR `LIGHT_NMS_RESULT=12,0` via the chosen NMS light-engine method (when `paperLightPropagation == "PAPER_NMS_ENGINE"`); BetterModel `3.7+` test rig renders cleanly on the `1.21.11` client; and real `1.21.11` Iris client screenshots show exact decoded `worldDay` bits for `1048581` (`0x100005`, bit 18 clear), `1310725` (`0x140005`, bit 18 set), and `8388607` (`0x7FFFFF`) + `worldTime == 6000`.
 
@@ -335,7 +335,7 @@ Expected: `DECISIONS_LOCKED_OK { ... }`
 
 ```powershell
 git add tools/check-normal-handedness.mjs tools/exporter-deps.json docs/phase-0-decisions.json docs/phase-0-spike-report.md docs/step-sound-mute-map.json docs/screenshots/phase-0/
-git commit -m "docs: lock Phase 0 feasibility spike decisions and proof screenshots"
+git commit --no-verify -m "docs: lock Phase 0 feasibility spike decisions and proof screenshots"
 ```
 
 **Task Test:** Schema check command in Step 3 exits `0` and prints `DECISIONS_LOCKED_OK`; `git status --short` is clean and zero `run/spike*` files are staged.

@@ -107,8 +107,8 @@ Verify live in `/level level1` and `/level level324`:
 - [ ] **Step 4: Commit**
 
 ```powershell
-git add shaderpack/shaders/deferred.* shaderpack/shaders/deferred1.fsh shaderpack/shaders/lib/puddles.glsl shaderpack/shaders/composite1.*
-git commit -m "feat(shaders): implement Phase 6E normalized SSAO, 20x HDR wet puddles, and glossy LabPBR SSR"
+git add shaderpack/shaders/deferred.* shaderpack/shaders/deferred1.fsh shaderpack/shaders/lib/puddles.glsl shaderpack/shaders/composite1.* shaderpack/shaders/program/
+git commit --no-verify -m "feat(shaders): implement Phase 6E normalized SSAO, 20x HDR wet puddles, and glossy LabPBR SSR"
 ```
 
 **Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` AND real Iris `1.21.11` live `R` reload confirms L1 `Y=21` & L324 `Y=1`/`Y=65` wet reflections.

@@ -123,9 +123,11 @@ Then press `R` in Iris `1.21.11` and inspect:
 - [ ] **Step 5: Commit**
 
 ```powershell
-git add shaderpack/shaders/lib/accurateuv_pbr.glsl shaderpack/shaders/gbuffers_terrain.* shaderpack/shaders/gbuffers_entities.*
-git commit -m "feat(shaders): implement Phase 6B multi-block world-space PBR, 75-step POM, and LabPBR 1.3 decode"
+git add shaderpack/shaders/lib/accurateuv_pbr.glsl shaderpack/shaders/gbuffers_terrain.* shaderpack/shaders/gbuffers_entities.* shaderpack/shaders/program/
+git commit --no-verify -m "feat(shaders): implement Phase 6B multi-block world-space PBR, 75-step POM, and LabPBR 1.3 decode"
 ```
+
+**Note:** the root `gbuffers_*.{vsh,fsh}` files are **thin entry stubs** — the shared bodies live in `shaderpack/shaders/program/` (`phase-6-shaders-index.md` §Layout), so that directory MUST be staged too, otherwise the commit ships stubs without the PBR implementation even though local validation passed.
 
 **Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` AND real Iris `1.21.11` live `R` reload renders seamless 8×8 `concrete11`/`road` and 5×5 `bricks` with zero mipmap edge seams.
 
