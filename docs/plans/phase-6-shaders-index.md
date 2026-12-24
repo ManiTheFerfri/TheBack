@@ -20,11 +20,11 @@
 - **NO hallucinated effects:** CRT scanlines, VHS tracking bars, dark vignette, and idle pixelation are **NOT** in upstream `vhs_post.fsh` and MUST remain **OFF** by default!
 
 ### 2. Time Scaling Contract (CRITICAL — Prevent 1200× Speed Bugs!)
-Minecraft's core `GameTime` wraps `[0, 1)` every `24,000` ticks = **`1,200.0` seconds**. Iris's `frameTimeCounter` counts **seconds**.
+Minecraft's core `GameTime` wraps `[0, 1)` every `24,000` ticks = **`1,200.0` seconds**. Iris's `frameTimeCounter` counts **seconds** and wraps at `3600 s` (`SystemTimeUniforms.java:89-90`), so wrap it to the 1200 s `GameTime` period:
 Always compute `gameTime` via `shaders/lib/common.glsl`:
 ```glsl
 float getGameTime() {
-    return frameTimeCounter / 1200.0;
+    return mod(frameTimeCounter, 1200.0) / 1200.0;
 }
 ```
 Use `getGameTime()` everywhere upstream used `GameTime` (`* 10.0`, `* 40.0`, `* 50.0`, `* 70.0`, `* 100.0`, `* 2000.0`, `* 3000.0`, `* 5000.0`) so clouds, water, caustics, mist, grass wind, and VHS grain animate at exact 1:1 upstream speed!
@@ -61,11 +61,23 @@ const bool colortex6Clear = true;
 | Water & Pool Tiles | `composite.fsh` (`composite0`) | `colortex0` (Poolrooms water refraction, 175-step SSR, cyan glow, specular, caustics `mult=0.1*brightness`, `Mat 18` SSR, L324 dark water) | 6D |
 | Puddles & Gloss | `composite1.fsh` | `colortex0` (L1 `Y=21` & L324 `Y=1`/`65` puddles + `20×` HDR boost + `REFLECTIVITY=0.6`, `Mat 22/23/25/26` + LabPBR glossy `ItemDisplay` SSR, emissive overrides) | 6E |
 | Volumetrics, Grass & Birds | `composite2.csh` (`workGroups = ivec3(64,1,1)`) + `composite2.fsh` | `birdMaskImg` (splatted boids) → `colortex0` (Poolrooms 150-step shafts, L1 `Y=21.75` mist, shell 3D grass, O(1) bird mask) | 6F |
-| Bloom Extract | `composite3.fsh` | `colortex5` (extract `luminance >= 1.0` into 5-octave strip) | 6G |
+| Bloom Extract | `composite3.fsh` | `colortex5` (sum 5 octaves of `colortex0`, threshold the **sum** `dot(sum, vec3(0.2126, 0.7152, 0.0722)) >= 1.0`, output `clamp(sum, 0, 1)` else `0`) | 6G |
 | Bloom Blur H & V | `composite4.fsh` (H) → `composite5.fsh` (V) | `colortex5` (genuine 2-pass separable 9-tap Gaussian blur!) | 6G |
 | Bloom Combine + L324 Cones | `composite6.fsh` | `colortex0` (5-octave full-weight bloom + diagonal CA `0.003 * \|uv.x-0.5\|` + **POST-BLOOM L324 9 gas-station cones & haze**!) | 6F / 6G |
 | VHS Post | `composite7.{vsh,fsh}` | `colortex0` (`1.4286×` barrel zoom via `vUV`, 51-tap NDC motion blur skipping hand, overlays `1..5`, clean YUV grain/specks/chroma) | 6G |
 | Final Glitch | `final.{vsh,fsh}` (glitch pass; `buffers.glsl` lives in `gbuffers_terrain.fsh`) | Screen (Smiler/transition/L324 glitch sampling post-VHS `colortex0` neighbors; passthrough when `glitchTime == 0`) | 6A / 6G |
+| Non-core vanilla G-buffers | `gbuffers_basic`, `gbuffers_textured`, `gbuffers_textured_lit`, `gbuffers_particles`, `gbuffers_clouds`, `gbuffers_weather`, `gbuffers_skytextured`, `gbuffers_item`, `gbuffers_beaconbeam`, `gbuffers_armor_glint`, `gbuffers_spidereyes`, `gbuffers_line` | `colortex0..3` with sentinel `matId = 250` (`VANILLA_PASSTHROUGH`) + `lmcoord`; `deferred1.fsh` passes `colortex0` through unchanged for `matId == 250` (so particles, clouds, rain/snow, sun/moon/stars, items, beacon beams, armor glint, spider eyes and lines are never blackened by the fallback shader that writes only `colortex0`!) | 6A |
+
+### 4b. Upstream Program → Iris Stage Mapping (incl. Dead / Legacy Programs)
+| Upstream program | Iris equivalent | Notes |
+|---|---|---|
+| `spbrevamped:point` / `spbrevamped:area` (`VeilShadersMixin.java:12,15`) | `deferred1.fsh` (SSBO emitters + 3D voxel DDA) | Deliberate upgrade: upstream `point.fsh:64` gates DDA on `ShouldRender == 1` (L0 only) + `heightChecks = pos.y > 30.6 \|\| pos.y < -19.5 \|\| lightPos.y < 20.5`, `area.fsh:111` bypasses `pos.y > 40.6 \|\| pos.y < 20.5`, offsets `0.009`/`0.01`, 20-step `ddaRayMarch` (`common.glsl:118`); the plan applies 3D DDA on all levels with the same `0.009`/`0.01` offset and 20 steps (documented upgrade, Bug #5 ruling). |
+| `light/fluorescent_light` (`RenderLayers.java:20,45-55`, `fluorescent_light.fsh:14` = `vec4(1,1,1,1)`) | `gbuffers_terrain.fsh` (`matId 100/101` fullbright emissive `vec4(1)`) | Block-entity program replaced by the note_block carrier; thin/tiny bulbs bind `warAngle` upstream (`Thin/TinyFluorescentLightBlockEntityRenderer.java:47`) so they DO warp in L2 — only the full-cube renderer never sets it (Bug #19). |
+| `spbrevamped:warp_solid` / `spbrevamped:warp_player` (live legacy namespace) | `gbuffers_terrain` / `gbuffers_entities` | `spb-revamped:warp_solid.json` (with `POOLROOMS`) and `spb-revamped:warp_player.json` are dead; live `spbrevamped:warp_player` defines `DISABLE_VANILLA_ENTITY_LIGHT` → `pow(lightmap, 3)` WITHOUT `minecraft_mix_light` (`warp_player.vsh:52-57`). |
+| `shader_modifiers/.../material.glsl.txt` | `isBlock(m)` in `common.glsl` | HEAD **extension** of Veil `isBlock` (`if (material >= 18) return true;` prepended) → `isBlock(m) = (m <= 3 \|\| m >= 18)` (NOT a redefinition; `isBlock(3)` stays true). |
+| `post/glitch.json` | — (dead upstream) | References non-existent `spb-revamped:glitch`; the live glitch pass is the last stage of `vhs.json` (`spb-revamped:vhs/glitch`, `SPBRevampedClient.java:96,416-419`). Do NOT port `post/glitch.json`. |
+| `vhs.json` reading `minecraft:main` | `colortex0` | In Veil 1.20 `core/composite` writes the deferred composite to `veil:post` (`core/screen.json`), so the plan reads `colortex0` as the intended `veil:post` equivalent. |
+| `mixed` → `water` → `everything` order | `deferred1` → `composite0` (water) → `composite1` (puddles) → `composite2` (volumetrics) | Documented order divergence: upstream runs glossy → puddles → L1 fog → water blend → volumetrics → emergency → hand; the plan runs water before puddles/mist (puddle SSR samples post-water color; L1 mist after water — L1 has no water, so the visible difference is limited to L324). |
 
 ### 5. Zero-Duplicate-`#version` Directory Layout
 Put ALL shared program bodies in `shaderpack/shaders/program/<stage>.{vsh,fsh,csh}.glsl` (**NO `#version` line inside `program/*.glsl`**!). Put thin entry stubs in `shaderpack/shaders/<stage>.{vsh,fsh,csh}` containing `#version 430 core`, **`#define GL43_CINEMA`**, and `#include "/program/..."` (branching on `resolveLevelId(ws)` from `worldDay`!). When `shaderpack/build-shaders.mjs` packages **`Compat-GL41`**, it rewrites each entry stub to `#version 410 core` + **`#define GL41_COMPAT`** (and strips `.csh` files) — so EVERY shipped shader entry point selects its pack macro natively without relying on an external compiler `-D` flag! Override ONLY `shaderpack/shaders/overworld/` for zero-overhead vanilla Overworld passthrough (`dimension.overworld = minecraft:overworld` — Iris automatically routes all unmapped Backrooms dimensions and ViaBackwards fallbacks to root `shaders/`!). This eliminates all 8-folder duplication AND `#version` collision errors!

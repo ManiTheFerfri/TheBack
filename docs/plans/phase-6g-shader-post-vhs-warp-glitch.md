@@ -13,8 +13,8 @@
 **Files:**
 - Create: `shaderpack/shaders/lib/bloom.glsl` (`weight2[9]` exact Gaussian weights `{0.0002, 0.0060, 0.0606, 0.2417, 0.3829, 0.2417, 0.0606, 0.0060, 0.0002}`; declares `#define BLOOM_FALLOFF_TUNE 0.0 // [0.0 1.0]` — default `0.0` = explicit full weight `1.0` for all 5 octaves, per Bug #9; **exact upstream `texelBlur` gain: each 1D pass uses `weight2[i] / 9.0` so the 2D kernel sums to `1/81`, then `× 25.0` → effective `25/81 ≈ 0.3086×` a normalized Gaussian, Bug #20**)
 - Create: `shaderpack/shaders/composite3.{vsh,fsh}` (exact upstream `highlights.fsh`: sum 5 octaves of `colortex0` at `uv = (texCoord - offset) * scale` with `scale = 2, 4, 8, 16, 32` and `offset = 0.0, 0.5, 0.75, 0.875, 0.9375` (out-of-range octave samples = `0`), threshold the **sum** `dot(sum, vec3(0.2126, 0.7152, 0.0722)) >= 1.0`, output `clamp(sum, 0, 1)` else `0` into `colortex5` — Bug #21!)
-- Create: `shaderpack/shaders/composite4.{vsh,fsh}` (**Pass 1 of separable blur: 9-tap HORIZONTAL Gaussian blur ONLY** over `colortex5` → `colortex5`, weights `weight2[i] / 9.0`, clamped inside each octave's horizontal bounds so adjacent octaves never bleed!)
-- Create: `shaderpack/shaders/composite5.{vsh,fsh}` (**Pass 2 of separable blur: 9-tap VERTICAL Gaussian blur ONLY** over `colortex5` → `colortex5`, weights `weight2[i] / 9.0` — together `composite4` + `composite5` form an exact 2D 81-tap Gaussian in 18 taps, NEVER a `+` cross!)
+- Create: `shaderpack/shaders/composite4.{vsh,fsh}` (**Pass 1 of separable blur: 9-tap HORIZONTAL Gaussian blur ONLY** over `colortex5` → `colortex5`, weights `weight2[i] / 9.0`, sampled with `texelFetch(colortex5, ivec2(gl_FragCoord.xy) + ivec2(i - 4, 0), 0)` — exact upstream `texelBlur` (`common.glsl:56-67`), NO octave-bound clamp so the kernel crosses octave boundaries exactly like upstream!)
+- Create: `shaderpack/shaders/composite5.{vsh,fsh}` (**Pass 2 of separable blur: 9-tap VERTICAL Gaussian blur ONLY** over `colortex5` → `colortex5`, weights `weight2[i] / 9.0`, `texelFetch(colortex5, ivec2(gl_FragCoord.xy) + ivec2(0, i - 4), 0)` — together `composite4` + `composite5` form an exact 2D 81-tap Gaussian in 18 taps, NEVER a `+` cross!)
 - Create: `shaderpack/shaders/composite6.{vsh,fsh}` (diagonal edge CA `chromAbb = 0.003 * abs(uv.x - 0.5)` on `colortex0` + sum all 5 octaves of `highlight_blur` at `(uv.x + offset * scale, uv.y) / scale` at explicit full weight `1.0` [Bug #9!], clamped to `[0, 1]` [LDR parity!] + call **`applyLevel324Cones(...)`** POST-BLOOM from `volumetrics.glsl`, matching `upstream/vhs.json:45-53`!)
 
 **Interfaces:**
@@ -36,14 +36,14 @@ for (int i = 0; i < 5; i++) {
 float bright = dot(sum, vec3(0.2126, 0.7152, 0.0722));
 outColor = vec4(bright >= 1.0 ? clamp(sum, 0.0, 1.0) : vec3(0.0), 1.0);
 
-// composite4.fsh (H) / composite5.fsh (V): 9-tap Gaussian, weights weight2[i] / 9.0 per pass (total 1/81), then * 25.0, clamp [0,1]
+// composite4.fsh (H) / composite5.fsh (V): 9-tap Gaussian via texelFetch (no octave clamp), weights weight2[i] / 9.0 per pass (total 1/81), then * 25.0, clamp [0,1]
 // (composite5.fsh output) outColor = vec4(clamp(blurred * 25.0, 0.0, 1.0), 1.0);
 
 // composite6.fsh (bloom): CA + sum 5 octaves of highlight_blur (weight 1.0), clamp [0,1], then L324 cones
 float chromAbb = 0.003 * abs(uv.x - 0.5);
 vec3 baseCol;
-baseCol.r = texture(colortex0, uv + vec2(chromAbb)).r;
-baseCol.g = texture(colortex0, uv - vec2(chromAbb)).g;
+baseCol.r = texture(colortex0, uv + vec2(chromAbb, chromAbb)).r; // upstream bloom.fsh:30 texCoord + chromAbb adds to BOTH x and y (diagonal!)
+baseCol.g = texture(colortex0, uv - vec2(chromAbb, chromAbb)).g;
 baseCol.b = texture(colortex0, uv).b;
 vec3 bloomSum = vec3(0.0);
 for (int i = 0; i < 5; i++) {
@@ -105,14 +105,14 @@ outColor = vec4(combined, 1.0);
      vec4 playerP = gbufferModelViewInverse * viewP;
      vec4 prevClip = gbufferPreviousProjection * (gbufferPreviousModelView * (playerP + vec4(cameraPosition - previousCameraPosition, 0.0)));
      vec2 prevNdc = prevClip.xy / prevClip.w;
-     vec2 velocity = clamp(ndc.xy - prevNdc, vec2(-0.30), vec2(0.30));
+     vec2 velocity = ndc.xy - prevNdc; // upstream vhs_post.fsh:73 has no clamp
      ```
    - Accumulate `N = MOTION_BLUR_SAMPLES` evenly spaced taps `x ∈ [-1.0, 1.0]` with exact weight **`1.0 / float(N)`** (exact `1.0` sum, zero `+2%` lift!), offset `- velocity * x * MOTION_BLUR_STRENGTH * 0.25`.
 3. **Overlays (`ws.overlayState` in `composite7.fsh`):**
-   - `1` (`blackScreen`) or `3` (`jumpscareBlack`): `color = vec3(0.0);`
+   - `1` (`blackScreen`) or `3` (`jumpscareBlack`): `color = vec3(0.0);` — apply in `composite6.fsh` BEFORE `applyLevel324Cones(...)` (upstream `blackScreen` is in `everything.fsh:249-251`, before `light_cone`, so L324 cones still draw over the black screen!)
    - `2` (`youCantEscape`): `uv2 = vec2(uv.x + octave(uv.y + gt * 2000.0) * 0.01, uv.y); off = uv2 + hash12(uv2 * 260.23535 + gt * 70.0) * 0.005 + hash12(vec2(gt * 4562.0)) * 0.01;` RGB split `R(off+0.001), G(off-0.001), B(off)` from `youCantEscapeTex`!
    - `4` (`creepyFace1`): `texture(creepyFace1Tex, rawUv).rgb;`
-   - `5` (`creepyFace2`): `vec2 r = hash22(vec2(gt * 131.0, gt * 876.7)); color = texture(creepyFace2Tex, rawUv + r * 0.01).rgb + vec3(r.x);`
+   - `5` (`creepyFace2`): `vec2 r = hash22(vec2(gt * 131.0, gt * 876.7)); color = texture(creepyFace2Tex, rawUv + r * 0.01).rgb + r.x;` (upstream `vhs_post.fsh:115` `texture(CreepyFace2Image, texCoord + Rand * 0.01) + Rand.x` adds `Rand.x` to all four components; `Rand` is a per-frame Java `Random(13)`/`Random(8767)` pair in `SkinwalkerJumpscare.java:16-17,43` — the deterministic `hash22(gt)` is a documented approximation)
 4. **Authentic Clean YUV VHS (`composite7.fsh`, `vhs_post.fsh:118-124` — NO scanlines, NO tracking bars, NO vignette!):**
    ```glsl
    vec3 yuv = rgb2yuv(color);
@@ -120,12 +120,12 @@ outColor = vec4(combined, 1.0);
    yuv.r += step(0.99994, hash12(uv * 260.23535 + gt * 70.0)) * 10.0;
    vec2 vhsNoise = texture(vhsNoiseTex, vec2(uv.x - gt * 3000.0, uv.y + gt * 5000.0)).gb * 0.1;
    yuv.gb += vhsNoise * 0.18; // = 0.018 * vhsNoiseTex.gb
-   color = max(yuv2rgb(yuv), vec3(0.0));
+   color = clamp(yuv2rgb(yuv), 0.0, 1.0); // upstream swap is RGBA8 (clamps negatives to 0 and >1 to 1)
    ```
    *(Optional user toggles `#define OPTIONAL_SCANLINES 0 // [0 1]`, `#define OPTIONAL_VIGNETTE 0 // [0 1]` default strictly `0`!)*
 5. **Glitch Pass (`final.fsh` + `glitch.glsl`, skipped completely when `ws.glitchTime <= 0.0001`!):**
-   - Samples post-VHS `colortex0`! `float g = ws.glitchTime;` (unclamped — exact upstream `glitch.fsh:34-50`, Bug #34: L324 green wool can reach `4.0`, giving `pixelCount = mix(1000, 700, 4) = -1800` → mirrored/pixelated output)
-   - Octave + hash jitter (`uv2`, `off`), barrel warp `len = length(pos) / 2.0; pos += pos * len * len; off = mix(uv, 0.5*(pos+1), g);`, pixelation `pixelCount = mix(1000.0, 700.0, g)` (`ratio = vec2(pixelCount, pixelCount * (1080.0 / 1920.0))`), diagonal CA `chromAbb = 0.005 * g`!
+   - Samples post-VHS `colortex0`! `float g = ws.glitchTime;` (unclamped — exact upstream `glitch.fsh:34-50`, Bug #34: L324 green wool can reach `4.0`, giving `pixelCount = mix(1000, 700, 4) = -200` → mirrored/pixelated output)
+   - Octave + hash jitter (`uv2`, `off`), barrel warp `len = length(pos) / 2.0; pos += pos * len * len; off = mix(uv, 0.5*(pos+1), g);`, pixelation `pixelCount = mix(1000.0, 700.0, g)` (`ratio = vec2(pixelCount, pixelCount * (1080.0 / 1920.0))`), diagonal CA `chromAbb = 0.005 * g` applied as scalar `uv + chromAbb` / `uv - chromAbb` (adds to BOTH x and y — upstream `glitch.fsh:49-50`)!
 
 **Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` with `vhs.glsl`, `glitch.glsl`, `composite7.{vsh,fsh}`, and `final.{vsh,fsh}` passing `glslangValidator`.
 

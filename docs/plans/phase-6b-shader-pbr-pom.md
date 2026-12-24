@@ -99,6 +99,7 @@ Exact multi-block PBR & POM (`#define POM_STEPS 75 // [0 32 75]`):
     - `float heightMapDepth = ((1.0 - heightSample) * spec.depthMult) - 0.2;` (exact `pbr.fsh:66`!)
     - If `dist >= heightMapDepth`: sample albedo, normal (`normalize(vec3(n.xy * 2.0 - 1.0, sqrt(max(1e-4, 1.0 - dot(n.xy*2-1, n.xy*2-1)))))`), specular, break!
     - `dist += 0.001;`
+- **PBR alpha cutout threshold:** PBR materials discard only `color.a < 0.1` (exact upstream `pbr.fsh:80-82`); the `< 0.4` threshold applies to non-PBR terrain only (`warp_solid.fsh:143-145`).
 - **Wooden crate crevice clamp (fixes dark discard):** if loop reaches `POM_STEPS` without hitting (can happen on `wooden_crate` `depth=0.90` at grazing angles), fall back cleanly to the last sampled `atlasUV` instead of discarding holes into the crate!
 - Apply exact upstream self-shadowing: `albedo.rgb *= (1.0 - dist * 5.0);`.
 - Decode LabPBR 1.3 `_s.png`:

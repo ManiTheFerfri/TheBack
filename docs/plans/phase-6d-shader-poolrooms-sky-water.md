@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Load `docs/plans/PLAN.md`, `docs/phase-0-decisions.json`, `docs/plans/phase-6-shaders-index.md`, and THIS file only.
 
-**Goal:** Deliver the complete photorealistic **Poolrooms** look: `2048×2048` distorted (`0.95`) sun shadowmap + 7×7 rotated PCF (`SHADOW_STRENGTH = 0.5`), fixed 6-phase sunset sky (`PoolroomsDayCycle` with Bug #7 divisor `0.10f` fixed!) + scrolling dual-layer clouds + sun disc/halo + stars, and Poolrooms water (`water_ssr.glsl`: refraction `0.02`, 3-tap scrolling normals, 175-step SSR with Bug #10 fixed, cyan sunset glow, clamped sun specular, triplanar `caustics3.png`, `Mat 18` `pool_tiles` SSR, and L324 dark `* 0.2` water).
+**Goal:** Deliver the complete photorealistic **Poolrooms** look: `2048×2048` distorted (`0.95`) sun shadowmap + 7×7 rotated PCF (`SHADOW_STRENGTH = 0.5`), fixed 6-phase sunset sky (`PoolroomsDayCycle` sky-color branches; Bug #7's `getSunAngle()` divisor is moot because the sun is replaced by Iris `sunPosition` — Bug #30) + scrolling dual-layer clouds + sun disc/halo + stars, and Poolrooms water (`water_ssr.glsl`: refraction `0.02`, 3-tap scrolling normals, 176-iteration SSR with Bug #10 fixed, cyan sunset glow, clamped sun specular, triplanar `caustics3.png`, `Mat 18` `pool_tiles` SSR, and L324 dark `* 0.2` water).
 
 **Upstream References:** `PoolroomsDayCycle.java:11-115`, `include/sky.glsl:4-73`, `program/sky.fsh:15-30`, `include/shadows.glsl:4-116`, `program/vhs/water.fsh:6-243`, `project.md` §11.5, §11.6 (Bugs #7, #10, #12, #15).
 
@@ -21,18 +21,32 @@
 - Consumes: `worldTime` (**`float sunsetTimer = fract(float(worldTime) / 24000.0 - 0.25);`** — matching Phase 3's `+6000` tick offset so `poolroomsTimeOfDay = 0.0` Noon = MC `6000` overhead sun, `0.25` Sunset = `12000`, `0.50` Midnight = `18000`, `0.75` Sunrise = `0`!), `shadowtex0`, `shadowModelView`, `shadowProjection`, `shadowLightPosition`, `puddleNoiseTex`, `clouds2Tex`, `starsTex`, `rnoiseTex` (7×7 PCF rotation).
 - Produces: `vec3 getPoolroomsLightColor(float t)` and `float samplePoolroomsShadow(vec3 playerPos, vec3 worldNormal, vec2 uv)` reused by Task 6D.2 (water caustics/specular!) and Phase 6F (150-step sun shafts!).
 
-- [ ] **Step 1: Write `shaderpack/shaders/lib/sky.glsl` (fixing Bug #7 continuous angle & aligning sun with `shadowLightPosition`!)**
+- [ ] **Step 1: Write `shaderpack/shaders/lib/sky.glsl` (aligning sun with `shadowLightPosition`; Bug #7's `getSunAngle()` is not ported — Bug #30)**
 
 Exact 6-phase formulas (`t = fract(float(worldTime) / 24000.0 - 0.25)`), ported verbatim from `include/sky.glsl:4-73`:
 - `SkyColor = vec3(0.42, 0.85, 1.1)`, `SkyColor2 = vec3(1.0, 0.8, 0.2)`
-- `sunsetToNightColor(timer, rd)`: `sunset = mix(SkyColor2, vec3(0.9921, 0.3686, 0.3254) - 0.1, clamp(rd.z + rd.y * (3.0 * timer), 0.0, 1.0)); return mix(vec3(0.0), sunset, timer);`
-- `noonToSunsetColor(timer, rd)`: `sunset = mix(SkyColor2, vec3(0.9921, 0.3686, 0.3254) - 0.1, clamp(rd.z + rd.y * (3.0 * timer), 0.0, 1.0)); day = SkyColor - rd.y * 0.4; return mix(day, sunset, timer);`
+- `sunsetToNightColor(timer, rd)`: `sunset = mix(SkyColor2, vec3(0.9921, 0.3686, 0.3254) - 0.1, clamp(sunAz + rd.y * (3.0 * timer), 0.0, 1.0)); return mix(vec3(0.0), sunset, timer);`
+- `noonToSunsetColor(timer, rd)`: `sunset = mix(SkyColor2, vec3(0.9921, 0.3686, 0.3254) - 0.1, clamp(sunAz + rd.y * (3.0 * timer), 0.0, 1.0)); day = SkyColor - rd.y * 0.4; return mix(day, sunset, timer);`
+- **Sun-azimuth gradient axis (Bug #30 alignment):** upstream uses `rd.z` (north-south) because its custom `PoolroomsDayCycle.getSunAngle()` rotates the sun in the YZ plane; Iris's `sunPosition` follows the vanilla east-west celestial path, so rotate the gradient axis to the visible sun: `float sunAz = dot(rd.xz, normalize(sunDir.xz + vec2(1e-5)));` (computed after `sunDir`; guard the `normalize` near noon/midnight) and use `sunAz` in place of `rd.z` in both color functions (the `t <= 0.75` / `t <= 1.0` branches still negate it: `sunAz = -sunAz`).
+- **`getPoolroomsLightColor(t)` (exact `PoolroomsDayCycle.java:92-118`, the `shadowColor` uniform):**
+  ```glsl
+  vec3 getPoolroomsLightColor(float t) {
+      const vec3 white  = vec3(1.0);
+      const vec3 orange = vec3(0.9411, 0.8156, 0.5803);
+      const vec3 dark   = vec3(0.3, 0.3, 0.5803);
+      if (t <= 0.25) return mix(white, orange, t / 0.25);
+      if (t <= 0.35) return mix(orange, dark, (t - 0.25) / 0.1);
+      if (t <= 0.65) return dark;
+      if (t <= 0.75) return mix(dark, orange, (t - 0.65) / 0.1);
+      return mix(orange, white, (t - 0.75) / 0.25);
+  }
+  ```
 - Clouds (`getGameTime() = frameTimeCounter / 1200.0`):
   `uv  = (rd.xz * 0.5) / rd.y + getGameTime() * 10.0 + cameraPosition.xz * 0.005;`
   `uv2 = (rd.xz * 0.7) / rd.y - getGameTime() * 10.0 + cameraPosition.xz * 0.005;`
   `noise = texture(puddleNoiseTex, uv); noise2 = texture(clouds2Tex, uv2); clouds = rd.y > 0.0 ? noise * noise2 : vec4(0.0);`
   `cloudFog = 1.0 + (1.0 / rd.y); clouds.a = clouds.b; clouds.a = clamp((clouds.a - 0.3) * 5.0, 0.0, 2.0); clouds.rgb = vec3(1.0) * (1.0 - clamp((clouds.a - 0.5) * 0.1, 0.0, 0.25));`
-- Exact 6 branches (with Bug #7 divisor fixed to `0.10` in `0.25..0.35`):
+- Exact 6 branches (sky-color divisors `0.10` in `0.25..0.35` and `0.65..0.75` are already upstream `sky.glsl`; Bug #7's `getSunAngle()` is not ported — Bug #30):
   - `t <= 0.25`: `timer = t * 4.0; color = noonToSunsetColor(timer, rd);`
   - `t <= 0.35`: `timer = (0.35 - t) / 0.1; color = sunsetToNightColor(timer, rd); clouds.rgb *= mix(vec3(0.2, 0.2, 0.3), vec3(1.0), timer);`
   - `t <= 0.5`: `color = vec3(0.0); clouds.rgb *= vec3(0.2, 0.2, 0.3);`
@@ -57,7 +71,7 @@ vec3 distortShadowPos(vec3 clipPos) {
 **Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` with `sky.glsl`, `shadows.glsl`, `gbuffers_skybasic.*`, `shadow.vsh`, and `deferred1.fsh` passing `glslangValidator`.
 
 **Task Review Checklist:**
-- [ ] `0.25..0.35` sunset angle branch uses divisor `0.10` (reaches `220°`, fixing Bug #7!) and wraps continuously through `-140°`.
+- [ ] Sky-color branches use divisor `0.10` in `0.25..0.35` and `0.65..0.75` (upstream `sky.glsl`); the sunset gradient axis is aligned to the Iris sun azimuth (`sunAz`), and Bug #7's `getSunAngle()` is not ported (sun = Iris `sunPosition`, Bug #30).
 - [ ] Sun disc, halo, and stars render ONLY where `matId == 15` (never on `ceiling_light = 16`, fixing Bug #12!).
 - [ ] Cloud scrolling uses `getGameTime() * 10.0` (not `frameTimeCounter * 10.0`).
 
@@ -67,7 +81,7 @@ vec3 distortShadowPos(vec3 clipPos) {
 
 **Files:**
 - Create: `shaderpack/shaders/lib/water_ssr.glsl`
-- Modify: `shaderpack/shaders/gbuffers_water.{vsh,fsh}` (**runs AFTER `deferred1` in Iris!** Uses **`/* RENDERTARGETS: 6 */` ONLY** with `blend.gbuffers_water.colortex6 = off` in `shaders.properties`, writing `vec4(vanillaWater.rgb, 1.0)` — `colortex6.a = 1.0` IS `waterMask`, leaving lit underwater `colortex0` and `colortex4` completely untouched!)
+- Modify: `shaderpack/shaders/gbuffers_water.{vsh,fsh}` (**runs AFTER `deferred1` in Iris!** Uses **`/* RENDERTARGETS: 6 */` ONLY** with `blend.gbuffers_water.colortex6 = off` in `shaders.properties`, writing `vec4(vanillaWater.rgb, 1.0)` where `vanillaWater = texture(gtexture, uv) * vaColor` (the vanilla water render, matching upstream `VanillaWater = veil:transparent_final`) — `colortex6.a = 1.0` IS `waterMask`, leaving lit underwater `colortex0` and `colortex4` completely untouched!)
 - Create: `shaderpack/shaders/composite.{vsh,fsh}` (`composite0` running right after `gbuffers_water`!)
 
 **Interfaces:**
@@ -93,13 +107,13 @@ Exact fixed equations:
    vec3 waterWorldN  = normalize(mix(vec3(0.0, 1.0, 0.0), rippleWorldN, 0.2));
    vec3 waterViewN   = normalize(mat3(gbufferModelView) * waterWorldN);
    ```
-3. **175-step SSR** (`#define SSR_STEPS 175 // [48 90 100 175]`, `rayStep = 0.04`, `dist += 0.04 + smoothstep(0.0, 1.0, float(i) / float(SSR_STEPS))`, reject `proj.z - sampleDepth > 0.001` → **return `fragColor` unchanged** (same as out-of-screen `-1.0`), edge fade `screenEdgeFactor = clamp(1.0 - (dCoords.x + dCoords.y), 0.0, 1.0)` where `dCoords = smoothstep(0.4, 0.55, abs(0.5 - proj.xy))`, **preserve negative `-Z` view-space sign**: `float reflMult = clamp(-(screenEdgeFactor * reflected.z), 0.0, 1.0);` blended with `REFLECTIVITY = 0.6` — exact upstream `mix(fragColor, mix(fragColor, vec4(reflectedTexture, 1.0) * reflMult, -ReflectionMultiplier), 0.6)`!).
+3. **176-iteration SSR** (`#define SSR_STEPS 175 // [48 90 100 175]`, loop `for (int i = 0; i <= SSR_STEPS; i++)` — upstream `water.fsh:70` `i <= maxSteps` with `maxSteps = 175` — `rayStep = 0.04`, `dist += 0.04 + smoothstep(0.0, 1.0, float(i) / float(SSR_STEPS))`, reject `proj.z - sampleDepth > 0.001` → **return `fragColor` unchanged** (same as out-of-screen `-1.0`), edge fade `screenEdgeFactor = clamp(1.0 - (dCoords.x + dCoords.y), 0.0, 1.0)` where `dCoords = smoothstep(0.4, 0.55, abs(0.5 - proj.xy))`, **preserve negative `-Z` view-space sign**: `float reflMult = clamp(-(screenEdgeFactor * reflected.z), 0.0, 1.0);` blended with `REFLECTIVITY = 0.6` — exact upstream `mix(fragColor, mix(fragColor, vec4(reflectedTexture, 1.0) * reflMult, -ReflectionMultiplier), 0.6)`!).
 4. **Cyan sunset glow (EXACT upstream effective coefficients — Bug #10b/#22):** upstream computes `fragColor = texture(DiffuseSampler0, refractedUV) * vec4(vec3(0.0, 1.2, 1.2), 1.0)`, then `getReflection(...) * vec4(vec3(0.0, 1.2, 1.2), 1.0)`, then `fragColor += mix(fragColor, fragColor + vec4(0, 0.3, 0.1, 0), sunsetWave)` — which doubles `fragColor` and adds `sunsetWave * (0, 0.3, 0.1)`:
    ```glsl
    float sunsetWave = abs(abs((abs(sunsetTimer - 0.5) * 2.0) - 0.5) - 0.5) * 2.0; // peaks at 0.25 & 0.75
    vec3 base = texture(colortex0, refractedUV).rgb * vec3(0.0, 1.2, 1.2);
    vec3 refl = getReflection(base, waterViewN, ...) * vec3(0.0, 1.2, 1.2); // REFLECTIVITY = 0.6
-   vec3 waterColor = refl * 2.0 + sunsetWave * vec3(0.0, 0.3, 0.1); // == upstream texture*(0,2.4,2.4) + sunsetWave*(0,0.3,0.1)
+   vec3 waterColor = refl * 2.0 + sunsetWave * vec3(0.0, 0.3, 0.1); // upstream :204 fragColor += mix(fragColor, fragColor + (0,0.3,0.1), sunsetWave) = 2*fragColor + sunsetWave*(0,0.3,0.1), where refl = T*(0,1.44,1.44)*(1-0.6m) + R*(0,1.2,1.2)*(0.6m)
    ```
 5. **Sun specular (FIXED Bug #10c/#23 — `max(dot, 0.0)` before `pow(..., 100.0)` and both vectors in view space!)** + **Triplanar `caustics3.png` (with EXACT `mult = 0.1`, `brightness(underWater)`, and `clamp(..., 0.0, 1.0) * 2.0` so underwater tiles NEVER blow out to 12.0 HDR white!):**
    ```glsl
@@ -149,6 +163,6 @@ git commit --no-verify -m "feat(shaders): implement Phase 6D Poolrooms sun shado
 
 ## Phase 6D Review Gate
 
-- [ ] Poolrooms sunset angle hits full `220°` at `t = 0.35` and transitions continuously across midnight.
+- [ ] Poolrooms sky-color branches use divisor `0.10` in `0.25..0.35` and `0.65..0.75` (upstream `sky.glsl`); sun disc/halo follow Iris `sunPosition` and the sunset gradient axis is aligned to it (Bug #30).
 - [ ] Sun/stars draw ONLY on `matId == 15`, never on `ceiling_light` (`16`) or terrain; `pool_sky` renders in `gbuffers_terrain` (`layer.solid = minecraft:tinted_glass`; no `waterMask` on sky pixels).
 - [ ] Poolrooms water shows refracted tiles, bright cyan sunset glow, 175-step reflections, clean sun specular, and shadow-masked caustics; L324 water multiplies by `0.2`.

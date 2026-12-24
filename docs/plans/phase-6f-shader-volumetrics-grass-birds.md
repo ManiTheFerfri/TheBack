@@ -12,7 +12,7 @@
 
 **Files:**
 - Create: `shaderpack/shaders/lib/volumetrics.glsl`
-- Modify: `shaderpack/shaders/deferred1.fsh` (add InfField white linear fog `(-10..90, vec3(0.8))` and L324 black linear fog `(-10..90, vec3(0.0))` skipping `depth >= 0.9999`, bypassed completely when `lightningBoltPosition.w > 0.5`!)
+- Modify: `shaderpack/shaders/deferred1.fsh` (add InfField white linear fog `(-10..90, vec3(0.8))` and L324 black linear fog `(-10..90, vec3(0.0))` applied to ALL pixels — upstream `mixed.fsh:103-109` has no sky skip, so sky pixels fog to solid `0.8` white / black — using `smoothstep(-10.0, 90.0, dist)` like Veil `linear_fog`; when `lightningBoltPosition.w > 0.5`, replace the WHOLE color with the raw vanilla-lit albedo (`colortex2.rgb * vanillaLightmapColor` from `colortex3.a`) and skip SSAO/getShadow/deferred lighting/fog — upstream `mixed.fsh:111-113` `color = texture(DiffuseSampler0, texCoord)`!)
 
 **Interfaces:**
 - Consumes: `samplePoolroomsShadow`, `getPoolroomsLightColor`, `superNoiseTex`, `depthtex0`, `lightningBoltPosition` (`uniform vec4 lightningBoltPosition;`).
@@ -35,7 +35,7 @@
 2. **Level 1 `Y=21.75` 100-step 3D-noise ground mist (`levelId == 2`):**
    - Guarded by `#if LEVEL1_FOG == 1` (`#define LEVEL1_FOG 1 // [0 1]`).
    - `noise3D(p)`: `OFFSET = vec2(0.1965249, 0.6546237)`, `z1 = (floor(p.z) * OFFSET + p.xz) / 5.0`, `z2 = ((floor(p.z) + 1.0) * OFFSET + p.xz) / 5.0`, `mix(tex(superNoiseTex, z1 + getGameTime() * 100.0).r, tex(superNoiseTex, z2 + getGameTime() * 100.0).r, fract(p.z))`.
-   - Sphere-trace `d = p.y - 21.75` until inside (`d < 0.001`), then step `+0.1` accumulating `fog += 0.001 * noise3D(p)` until `travDist > worldDepth || travDist > 50.0 || fog >= 1.0 || p.y < 20.5`.
+   - Sphere-trace `d = p.y - 21.75` until inside (`d < 0.001`), then step `+0.1` accumulating `fog += 0.001 * noise3D(p)` until `travDist > worldDepth || travDist > 50.0 || fog >= 1.0 || p.y < 20.5`; before the sphere-trace, `if (worldDepth > 500.0) break;` (exact upstream `everything.fsh:185-187`).
    - Blend `mix(color, vec3(0.8), fog)`.
 3. **Level 324 125-step 9 Gas-Station Cones & Ground Haze (`applyLevel324Cones(...)` — called POST-BLOOM in `composite6.fsh`, matching `upstream/vhs.json:45-53` so overlapping canopy cones NEVER trigger blinding HDR bloom!):**
    - Active when `levelId == 6 && cameraPosition.y > 40.0`:
@@ -53,7 +53,7 @@
 **Task Review Checklist:**
 - [ ] Poolrooms sun shafts cap at `0.2`, use exact 4×4 Bayer dither, and run only when `sunsetTimer < 0.35 || sunsetTimer > 0.60`.
 - [ ] L1 ground mist uses `OFFSET = vec2(0.1965249, 0.6546237)`, `getGameTime() * 100.0`, `Y = 21.75`, max `50m`.
-- [ ] L324 9 gas-station cones match exact upstream coordinates (6 canopy `Y=71.5`, 3 storefront `Y=70.5`) and `lightningBoltPosition.w > 0.5` bypasses distance fog cleanly.
+- [ ] L324 9 gas-station cones match exact upstream coordinates (6 canopy `Y=71.5`, 3 storefront `Y=70.5`) and `lightningBoltPosition.w > 0.5` replaces the whole color with the raw vanilla-lit albedo (skipping SSAO/shadow/deferred/fog).
 
 ---
 
@@ -62,7 +62,7 @@
 **Files:**
 - Create: `shaderpack/shaders/lib/grass_shells.glsl` (zero `.gsh`! Works identically on GL 4.3 Cinema & GL 4.1 Compat!)
 - Create: `shaderpack/shaders/lib/birds.glsl` (fixed **32-byte `vec4` stride** `BirdData`, fixing Bug #13!)
-- Create: `shaderpack/shaders/composite2.csh` (GL 4.3 double-buffered ping-pong boid simulation on `bufferObject.1 = 262144`: `birds[2][4096]`, reading strictly from `birds[readBuf]` and writing strictly to `birds[writeBuf]` where `readBuf = birdParity & 1u`, `writeBuf = readBuf ^ 1u` driven by persistent `birdParity` toggled in `begin.csh` ONLY on Levels 5 & 6 — 4096 birds across 4 flocks wrapped within 100m of player at `Y ∈ [50, 60]`, exact cohesion `1.0`, separation `-0.7`, alignment `1.0` using **neighbor's rotation** fixing upstream quirk, speed `0.01` InfField / `0.03` L324!)
+- Create: `shaderpack/shaders/composite2.csh` (GL 4.3 double-buffered ping-pong boid simulation on `bufferObject.1 = 262144`: `birds[2][4096]`, reading strictly from `birds[readBuf]` and writing strictly to `birds[writeBuf]` where `readBuf = birdParity & 1u`, `writeBuf = readBuf ^ 1u` driven by persistent `birdParity` toggled in `begin.csh` ONLY on Level 5 (Infinite Field — upstream `SPBRevampedClient.java:232-254,566-570` renders/ticks birds ONLY in Infinite Field; L324 bird colors/speed are dead code upstream) — 5000 birds across 4 flocks (`BirdQuality.MEDIUM(5000, 4)`; `bufferObject.1 = 262144` holds `2 × 4096 × 32 B`, so use `4096` on the 256 KB budget or raise `bufferObject.1` to `327680` for 5000) wrapped within 100m of player at `Y ∈ [50, 60]`, exact cohesion `1.0`, separation `-0.7`, alignment `1.0` using **neighbor's rotation** fixing upstream quirk, speed `0.01`, plus the exact upstream terms: 60 m respawn (`positions.comp:82,134`), 0.6 rotation inertia (`:126`), flock-center attraction `normalize(currentCenter - position) * (distance * 0.01)` (`:124`), neighbor radius 2.0 (`:93`), `getFixedDirection` jitter (`:50-56`), and `abs(smallestDistance - 2)` scaling (`:109-121`)!)
 - Create: `shaderpack/shaders/composite2.{vsh,fsh}` (runs Volumetrics + Shell 3D Grass + Boid Bird projection!)
 
 **Interfaces:**
@@ -106,13 +106,13 @@ layout(std430, binding = 1) buffer BirdBuffer {
 layout(r8) uniform writeonly image2D birdMaskImg;
 ```
 - **In `composite2.csh` (`layout(local_size_x = 64) in;` + MANDATORY `const ivec3 workGroups = ivec3(64, 1, 1);` — NEVER omit `workGroups` or Iris launches 2M threads past `birds[4096]`!):**
-  1. Early-return if `levelId != 5 && levelId != 6` or `idx >= 4096u`.
-  2. Read persistent ping-pong parity from `EmitterBuffer` (`binding = 0`, toggled once per frame in single-threaded `begin.csh` **ONLY when `levelId == 5 || levelId == 6`**): **`uint readBuf = birdParity & 1u; uint writeBuf = readBuf ^ 1u;`** — never rely on `frameCounter & 1` (which drifts across non-bird dimension frames) or a workgroup barrier across the 64-workgroup dispatch!
-  3. Read own state `BirdData self = birds[readBuf][idx]` (initializing lazily on first frame if `length(self.rotAndSeed.xyz) < 0.1`) and scan neighbor boids strictly from **`birds[readBuf][j]`** (4 flocks wrapped within 100m at `Y ∈ [50..60]`, cohesion `1.0`, separation `-0.7`, alignment `1.0` using `other.rotAndSeed.xyz`, speed `0.01` InfField / `0.03` L324).
+  1. Early-return if `levelId != 5` or `idx >= 4096u`.
+  2. Read persistent ping-pong parity from `EmitterBuffer` (`binding = 0`, toggled once per frame in single-threaded `begin.csh` **ONLY when `levelId == 5`**): **`uint readBuf = birdParity & 1u; uint writeBuf = readBuf ^ 1u;`** — never rely on `frameCounter & 1` (which drifts across non-bird dimension frames) or a workgroup barrier across the 64-workgroup dispatch!
+  3. Read own state `BirdData self = birds[readBuf][idx]` (initializing lazily on first frame if `length(self.rotAndSeed.xyz) < 0.1`) and scan neighbor boids strictly from **`birds[readBuf][j]`** (4 flocks wrapped within 100m at `Y ∈ [50..60]`, cohesion `1.0`, separation `-0.7`, alignment `1.0` using `other.rotAndSeed.xyz`, speed `0.01`, 60 m respawn, 0.6 inertia, center attraction, radius 2.0, `getFixedDirection`, `abs(smallestDistance - 2)` scaling).
   4. Write updated state strictly to **`birds[writeBuf][idx] = nextSelf;`** (zero cross-workgroup read/write races!).
   5. **Scatter-splat visible birds directly from `composite2.csh` into half-res `birdMaskImg` (`imageStore`)!** Project `nextSelf.posAndFlock.xyz - cameraPosition` via `gbufferProjection * gbufferModelView`; if inside frustum (`ndc ∈ [-1, 1]`), write `imageStore(birdMaskImg, pix + ivec2(dx, dy), vec4(1.0))` for a tiny 2×1 wing silhouette (`4,096` cheap compute threads total = `~0.03 ms`!).
 - **In `composite2.fsh` (STRICTLY O(1) — NEVER loop over `birds[4096]` in a fragment shader or GPU hits 4 billion reads/frame and TDR-crashes!):**
-  - On sky pixels (`depth >= 0.9999`), sample `float birdHit = texture(birdMaskSampler, uv).r;` (1 single texture tap on GL 4.3, or procedural sky-flock silhouette on GL 4.1 Compat!) and blend crisp dark silhouettes (`vec3(0.0)` InfField / `vec3(0.3)` L324) before distance fog!
+  - On sky pixels (`depth >= 0.9999`), sample `float birdHit = texture(birdMaskSampler, uv).r;` (1 single texture tap on GL 4.3, or procedural sky-flock silhouette on GL 4.1 Compat!) and blend crisp dark silhouettes (`vec3(0.0)`) before distance fog!
 
 - [ ] **Step 3: Compile check & live Iris `1.21.11` verification (`R` reload)**
 

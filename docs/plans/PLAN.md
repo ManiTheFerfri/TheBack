@@ -173,7 +173,7 @@ Resolves upstream Bug #12 (where `ceiling_light`, grass, birds, and sky all shar
 | `15` | `pool_sky` (`tinted_glass`) | Poolrooms procedural sky (`sky.fsh`), excluded from SSAO & voxel blockers. **Requires `layer.solid = minecraft:tinted_glass` in `block.properties`** — vanilla `tinted_glass` is a translucent-layer block and would otherwise render in `gbuffers_water` (never reaching the `gbuffers_terrain` `matId == 15` sky path)! |
 | `16` | `ceiling_light` (ON) | Dedicated `ceiling_light` AreaLight emitter (does NOT collide with sky!) |
 | `18` | `pool_tiles` | Poolrooms block SSR (`Mat 18`) |
-| `19` | `emergency_light` (`red_light=true`) | Fullbright unlit + red rotating 2×Area + 1×Point emitter (`400°/s`) |
+| `19`, `27..31` | `emergency_light` (`red_light=true`) — one ID per mount: `19` WALL EAST, `27` WALL WEST, `28` WALL NORTH, `29` WALL SOUTH, `30` FLOOR, `31` CEILING | Fullbright unlit + red rotating 2×Area + 1×Point emitter (`400°/s`) with exact mount offset + orientation |
 | `20` | `emergency_light` (`red_light=false`) | White static PointLight emitter (`r=15`) |
 | `22` | `plastic` | Glossy reflection (`strength=1`, `Mat 22`) |
 | `26` | `floor_tiling` | Multi-block PBR (`zoom=8.0, depth=0.37, height=true`) + glossy SSR |
