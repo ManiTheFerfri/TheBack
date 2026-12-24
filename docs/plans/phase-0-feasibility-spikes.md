@@ -1,8 +1,8 @@
 # Phase 0 — Feasibility Spikes & Architecture Lock
 
-> **For agentic workers:** Load `docs/plans/PLAN.md` and THIS file only. Phase 0 builds throwaway proofs under `spikes/` (deleted or kept outside `theback-plugin/` after locking `docs/phase-0-decisions.json`) so Phases 1–8 hit **zero** surprises.
+> **For agentic workers:** Load `docs/plans/PLAN.md` and THIS file only. Phase 0 builds throwaway proofs under `run/spike1..3/` (deleted or kept outside `theback-plugin/` after locking `docs/phase-0-decisions.json`) so Phases 1–8 hit **zero** surprises.
 
-**Goal:** Install `.tools/glslangValidator.exe`, empirically resolve all 6 architectural decision switches on real Paper + BetterModel `3.7+` + Iris `1.21.11` (`enableDebugOptions=true` in `config/iris.properties`), and write `docs/phase-0-decisions.json` and `docs/phase-0-spike-report.md` backed by real screenshots.
+**Goal:** Install `.tools/glslangValidator.exe`, empirically resolve all **15 locked fields** in `docs/phase-0-decisions.json` (6 core architectural switches, 4 carrier/collider parameters, and 5 empirical probe records) on real Paper + BetterModel `3.7+` + Iris `1.21.11` (`enableDebugOptions=true` in `config/iris.properties`), and write `docs/phase-0-decisions.json` and `docs/phase-0-spike-report.md` backed by real screenshots.
 
 **Architecture:** Three isolated spikes (Paper/Dimensions/`worldDay`, Iris Core-Profile GLSL, BetterModel `3.7+`/Carriers) plus toolchain verification.
 
@@ -66,7 +66,7 @@ Expected: FAIL with `Missing ...\tools\..\.tools\glslangValidator.exe`
 Run (PowerShell; automatically tries direct then `http://127.0.0.1:10808` proxy):
 ```powershell
 New-Item -ItemType Directory -Force .tools | Out-Null
-$url = "https://github.com/KhronosGroup/glslang/releases/latest/download/glslang-main-windows-Release.zip"
+$url = "https://github.com/KhronosGroup/glslang/releases/download/main-tot/glslang-main-windows-x86_64-release.zip"
 $zip = ".tools/glslang.zip"
 try {
     Invoke-WebRequest -Uri $url -OutFile $zip -TimeoutSec 20
@@ -128,18 +128,20 @@ git commit --no-verify -m "chore: add PowerShell and Bash environment verificati
 
 Inspect the exact `minecraft` default `overworld` `dimension_type` and `plains` `biome` codec inside the downloaded Paper jar (`javap` / extracting `data/minecraft/dimension_type/overworld.json` from the server jar via `jar tf` + `unzip`) so you NEVER guess field names!
 Write `enclosed_type.json` with:
-- `has_skylight: false`, `min_y: 0`, `height: 384`, `logical_height: 384`, `ambient_light: 0.0`, `coordinate_scale: 1.0`, `has_ceiling: false`, `has_raids: false`, `natural: false`, `piglin_safe: false`, `respawn_anchor_works: false`, `infiniburn: "#minecraft:infiniburn_end"`, `monster_spawn_block_light_limit: 0`, `monster_spawn_light_level: {"type":"minecraft:uniform","value":{"min_inclusive":0,"max_inclusive":0}}`
+- `has_skylight: false`, `min_y: 0`, `height: 384`, `logical_height: 384`, `ambient_light: 0.0`, `coordinate_scale: 1.0`, `has_ceiling: false`, `infiniburn: "#minecraft:infiniburn_end"`, `monster_spawn_block_light_limit: 0`, `monster_spawn_light_level: {"type":"minecraft:uniform","value":{"min_inclusive":0,"max_inclusive":0}}`
+- **`1.21.11` Environment Attributes (`attributes` map):** note that `1.21.11` replaced the removed top-level `dimension_type` fields (`bed_works`, `piglin_safe`, `has_raids`, `respawn_anchor_works`, `natural`, `water_evaporates`) with entries inside the `attributes` map — author those gameplay rules inside `attributes` matching the exact schema extracted from the Paper jar's `data/minecraft/dimension_type/overworld.json`!
 - **`has_fixed_time: false`** (CRITICAL — never set `true` or `worldTime` locks to `0` in Iris!)
-- `skybox: "none"`, `cardinal_light: "default"` (plus `attributes` / `timelines` / `default_clock` matching the exact schema extracted from the Paper jar).
-Write `level0_biome.json` with `fog_color: 0`, `sky_color: 0`, `has_precipitation: false`, `downfall: 0.0`, `temperature: 0.8`, `water_color: 4159204`, `water_fog_color: 329011`, and silent `mood_sound` (`theback:silence` or empty ambient sounds per the jar's biome schema).
+- `skybox: "none"`, `cardinal_light: "default"` (plus `timelines` / `default_clock` matching the exact schema extracted from the Paper jar).
+Write `level0_biome.json` with `has_precipitation: false`, `downfall: 0.0`, `temperature: 0.8`, `water_color: 4159204`, `water_fog_color: 329011`, and place `fog_color: 0`, `sky_color: 0`, and silent `mood_sound` (`theback:silence` or empty ambient sounds) under the exact **`1.21.11` Environment Attributes (`attributes` / `effects`)** keys extracted from the Paper jar's `plains` biome codec (do NOT hardcode removed legacy top-level biome `effects` fields!).
 
-- [ ] **Step 2: Write minimal `Spike1Plugin.java` testing 4 runtime behaviors**
+- [ ] **Step 2: Write minimal `Spike1Plugin.java` testing 5 runtime behaviors**
 
 In `run/spike1/spike-plugin/src/main/java/com/theback/spike/Spike1Plugin.java`:
-1. Bind a stub `ChunkGenerator` (flat `GOLD_BLOCK` floor at `y=19`, `GLASS` ceiling at `y=25`) to `theback:level0` via `bukkit.yml` `worlds.world_theback_level0.generator: TheBack:spike1` + `load: STARTUP` in `paper-plugin.yml` (Paper loads datapack `LevelStem`s in `PaperWorldLoader#loadInitialWorlds` before `POSTWORLD`, naming worlds `<level-name>_<namespace>_<path>`; `CraftServer#createWorld`/`WorldCreator.ofKey` cannot attach a Java generator to a datapack stem with a custom `dimension_type` and refuses on STARTUP). Confirm `Bukkit.getWorld(NamespacedKey.fromString("theback:level0"))` resolves to the loaded datapack world and that `world.getGenerator()` is our stub; record the exact `bukkit.yml` key and world name in `docs/phase-0-decisions.json`.
-2. On `/spike1 light`: place `minecraft:light[level=15]` at `(0, 21, 0)` with `block.setBlockData(lightData, true)`, read `world.getBlockAt(3, 21, 0).getLightFromBlocks()` on next tick (expect `12`!). Then restore `AIR`, read on next tick (expect `0`!). Log `LIGHT_API_RESULT=<onLight>,<offLight>`.
-3. On `/spike1 worldday <value>`: `world.setGameRule(GameRules.ADVANCE_TIME, false); world.setFullTime(0);` (assert `world.getFullTime() < 24000` — with `relative=false` Paper sends `dayTime - dayTime % 24000 + timeOffset`, so a non-zero base corrupts `encodedDay`!), then compute `long day = Integer.parseInt(args[1]); player.setPlayerTime(day * 24000L + 6000L, false);` and schedule a 20-tick repeating task re-asserting `setPlayerTime`. Also register a `PlayerCommandPreprocessEvent` listener cancelling `/time` in `theback:level0` AND a `TimeSkipEvent` listener cancelling time skips for `theback:*` worlds. Paper's `CraftWorld#setFullTime` fires a `TimeSkipEvent` (`SkipReason.CUSTOM`) for every call and returns before changing time when cancelled, so exempt the spike's own reset: set a `static volatile boolean spikeResetInProgress = true;` around the `world.setFullTime(0)` call in a `try/finally` and have the `TimeSkipEvent` listener `return` early while that flag is set (filtering by `SkipReason` cannot separate the spike's reset from other plugin calls).
-4. Test ALL THREE `/spike1 worldday` inputs and verify each decoded bit pattern:
+1. **`bukkit.yml` generator binding (`paper-plugin.yml` vs `plugin.yml`):** **`paper-plugin.yml` has NO top-level `load: STARTUP` key** (top-level `load: STARTUP` is a Bukkit `plugin.yml` key only). Probe whether `bukkit.yml` `worlds.world_theback_level0.generator: TheBack:spike1` resolves `JavaPlugin#getDefaultWorldGenerator` via `paper-plugin.yml` or requires `plugin.yml` with `load: STARTUP` (Paper loads datapack `LevelStem`s in `PaperWorldLoader#loadInitialWorlds` before `POSTWORLD`, naming worlds `<level-name>_<namespace>_<path>`; `CraftServer#createWorld`/`WorldCreator.ofKey` cannot attach a Java generator to a datapack stem with a custom `dimension_type` and refuses on STARTUP). Defer `Bukkit.getWorld(NamespacedKey.fromString("theback:level0"))` access via **`WorldLoadEvent`** when running at `STARTUP` (worlds are not yet loaded during `onEnable()`), confirm `world.getGenerator()` is our stub (`GOLD_BLOCK` floor at `y=19`, `GLASS` ceiling at `y=25`), and record the exact descriptor (`paper-plugin.yml` vs `plugin.yml`) and world key in `docs/phase-0-decisions.json` (`bukkitYmlWorldKeys`).
+2. **`NoteBlockCarrierGuard` Strategy A + rising-edge vanilla note probe:** In `minecraft:overworld`, place a `note_block`, place a creeper head **on top of (`y+1`)** it (producing `instrument=creeper`), tune to `note=1`, and register a Strategy A `BlockPhysicsEvent` guard that cancels physics on the 120 reserved `(mob-head instrument, note ∈ [1..24])` states outside Backrooms AND manually triggers the vanilla mob-head note sound on rising redstone edge (`!wasPowered && block.isBlockIndirectlyPowered()`). Power it with redstone, confirm `powered` stays `false`, the rendered model stays vanilla `minecraft:block/note_block`, and the vanilla mob-head note sound plays on the rising edge; also remove the head at `y+1` and record instrument-update behavior. Record `noteBlockGuardVerified: true` in `docs/phase-0-decisions.json`.
+3. On `/spike1 light`: place `minecraft:light[level=15]` at `(0, 21, 0)` with `block.setBlockData(lightData, true)`, read `world.getBlockAt(3, 21, 0).getLightFromBlocks()` on next tick (expect `12`!). Then restore `AIR`, read on next tick (expect `0`!). Log `LIGHT_API_RESULT=<onLight>,<offLight>`.
+4. On `/spike1 worldday <value>`: `world.setGameRule(GameRules.ADVANCE_TIME, false); world.setFullTime(0);` (with `relative=false` Paper sends `dayTime - dayTime % 24000 + timeOffset`, so zeroing base day keeps offsets clean!), then compute `long day = Integer.parseInt(args[1]); player.setPlayerTime(day * 24000L + 6000L, false);` and schedule a 20-tick repeating task re-asserting `setPlayerTime`. Also register a `PlayerCommandPreprocessEvent` listener cancelling `/time` in `theback:level0` AND a `TimeSkipEvent` listener cancelling time skips for `theback:*` worlds. Paper's `CraftWorld#setFullTime` fires a `TimeSkipEvent` (`SkipReason.CUSTOM`) for every call and returns before changing time when cancelled, so exempt the spike's own reset: set a `static volatile boolean spikeResetInProgress = true;` around the `world.setFullTime(0)` call in a `try/finally` and have the `TimeSkipEvent` listener `return` early while that flag is set (filtering by `SkipReason` cannot separate the spike's reset from other plugin calls).
+5. Test ALL THREE `/spike1 worldday` inputs and verify each decoded bit pattern:
    - `1048581` (`0x100005`): `levelId=1` (bits `20..22 = 1`), **`flashlightOn=0` (bit `18` clear)**, `lightState=0`, `overlayState=0`, `glitchTimer=0`, `warpAngle=5` (bits `0..7 = 5`).
    - `1310725` (`0x140005`): `levelId=1` (bits `20..22 = 1`), **`flashlightOn=1` (bit `18` set)**, `lightState=0`, `overlayState=0`, `glitchTimer=0`, `warpAngle=5`.
    - `8388607` (`0x7FFFFF`): all 23 bits `0..22` set (`1`).
@@ -164,7 +166,7 @@ In `run/spike1/spike-plugin/src/main/java/com/theback/spike/Spike1Plugin.java`:
    - If Paper `26.x` + ViaBackwards passed 100% of checks (zero dimension, `worldDay`, light, or BetterModel `3.7+` rig breakage for `1.21.11` Iris clients), choose `26.4` (or `26.3`).
    - If ViaBackwards broke ANY of `worldDay`, `dimension.properties` + fallback, or BetterModel `3.7+` rig rendering for `1.21.11` Iris clients, choose `1.21.11` (Java 25).
 
-- [ ] **Step 4b: Real-server `.dat` schema probe (locks C1/m3 in Phase 3):** join `1.21.11` Paper, set a PDC string via `player.getPersistentDataContainer().set(key, PersistentDataType.STRING, uuid)`, call `player.saveData()`, stop, and dump the `.dat` NBT tree. Confirm `BukkitValues."theback:restored_session_id"` is a `StringTag` (NOT `PublicBukkitValues`), `Dimension` is present and equals `minecraft:overworld`, armor/offhand appear under `equipment` (`head`/`chest`/`legs`/`feet`/`offhand`) rather than `Inventory`, and record `DataVersion` in `docs/phase-0-decisions.json`.
+- [ ] **Step 4b: Real-server `.dat` schema probe (locks C1/m3 in Phase 3):** join `1.21.11` Paper, set a PDC string via `player.getPersistentDataContainer().set(key, PersistentDataType.STRING, uuid)`, call `player.saveData()`, stop, and dump the `.dat` NBT tree. Confirm `BukkitValues."theback:restored_session_id"` is a `StringTag` (NOT `PublicBukkitValues`), `Dimension` is present and equals `minecraft:overworld`, whether armor/offhand appear under `equipment` (`head`/`chest`/`legs`/`feet`/`offhand`, `"EQUIPMENT_TAG"`) or `Inventory` (`"INVENTORY_SLOTS"`), and record both `playerDataVersion` (`DataVersion`) and `playerEquipmentSchema` in `docs/phase-0-decisions.json`.
 
 - [ ] **Step 5: Emit `docs/step-sound-mute-map.json` (the exact `Material → vanilla step sound event` table for the locked `paperTarget`)**
 
@@ -197,23 +199,26 @@ Write `docs/step-sound-mute-map.json` as a flat `{ "minecraft:oak_planks": "mine
   - `shaders/shaders.properties`
   - `shaders/dimension.properties`
   - `shaders/block.properties`
+  - `shaders/lib/consts.glsl`
+  - `shaders/begin.csh`
   - `shaders/shadow.vsh`, `shaders/shadow.fsh`, `shaders/shadowcomp.csh`
   - `shaders/gbuffers_terrain.vsh`, `shaders/gbuffers_terrain.fsh`
   - `shaders/deferred.vsh`, `shaders/deferred.fsh`
   - `shaders/composite.vsh`, `shaders/composite.fsh`
   - `shaders/final.vsh`, `shaders/final.fsh`
+  - `shaders/overworld/final.vsh`, `shaders/overworld/final.fsh`
 - Output evidence: Real Iris `1.21.11` screenshots + clean `patched_shaders/` dump check (Iris `enableDebugOptions=true`).
 
 **Interfaces:**
 - Consumes: `.tools/glslangValidator.exe`, Prism/Modrinth Fabric `1.21.11` + Sodium + Iris (`enableDebugOptions=true` in `config/iris.properties`), Spike 1 server.
-- Produces: Verified answers for `irisCustomTextureMode` (`CUSTOM_TEXTURE_GLOBAL` vs `TEXTURE_STAGE_NAMED`), confirmed working `image.voxelImg` (`r32ui`) + `bufferObject.0` + `at_midBlock` + `mc_midTexCoord` + `textureGrad` + `lightningBoltPosition.w` + shell-raymarched grass FPS + GL 4.1 load.
+- Produces: Verified `irisCustomTextureMode` (`CUSTOM_TEXTURE_GLOBAL`), confirmed working `image.voxelImg` (`r32ui`) + `bufferObject.0` + `at_midBlock` + `mc_midTexCoord` + `textureGrad` + `lightningBoltPosition.w` + shell-raymarched grass FPS + GL 4.1 load.
 
 **Upstream References:** `project.md` §11.2, §11.3, §11.4, §11.5 (A & C).
 
 - [ ] **Step 1: Create the minimal GL 4.3 `shaders.properties` testing all required Iris features**
 
 ```properties
-iris.features.required = CUSTOM_IMAGES SSBO COMPUTE_SHADERS REVERSED_CULLING BLOCK_EMISSION_ATTRIBUTE
+iris.features.required = CUSTOM_IMAGES SSBO COMPUTE_SHADERS REVERSED_CULLING BLOCK_EMISSION_ATTRIBUTE PER_BUFFER_BLENDING
 shadow.culling = reversed
 voxelizeLightBlocks = true
 oldHandLight = false
@@ -224,16 +229,21 @@ separateAo = true
 image.voxelImg = voxelSampler RED_INTEGER r32ui unsigned_int true false 128 64 128
 bufferObject.0 = 16384
 
-# Test Iris Enhanced Custom Texture syntax (no <stage> token!) first; if Iris rejects,
-# fall back to texture.composite.vhsNoiseTex (NEVER texture.final.*!) and record TEXTURE_STAGE_NAMED.
+# Iris Enhanced Custom Texture syntax (no <stage> token; Iris ProgramSamplers only intercepts
+# built-in sampler names under texture.<stage>.*, never arbitrary custom uniform names!)
 customTexture.vhsNoiseTex = textures/vhs_noise.png
+```
+And write `shaders/block.properties` so Spike 2 harvests `minecraft:light` emitters (`emitterCount > 0` in the Task Test) and tags the `8×8` atlas-tiling test block:
+```properties
+block.102 = minecraft:light
+block.202 = minecraft:gold_block
 ```
 Copy `upstream/src/main/resources/assets/spb-revamped/textures/shaders/vhs_noise.png` into `shaders/textures/vhs_noise.png`.
 
 - [ ] **Step 2: Write minimal `#version 430 core` shaders proving all 7 Iris primitives**
 
 1. **`begin.csh`** (`layout(local_size_x = 1) in;` + **`const ivec3 workGroups = ivec3(1, 1, 1);`** — MANDATORY so Iris does NOT dispatch screen-sized `workGroupsRender`!): resets `emitterCount = 0u;` every frame before `shadow.vsh` runs.
-2. **`shadow.fsh`** declares `const float voxelDistance = 64.0; const float shadowDistance = 160.0;` (Iris scans only fragment sources for `const` directives); **`shadow.vsh`** (include `/lib/consts.glsl` in both) contains `layout(r32ui) uniform uimage3D voxelImg;` and the voxelization code, gated strictly to terrain `renderStage` (`MC_RENDER_STAGE_TERRAIN_SOLID` / `CUTOUT` / `CUTOUT_MIPPED`) and `gl_VertexID % 4 == 0`; compute `vec3 blockCenter = floor(vaPosition + chunkOffset + cameraPosition + at_midBlock.xyz / 64.0) + 0.5; vec3 relPos = blockCenter - floor(cameraPosition); ivec3 vPos = ivec3(floor(relPos)) + ivec3(64, 32, 64);`; call `imageAtomicOr(voxelImg, vPos, 1u)` for solid blocks, and when `int(mc_Entity.x + 0.5) == 100 || int(mc_Entity.x + 0.5) == 102`, call `uint prev = imageAtomicOr(voxelImg, vPos, 0x8000u); if ((prev & 0x8000u) == 0u) { uint idx = atomicAdd(emitterCount, 1u); if (idx < 256u) emitters[idx].pos = vec4(relPos, mc_Entity.x); }`.
+2. **`shadow.fsh`** declares `const float voxelDistance = 64.0; const float shadowDistance = 160.0;` (kept in `shadow.fsh` for centralized clarity; Iris `1.21.11` scans all `ProgramId.values()` after `JcppProcessor`); **`shadow.vsh`** (include `/lib/consts.glsl` in both) contains `layout(r32ui) uniform uimage3D voxelImg;` and the voxelization code, gated strictly to terrain `renderStage` (`MC_RENDER_STAGE_TERRAIN_SOLID` / `CUTOUT` / `CUTOUT_MIPPED`) and `gl_VertexID % 4 == 0`; compute `vec3 blockCenter = floor(vaPosition + chunkOffset + cameraPosition + at_midBlock.xyz / 64.0) + 0.5; vec3 relPos = blockCenter - floor(cameraPosition); ivec3 vPos = ivec3(floor(relPos)) + ivec3(64, 32, 64);`; call `imageAtomicOr(voxelImg, vPos, 1u)` for solid blocks, and when `int(mc_Entity.x + 0.5) == 100 || int(mc_Entity.x + 0.5) == 102`, call `uint prev = imageAtomicOr(voxelImg, vPos, 0x8000u); if ((prev & 0x8000u) == 0u) { uint idx = atomicAdd(emitterCount, 1u); if (idx < 256u) emitters[idx].pos = vec4(relPos, mc_Entity.x); }`.
 3. **`shadowcomp.csh`** (`layout(local_size_x = 1) in;` + **`const ivec3 workGroups = ivec3(1, 1, 1);`**): clamp `emitterCount = min(emitterCount, 256u);`.
 4. **`gbuffers_terrain.{vsh,fsh}`**: compute `vSpriteMin` / `vSpriteSize` from `vaUV0` and `mc_midTexCoord`; on a test block (`gold_block` mapped to `202` in `block.properties`), sample `mod(worldPos, 8.0) / 8.0` via `textureGrad(gtexture, vSpriteMin + clamp(faceUV, 0.001, 0.999) * vSpriteSize, dFdx(continuousFaceUV) * vSpriteSize, dFdy(continuousFaceUV) * vSpriteSize)` (where `continuousFaceUV` is the **non-`fract`** face-plane projection of `worldPos / 8.0` so mipmap derivatives NEVER spike at `fract()` wrap boundaries!) — verify visually zero tiling seams and zero mipmap fringe lines!
 5. **`deferred.fsh`**: read `voxelSampler` (`usampler3D`) and `emitters[]` from SSBO 0; draw a subtle debug tint on blocks near harvested emitters + a small top-left HUD bar rendering the 23 bits of `worldDay` (`green` = 1, `red` = 0) + `worldTime == 6000` check + `lightningBoltPosition.w > 0.5` flash check.
@@ -292,7 +302,7 @@ Run against `bricks`, `crate`, `concrete`, `road`, `pavement`, `floor_tiling`. R
 2. Import `skin_walker_final_default.geo.json` (split cleanly across its 4 texture sheets so 512×512 head UVs are valid!) and `walker.geo.json` (52 bones) into `.bbmodel`, place in `plugins/BetterModel/models/`, run `/bm reload`.
 3. Verify BetterModel generates its pack with zero errors AND check whether BetterModel `3.7+` generates a legacy (`<= 1.21.3`) pack option or ONLY `1.21.4+` `items/*.json`. Record `betterModelLegacySupport`.
 4. Send `[CoreTestPack, BetterModelPack]` with `ResourcePackRequest.resourcePackRequest().packs(coreInfo, bmInfo).replace(false).required(true).build()` on `PlayerJoinEvent`. Verify on real `1.21.11` client that BOTH custom `note_block` textures AND BetterModel entity rigs render simultaneously with zero override conflict!
-5. Verify BetterModel `3.7+` Java API (`kr.toxicity.model.api.BetterModel`, `EntityTracker`, `RenderedBone`, `BetterModel.limb("steve")` live-skin player-limb model + `transition` animation!) on an invisible Paper `Husk` `Mob` carrier: drive 16 bones (SkinWalker) and 34 bones (Walker) at 20 TPS for 60 seconds; record the exact `RenderedBone` transform-mutation method name from the installed BetterModel `3.7+` jar (`javap`), server MSPT (`< 2ms` delta), and client FPS.
+5. Verify BetterModel `3.7+` Java API (`kr.toxicity.model.api.BetterModel`, `EntityTracker`, `RenderedBone`, `BetterModel.limb("steve")` live-skin player-limb model + `transition` animation!) on an invisible Paper `Husk` `Mob` carrier: drive 16 bones (SkinWalker) and 34 bones (Walker) at 20 TPS for 60 seconds; record the exact `RenderedBone` transform-mutation method name from the installed BetterModel `3.7+` jar (`javap`) in `docs/phase-0-decisions.json` (`betterModelBoneMethod`), plus server MSPT (`< 2ms` delta) and client FPS.
 
 - [ ] **Step 3: Benchmark `note_block` client prediction, `BARRIER` / narrow-AABB colliders & `ItemDisplay` chunk density**
 
@@ -323,13 +333,13 @@ Run against `bricks`, `crate`, `concrete`, `road`, `pavement`, `floor_tiling`. R
 - Consumes: Empirical outputs from Tasks 0.1–0.4.
 - Produces: Locked `docs/phase-0-decisions.json` consumed by Phases 1–8.
 
-- [ ] **Step 1: Write `docs/phase-0-decisions.json` (all 10 keys populated, zero `"TBD"`) AND `tools/exporter-deps.json` (exact Paper + BetterModel `3.7+` URLs and SHA-256 checksums tested in Spikes 1 & 3)**
+- [ ] **Step 1: Write `docs/phase-0-decisions.json` (all 15 keys populated matching `PLAN.md`, zero `"TBD"`) AND `tools/exporter-deps.json` (exact Paper + BetterModel `3.7+` URLs and SHA-256 checksums tested in Spikes 1 & 3)**
 - [ ] **Step 2: Write `docs/phase-0-spike-report.md` summarizing measured numbers (MSPT, FPS, light readings, `worldDay` bit verification, normal correlation, BetterModel version, exact Paper build number) and embedding proof screenshots from `docs/screenshots/phase-0/`**
-- [ ] **Step 3: Validate `docs/phase-0-decisions.json` schema with Node (strict allowlist + type check — rejects `null`, `"TBD"`, and `"|"`)**
+- [ ] **Step 3: Validate `docs/phase-0-decisions.json` schema with Node (strict allowlist + type check across all 15 keys — rejects `null`, `"TBD"`, and `"|"`)**
 
 Run:
 ```powershell
-node -e "const d=JSON.parse(require('fs').readFileSync('docs/phase-0-decisions.json','utf8')); const enums={paperTarget:['26.4','26.3','1.21.11'],paperLightPropagation:['API_SET_BLOCK_DATA','PAPER_NMS_ENGINE'],worldDayCrossVersion:['NATIVE_WORLDDAY','FALLBACK_WORLDTIME_NON_SUNLIT'],irisCustomTextureMode:['CUSTOM_TEXTURE_GLOBAL','TEXTURE_STAGE_NAMED'],upstreamNormalHandedness:['OPENGL_PLUS_Y','DIRECTX_MINUS_Y'],betterModelLegacySupport:['NATIVE_BETTERMODEL','GENERATED_LEGACY_OVERLAY'],thinColliderBlock:['BARRIER'],poleColliderStrategy:['NARROW_AABB_PUSHBACK']}; for(const [k,allowed] of Object.entries(enums)){ const v=d[k]; if(typeof v!=='string'||v==='TBD'||v.includes('|')||!allowed.includes(v)) throw new Error('Invalid decision '+k+'='+JSON.stringify(v)); } if(!Array.isArray(d.datapackFormat)||d.datapackFormat.length!==2||!d.datapackFormat.every(n=>Number.isInteger(n)&&n>=0)) throw new Error('Invalid datapackFormat: '+JSON.stringify(d.datapackFormat)); if(!Number.isInteger(d.decalTripwireThresholdPerChunk)||d.decalTripwireThresholdPerChunk<=0) throw new Error('Invalid decalTripwireThresholdPerChunk: '+JSON.stringify(d.decalTripwireThresholdPerChunk)); console.log('DECISIONS_LOCKED_OK', d);"
+node -e "const d=JSON.parse(require('fs').readFileSync('docs/phase-0-decisions.json','utf8')); const enums={paperTarget:['26.4','26.3','1.21.11'],paperLightPropagation:['API_SET_BLOCK_DATA','PAPER_NMS_ENGINE'],worldDayCrossVersion:['NATIVE_WORLDDAY','FALLBACK_WORLDTIME_NON_SUNLIT'],irisCustomTextureMode:['CUSTOM_TEXTURE_GLOBAL'],upstreamNormalHandedness:['OPENGL_PLUS_Y','DIRECTX_MINUS_Y'],betterModelLegacySupport:['NATIVE_BETTERMODEL','GENERATED_LEGACY_OVERLAY'],thinColliderBlock:['BARRIER'],poleColliderStrategy:['NARROW_AABB_PUSHBACK'],playerEquipmentSchema:['EQUIPMENT_TAG','INVENTORY_SLOTS']}; for(const [k,allowed] of Object.entries(enums)){ const v=d[k]; if(typeof v!=='string'||v==='TBD'||v.includes('|')||!allowed.includes(v)) throw new Error('Invalid decision '+k+'='+JSON.stringify(v)); } if(!Array.isArray(d.datapackFormat)||d.datapackFormat.length!==2||!d.datapackFormat.every(n=>Number.isInteger(n)&&n>=0)) throw new Error('Invalid datapackFormat: '+JSON.stringify(d.datapackFormat)); if(!Number.isInteger(d.decalTripwireThresholdPerChunk)||d.decalTripwireThresholdPerChunk<=0) throw new Error('Invalid decalTripwireThresholdPerChunk: '+JSON.stringify(d.decalTripwireThresholdPerChunk)); if(!d.bukkitYmlWorldKeys||typeof d.bukkitYmlWorldKeys!=='object'||!['paper-plugin.yml','plugin.yml'].includes(d.bukkitYmlWorldKeys.descriptor)||typeof d.bukkitYmlWorldKeys.level0!=='string'||!d.bukkitYmlWorldKeys.level0) throw new Error('Invalid bukkitYmlWorldKeys: '+JSON.stringify(d.bukkitYmlWorldKeys)); if(!Number.isInteger(d.playerDataVersion)||d.playerDataVersion<=0) throw new Error('Invalid playerDataVersion: '+JSON.stringify(d.playerDataVersion)); if(typeof d.betterModelBoneMethod!=='string'||!d.betterModelBoneMethod||d.betterModelBoneMethod==='TBD'||d.betterModelBoneMethod.includes('<')) throw new Error('Invalid betterModelBoneMethod: '+JSON.stringify(d.betterModelBoneMethod)); if(d.noteBlockGuardVerified!==true) throw new Error('Invalid noteBlockGuardVerified: '+JSON.stringify(d.noteBlockGuardVerified)); console.log('DECISIONS_LOCKED_OK', d);"
 ```
 Expected: `DECISIONS_LOCKED_OK { ... }`
 
@@ -343,7 +353,7 @@ git commit --no-verify -m "docs: lock Phase 0 feasibility spike decisions and pr
 **Task Test:** Schema check command in Step 3 exits `0` and prints `DECISIONS_LOCKED_OK`; `git status --short` is clean and zero `run/spike*` files are staged.
 
 **Task Review Checklist:**
-- [ ] All 10 keys in `docs/phase-0-decisions.json` hold concrete resolved values (no `|` alternatives).
+- [ ] All 15 keys in `docs/phase-0-decisions.json` hold concrete resolved values (no `|` alternatives, no `TBD`).
 - [ ] `docs/step-sound-mute-map.json` is committed, covers every block material, records the full `Material → step event` table faithfully (including the 21 non-muted wood/copper-family events), and the **replay set** contains NONE of those 21 non-muted events (replay set == mute set == exactly the two muted events).
 - [ ] `docs/phase-0-spike-report.md` embeds measured light readings, MSPT/FPS numbers, normal correlation values, and proof screenshot links.
 - [ ] Throwaway `run/spike*` folders are deleted or excluded from git.
@@ -362,7 +372,7 @@ git commit --no-verify -m "docs: lock Phase 0 feasibility spike decisions and pr
 
 ## Phase 0 Review Gate
 
-- [ ] Every single one of the 10 keys in `docs/phase-0-decisions.json` is an exact resolved value (zero `|`, zero `TBD`).
+- [ ] Every single one of the 15 keys in `docs/phase-0-decisions.json` is an exact resolved value (zero `|`, zero `TBD`).
 - [ ] `paperTarget` was selected by empirically testing `1.21.11` Iris client connectivity (not guessed).
 - [ ] `upstreamNormalHandedness` was verified quantitatively by `tools/check-normal-handedness.mjs`.
 - [ ] Zero throwaway spike source files were accidentally committed to `theback-plugin/` or `shaderpack/`.

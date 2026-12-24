@@ -67,11 +67,12 @@ vec2 getAccurateUV(vec3 worldPos, vec3 worldNormal) {
 }
 
 // Continuous (non-fract!) face-plane projection for seamless textureGrad derivatives on ALL 6 faces!
+// Negative faces match upstream/accurateuv.glsl:9-11 where clamp(n, -1.0, 0.0) == -1 cancels the leading '-'.
 vec2 getContinuousFaceUV(vec3 p, vec3 n) {
     vec3 an = abs(n);
-    if (an.y >= an.x && an.y >= an.z) return n.y >= 0.0 ? vec2(p.x, -p.z) : vec2(-p.x, -p.z);
-    if (an.x >= an.y && an.x >= an.z) return n.x >= 0.0 ? vec2(-p.z, p.y) : vec2(-p.z, -p.y);
-    return n.z >= 0.0 ? vec2(p.x, p.y) : vec2(p.x, -p.y);
+    if (an.y >= an.x && an.y >= an.z) return n.y >= 0.0 ? vec2(p.x, -p.z) : vec2(p.x, p.z);
+    if (an.x >= an.y && an.x >= an.z) return n.x >= 0.0 ? vec2(-p.z, p.y) : vec2(p.z, p.y);
+    return n.z >= 0.0 ? vec2(p.x, p.y) : vec2(-p.x, p.y);
 }
 
 vec2 toAtlasUV(vec2 faceUV, vec2 spriteMin, vec2 spriteSize) {
@@ -110,7 +111,7 @@ Exact multi-block PBR & POM (`#define POM_STEPS 75 // [0 32 75]`):
 
 - [ ] **Step 3: Support LabPBR `_n`/`_s` + remaining 2 PBR `ItemDisplay`s (`chain_fence` & `ghost_ceiling_tile`) inside `gbuffers_entities.fsh`**
 
-Ensure `ItemDisplay` custom blocks (`chain_fence` [PBR texture set `chain_fence`, `enableHeight=true`, `depth=0.21`, `zoom=2.8` (`SPBRevampedClient.java:188`) — run the same POM loop as `gbuffers_terrain.fsh` in `gbuffers_entities.fsh` for this prop, or document the omission], `ghost_ceiling_tile` [reuses the `ceiling_tile` + `ceiling_tile_glitched` texture sets via model `block/ceiling_tile`, normal-only LabPBR `_n`/`_s`], `pillar`, `red_metal_casing`, `window`, `thin_fluorescent_light`, `tiny_fluorescent_light`) decode LabPBR `normals` & `specular` (`smoothness`, `f0`, `porosity`, `emissive`) into `colortex1` and `colortex3` with **`blend.gbuffers_entities.colortex{1,2,3} = off`** in `shaders.properties` so normals/albedo/`matId`/LabPBR are NEVER corrupted by GL alpha blending!
+Ensure `ItemDisplay` custom blocks (`chain_fence` [entities in Iris `VanillaCoreTransformer` have neither `mc_Entity` nor `mc_midTexCoord`, so `chain_fence` (`ItemDisplay`) uses standard single-tile LabPBR `_n`/`_s` normal/roughness mapping in `gbuffers_entities.fsh` rather than invoking terrain `mc_midTexCoord` multi-block POM on an `ItemDisplay`!], `ghost_ceiling_tile` [reuses the `ceiling_tile` + `ceiling_tile_glitched` texture sets via model `block/ceiling_tile`, normal-only LabPBR `_n`/`_s`], `pillar`, `red_metal_casing`, `window`, `emergency_light`, `thin_fluorescent_light`, `tiny_fluorescent_light`) decode LabPBR `normals` & `specular` (`smoothness`, `f0`, `porosity`, `emissive`) into `colortex1` and `colortex3` with **`blend.gbuffers_entities.colortex{1,2,3,4,5} = off`** in `shaders.properties` so normals/albedo/`matId`/LabPBR/entity-flags/lightmap are NEVER corrupted by GL alpha blending!
 
 - [ ] **Step 4: Compile check & live Iris `1.21.11` verification**
 

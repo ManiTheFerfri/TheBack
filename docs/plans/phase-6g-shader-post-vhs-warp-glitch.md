@@ -53,8 +53,9 @@ for (int i = 0; i < 5; i++) {
     bloomSum += texture(colortex5, octUv).rgb * w;
 }
 vec3 combined = clamp(baseCol + bloomSum, 0.0, 1.0);
-if (ws.overlayState == 1 || ws.overlayState == 3) combined = vec3(0.0); // upstream blackScreen in everything.fsh:249-251, before light_cone
+if (ws.overlayState == 1) combined = vec3(0.0); // upstream blackScreen in everything.fsh:249-251, before light_cone
 if (levelId == 6) combined = clamp(applyLevel324Cones(combined, uv, viewPos, worldPos), 0.0, 1.0);
+if (ws.overlayState == 3) combined = vec3(0.0); // jumpscareBlack AFTER applyLevel324Cones (matching upstream vhs_post.fsh:107-108 so L324 cones never draw over jumpscare black!)
 outColor = vec4(combined, 1.0);
 ```
 
@@ -74,7 +75,7 @@ outColor = vec4(combined, 1.0);
 - Create: `shaderpack/shaders/lib/vhs.glsl` (`barrelDistort`, normalized NDC-velocity `motionBlur`, `applyOverlay`, `applyVhsNoise`)
 - Create: `shaderpack/shaders/lib/glitch.glsl` (`applyGlitch` sampling post-VHS `colortex0` neighbors!)
 - Create: `shaderpack/shaders/composite7.{vsh,fsh}` (`vhs_post` → `colortex0`: barrel zoom, 51-tap NDC motion blur, overlays `1..5`, clean YUV VHS!)
-- Modify: `shaderpack/shaders/final.{vsh,fsh}` (`glitch` pass ONLY — `#include "/lib/buffers.glsl"` stays in `gbuffers_terrain.fsh` because Iris does not scan `final.fsh` for `const` directives — reads post-VHS `colortex0` neighbors so pixelation/CA/warp distort the VHS grain cleanly just like upstream `vhs_post → swap → glitch`!)
+- Modify: `shaderpack/shaders/final.{vsh,fsh}` (`glitch` pass ONLY — `#include "/lib/buffers.glsl"` stays in `gbuffers_terrain.fsh` for centralized clarity; note Iris `1.21.11` `ShaderPack.java:297-318` scans all `ProgramId.values()` after `JcppProcessor` — reads post-VHS `colortex0` neighbors so pixelation/CA/warp distort the VHS grain cleanly just like upstream `vhs_post → swap → glitch`!)
 
 **Interfaces:**
 - Consumes: `colortex0`, `colortex4.b` (`handMask`), `depthtex0`, `gbufferPreviousModelView`, `gbufferPreviousProjection`, `previousCameraPosition`, `vhsNoiseTex`, `youCantEscapeTex`, `creepyFace1Tex`, `creepyFace2Tex`, `WorldDayState`.
@@ -83,7 +84,7 @@ outColor = vec4(combined, 1.0);
 - [ ] **Step 1: Implement `vhs.glsl` (`composite7.{vsh,fsh}`) & `glitch.glsl` (`final.{vsh,fsh}`)**
 
 1. **Cutscene Camera Roll + Barrel Distortion & `1.4286×` Zoom (`composite7.vsh` + `vhs.glsl`):**
-   - `composite7.vsh`: `#define DISTORTION_STRENGTH 1.0` → scale clip `xy` by `1.0 / mix(1.0, 0.70, DISTORTION_STRENGTH)` (exact `1.4286×` zoom matching `vhs_post.vsh:13`!). **CRITICAL:** `composite7.fsh` MUST use the interpolated vertex `vUV` (NEVER `gl_FragCoord.xy / vec2(viewWidth, viewHeight)`!), or barrel distortion reveals black corners!
+   - `composite7.vsh`: `#define DISTORTION_STRENGTH 1.0` → map Iris `FullScreenQuadRenderer`'s `[0, 1]²` `vaPosition` via `vec4 clipPos = projectionMatrix * modelViewMatrix * vec4(vaPosition, 1.0);` (converting to NDC `[-1, 1]²`) BEFORE applying the `1.0 / mix(1.0, 0.70, DISTORTION_STRENGTH)` barrel zoom (`gl_Position = vec4(clipPos.xy / mix(1.0, 0.70, DISTORTION_STRENGTH), clipPos.zw);`, exact `1.4286×` zoom matching `vhs_post.vsh:13`!), and pass `vUV = vaUV0`. **CRITICAL:** `composite7.fsh` MUST use the interpolated vertex `vUV` (NEVER `gl_FragCoord.xy / vec2(viewWidth, viewHeight)`!), or barrel distortion reveals black corners!
    - **Cutscene UV Roll (`ws.isCutscene && abs(ws.cutsceneRollRad) > 0.001`):** before `barrelDistort`, rotate `vUV` around `(0.5, 0.5)` in aspect-corrected space with an inscribing zoom factor so both Phase 2 fall roll (`20° → -20° → 0°`) and Phase 3 sideways lying-on-carpet roll (`~83°`) fill the viewport cleanly with zero black corners:
      ```glsl
      vec2 applyCutsceneRoll(vec2 uv, float rollRad) {
@@ -110,7 +111,8 @@ outColor = vec4(combined, 1.0);
      ```
    - Accumulate `N = MOTION_BLUR_SAMPLES` evenly spaced taps `x ∈ [-1.0, 1.0]` with exact weight **`1.0 / float(N)`** (exact `1.0` sum, zero `+2%` lift!), offset `- velocity * x * MOTION_BLUR_STRENGTH * 0.25`.
 3. **Overlays (`ws.overlayState` in `composite7.fsh`):**
-   - `1` (`blackScreen`) or `3` (`jumpscareBlack`): `color = vec3(0.0);` — apply in `composite6.fsh` BEFORE `applyLevel324Cones(...)` (upstream `blackScreen` is in `everything.fsh:249-251`, before `light_cone`, so L324 cones still draw over the black screen!)
+   - `1` (`blackScreen`): `color = vec3(0.0);` — apply in `composite6.fsh` BEFORE `applyLevel324Cones(...)` (upstream `blackScreen` is in `everything.fsh:249-251`, before `light_cone`, so L324 cones still draw over the black screen!).
+   - `3` (`jumpscareBlack`): `color = vec3(0.0);` — apply **AFTER** `applyLevel324Cones(...)` (and in `composite7.fsh` after motion blur, matching `upstream/vhs_post.fsh:107-108` so L324 gas-station cones never draw over the jumpscare black screen!).
    - `2` (`youCantEscape`): `uv2 = vec2(uv.x + octave(uv.y + gt * 2000.0) * 0.01, uv.y); off = uv2 + hash12(uv2 * 260.23535 + gt * 70.0) * 0.005 + hash12(vec2(gt * 4562.0)) * 0.01;` RGB split `R(off+0.001), G(off-0.001), B(off)` from `youCantEscapeTex`!
    - `4` (`creepyFace1`): `texture(creepyFace1Tex, rawUv).rgb;`
    - `5` (`creepyFace2`): `vec2 r = hash22(vec2(gt * 131.0, gt * 876.7)); color = texture(creepyFace2Tex, rawUv + r * 0.01).rgb + r.x;` (upstream `vhs_post.fsh:115` `texture(CreepyFace2Image, texCoord + Rand * 0.01) + Rand.x` adds `Rand.x` to all four components; `Rand` is a per-frame Java `Random(13)`/`Random(8767)` pair in `SkinwalkerJumpscare.java:16-17,43` — the deterministic `hash22(gt)` is a documented approximation)
@@ -141,7 +143,7 @@ outColor = vec4(combined, 1.0);
 
 **Files:**
 - Create: `shaderpack/shaders/lib/warp.glsl` (exact Level 2 Z-twist around world `(0.5, 21.5, 0.0)`!)
-- `gbuffers_entities.fsh` (`/* RENDERTARGETS: 0,1,2,3,4,5 */`, `blend.gbuffers_entities.colortex4 = off`, `blend.gbuffers_entities.colortex5 = off`): writes `colortex4 = vec4(0.0, 1.0, 0.0, 0.0)` (`isEntity = 1.0`) and `colortex5 = vec4(texture(lightmap, vLmCoord).rgb, 1.0)`, and decodes prop `matId` into `colortex2.a = matId / 255.0` via exact LabPBR `_s.b` porosity sentinels (`abs(specTex.b - 250.0/255.0) < 0.001` → `22` `pillar`, `abs(specTex.b - 251.0/255.0) < 0.001` → `23` `red_metal_casing`, `abs(specTex.b - 252.0/255.0) < 0.001` → `25` `window`, else `4` for all other entities/props/player/Smiler/SkinWalker); cutout terrain writes `matId = 1`. Because `colortex4.g = 1.0` preserves entity identity orthogonally (preserved by `deferred.fsh` which only writes `colortex4.r`), `colortex2.a` carries prop `matId` cleanly for Phase 6E's glossy reflection branches (`Mat 22/23/25`) while SSAO and puddle entity guards check `colortex4.g > 0.5` (`plastic` is a full-cube `note_block` terrain block with `mc_Entity == 22` and `colortex4.g == 0.0`).
+- `gbuffers_entities.fsh` (`/* RENDERTARGETS: 0,1,2,3,4,5 */`, `blend.gbuffers_entities.colortex4 = off`, `blend.gbuffers_entities.colortex5 = off`): writes `colortex4 = vec4(0.0, 1.0, 0.0, 0.0)` (`isEntity = 1.0`) and `colortex5 = vec4(texture(lightmap, vLmCoord).rgb, 1.0)`, and decodes prop `matId` into `colortex2.a = matId / 255.0` via exact LabPBR `_s.b` porosity sentinels (`abs(specTex.b - 250.0/255.0) < 0.001` → `22` `pillar`, `abs(specTex.b - 251.0/255.0) < 0.001` → `23` `red_metal_casing`, `abs(specTex.b - 252.0/255.0) < 0.001` → `25` `window`, `abs(specTex.b - 253.0/255.0) < 0.001` → `19` `emergency_light`, else `4` for all other entities/props/player/Smiler/SkinWalker); cutout terrain writes `matId = 1`. Because `colortex4.g = 1.0` preserves entity identity orthogonally (preserved by `deferred.fsh` which only writes `colortex4.r`), `colortex2.a` carries prop `matId` cleanly for Phase 6E's glossy reflection (`Mat 22/23/25`) and emergency-light lens boost (`Mat 19`) branches while SSAO and puddle entity guards check `colortex4.g > 0.5` (`plastic` is a full-cube `note_block` terrain block with `mc_Entity == 22` and `colortex4.g == 0.0`).
 - Modify: `shaderpack/shaders/gbuffers_terrain.vsh` & `gbuffers_entities.vsh` (apply `applyLevel2Warp` ONLY when **`levelId == 3 && !ws.isCutscene && ws.overlayState != 6 && ws.warpAngle > 0.00001`** so respawning during `Level2Warp` pauses vertex warp cleanly instead of twisting by `staticProgress`! — **CRITICAL:** in `gbuffers_entities.vsh`, convert entity-local `vaPosition` into feet/player space via `(gbufferModelViewInverse * (modelViewMatrix * vec4(vaPosition, 1.0))).xyz` FIRST, warp it, then re-project via `gbufferProjection * gbufferModelView`! — **AND add the exact upstream `distorted_entity.vsh:31` SkinWalker vertex jitter**: when `abs(textureLod(specular, vaUV0, 0.0).b - 254.0/255.0) < 0.001` (exact LabPBR `_s.b` `254/255` sentinel, matching `gbuffers_entities.fsh` so `253/255 = 0.992157` never matches), offset the entity-local position by `(fract(sin(vaPosition.x) * 100000.0) / 3.0) - 0.2` before projection!)
 - Modify: `shaderpack/shaders/gbuffers_entities.fsh` (apply one-shot `StaticTimer` RGB hash static ONLY on `entityId == 1001` [`minecraft:current_player` in `entity.properties`!] when `ws.overlayState == 6` using **`ws.staticProgress`** decoded cleanly by `worldday_decode.glsl` — works identically in both `NATIVE_WORLDDAY` and `FALLBACK_WORLDTIME_NON_SUNLIT` on non-sunlit levels; on sunlit levels (Poolrooms/Infinite Field) it is native-`worldDay`-only because the sky is visible and `worldTime` must stay a valid solar time (the fallback deliberately does not carry `overlayState == 6` there) — NEVER affects other players, NEVER fullscreen, NEVER corrupts `warpAngle`! — and apply SkinWalker `distorted_entity` shimmer ONLY where LabPBR `_s.png` porosity sentinel `abs(specTex.b - 254.0/255.0) < 0.001` [`254/255`, so `253/255 = 0.992157` never matches] — NEVER tag `minecraft:item_display` in `entity.properties`!)
 
@@ -167,16 +169,24 @@ vec3 applyLevel2Warp(vec3 playerPos, float warpAngle) {
 
 - [ ] **Step 2: Add local-player respawn `StaticTimer` (`entityId == 1001 && ws.overlayState == 6`) and `_s.b` SkinWalker head distortion in `gbuffers_entities.fsh`**
 
-In `gbuffers_entities.fsh` (`vaUV0` is a vertex attribute — pass it from `gbuffers_entities.vsh` as `out vec2 vUV0; vUV0 = vaUV0;` and declare `in vec2 vUV0;` in the fragment shader; the fragment shader cannot read `vaUV0` directly):
+In `gbuffers_entities.fsh` (`vaUV0` and `vaColor` are vertex attributes — pass `vUV0 = vaUV0`, `vColor = vaColor` [already modulated by `ColorModulator` in Iris `VanillaCoreTransformer`], and `vVertexDistance` from `gbuffers_entities.vsh`, and declare genuine Iris `1.21.11` Core uniforms `uniform float fogStart; uniform float fogEnd; uniform vec3 fogColor; uniform vec4 entityColor;` — **`fogColor` is `vec3` in Iris (`glUniform3f`), NEVER `vec4`**, and NEVER non-existent vanilla `ColorModulator`, `FogStart`/`FogEnd`/`FogColor`, `linear_fog()`, or `overlayColor`!):
 ```glsl
-// SkinWalker true-form head distortion (tagged via LabPBR _s.png porosity = 254/255 ONLY on final_form_head_texture!)
-if (abs(specTex.b - 254.0 / 255.0) < 0.001) { // exact 254/255 sentinel; 253/255 = 0.992157 must NOT match
-    // Exact upstream distorted_entity.fsh:27 (vertexDistance = fog distance; vertex jitter lives in gbuffers_entities.vsh)
+// Sample raw diffuse texture first; apply distorted_entity shimmer BEFORE vColor multiplication (no double vColor multiply!)
+vec4 albedo = texture(gtexture, vUV0);
+bool isSkinWalkerHead = abs(specTex.b - 254.0 / 255.0) < 0.001; // exact 254/255 sentinel; 253/255 = 0.992157 must NOT match
+if (isSkinWalkerHead) {
+    // Exact upstream distorted_entity.fsh:20-27 (add shimmer to texture color before vColor multiply; vertex jitter lives in gbuffers_entities.vsh)
     albedo.rgb += fract(sin(vVertexDistance) * 10000.0) / 20.0;
-    albedo *= vertexColor * ColorModulator; if (albedo.a < 0.1) discard; albedo.rgb = linear_fog(albedo.rgb, vVertexDistance, FogStart, FogEnd, FogColor);
 }
+albedo *= vColor;
+if (albedo.a < 0.1) discard;
+if (isSkinWalkerHead) {
+    float fogFactor = clamp((vVertexDistance - fogStart) / max(fogEnd - fogStart, 1e-4), 0.0, 1.0);
+    albedo.rgb = mix(albedo.rgb, fogColor, fogFactor);
+}
+// Iris hurt/flash overlay (correct non-inverted Iris alpha order: entityColor.a == 0.0 when unhurt!)
+albedo.rgb = mix(albedo.rgb, entityColor.rgb, entityColor.a);
 // Exact upstream warp_player.fsh:28-35 (local current_player ONLY, exact one-shot 0->1 fade via ws.staticProgress!)
-albedo.rgb = mix(overlayColor.rgb, albedo.rgb, overlayColor.a); // hurt overlay (warp_player.fsh:29)
 if (entityId == 1001 && ws.overlayState == 6) {
     float gt = getGameTime();
     vec3 staticCol = vec3(
@@ -194,7 +204,7 @@ Run: `pwsh -File tools/glsl-matrix-check.ps1`
 Verify live:
 - Fluorescent lights have smooth circular 5-octave HDR halation (zero `+` crosshair artifacts!) + subtle diagonal CA near screen edges!
 - L324 9 gas-station cones glow cleanly post-bloom without blinding bloom washout!
-- Turning camera rapidly shows smooth 51-tap motion blur while held flashlight stays sharp (`handMask`)!
+- Turning camera rapidly shows smooth 51-tap motion blur while held flashlight renders cleanly (`#define SHOW_HANDS 1` default, matching `DontRenderHandMixin` which only hides the bare empty arm) and stays sharp (`handMask`)!
 - VHS grain is crisp, filmic, and **100% free of scanlines, tracking bars, or crushed black vignette**!
 - `/backroomsevent warp` in Level 2 smoothly twists BOTH corridor walls AND entities around `(0.5, 21.5, 0)`!
 - Looking at a Smiler smoothly ramps pixelation (`1000→700`) + barrel warp + CA over post-VHS output, returning to ZERO distortion once gone!

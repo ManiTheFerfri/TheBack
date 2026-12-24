@@ -15,7 +15,7 @@
 ### Task 7.1: Pack Reject / Bad-Hash UX & Cross-Version Protocol Verification (`1.21.1`, `1.21.4`, `1.21.11`, `26.x`)
 
 **Files:**
-- Create: `theback-plugin/src/main/java/com/theback/compat/ResourcePackStatusListener.java` (handles `PlayerResourcePackStatusEvent` (`event.getID()` returns the pack `UUID`, `event.getStatus()` returns the nested `PlayerResourcePackStatusEvent.Status` enum): tracks per-pack UUID status for BOTH Core and BetterModel packs; handles ALL four failure statuses — **`PlayerResourcePackStatusEvent.Status.DECLINED`, `FAILED_DOWNLOAD`, `INVALID_URL`, AND `FAILED_RELOAD`**! When `config.requirePack()` is `true`, kicks cleanly with a plain actionable message — NEVER leaves player walking on untextured note blocks! When `requirePack == false`, sends a clear warning and logs bad-hash/URL/reload diagnostics for operators!)
+- Create: `theback-plugin/src/main/java/com/theback/compat/ResourcePackStatusListener.java` (handles `PlayerResourcePackStatusEvent` (`event.getID()` returns the pack `UUID`, `event.getStatus()` returns the nested `PlayerResourcePackStatusEvent.Status` enum): tracks per-pack UUID status for BOTH Core and BetterModel packs; handles ALL five failure statuses — **`PlayerResourcePackStatusEvent.Status.DECLINED`, `FAILED_DOWNLOAD`, `INVALID_URL`, `FAILED_RELOAD`, AND `DISCARDED`** (Paper 1.21+ sends `DISCARDED` on incompatible `pack_format` or invalid archive)! When `config.requirePack()` is `true`, kicks cleanly with a plain actionable message — NEVER leaves player walking on untextured note blocks! When `requirePack == false`, sends a clear warning and logs bad-hash/URL/reload/discard diagnostics for operators!)
 - Create: `theback-plugin/src/test/java/com/theback/compat/ProtocolPackSelectorTest.java` (tests `MultiPackDeliveryListener`'s protocol routing: `767` `1.21.1` and `768` `1.21.2`/`1.21.3` → `Legacy` + `BetterModel-Legacy`, `769` `1.21.4` and `772` `1.21.8` → `v1_21_4_to_8` + `BetterModel`, `773` `1.21.9` / `774` `1.21.11` / `>= 775` `26.x` → `v1_21_9_plus` + `BetterModel`; verifies `TheBackConfig`'s lowercase 40-char hex SHA-1 validation fails closed on malformed hashes!)
 - Create: `docs/cross-version-qa.md`
 
@@ -33,7 +33,7 @@ Assert:
 
 - [ ] **Step 2: Implement `ResourcePackStatusListener` and protocol selector validation, run unit tests**
 
-Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.compat.ProtocolPackSelectorTest } finally { Pop-Location }`
+Run: `Push-Location theback-plugin; try { .\gradlew.bat test --tests com.theback.compat.ProtocolPackSelectorTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 3: Execute live 4-client smoke test and record results in `docs/cross-version-qa.md`**
@@ -52,13 +52,13 @@ git add theback-plugin/src/main/java/com/theback/compat/ theback-plugin/src/test
 git commit --no-verify -m "feat: add ResourcePackStatusListener, SHA-1 validation, and cross-version QA verification"
 ```
 
-**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.compat.ProtocolPackSelectorTest } finally { Pop-Location }` exits `0` AND `docs/cross-version-qa.md` logs passing smoke tests across `1.21.1`, `1.21.4`, `1.21.11`, and `26.x`.
+**Task Test:** `Push-Location theback-plugin; try { .\gradlew.bat test --tests com.theback.compat.ProtocolPackSelectorTest } finally { Pop-Location }` exits `0` AND `docs/cross-version-qa.md` logs passing smoke tests across `1.21.1`, `1.21.4`, `1.21.11`, and `26.x`.
 
 **Task Review Checklist:**
 - [ ] Invalid SHA-1 hashes fail closed at config load time.
 - [ ] Declining a required resource pack kicks cleanly with an actionable message.
 - [ ] `1.21.1` Iris client via ViaBackwards renders Backrooms cleanly via root `shaders/` + `worldDay` `levelId`.
-- [ ] `26.x` client renders all 53 `note_block` carriers cleanly with zero `trumpet*` instrument conflicts.
+- [ ] `26.x` client renders all 28 `note_block` carriers cleanly with zero `trumpet*` instrument conflicts.
 
 ---
 
@@ -86,7 +86,7 @@ git commit --no-verify -m "feat: add ResourcePackStatusListener, SHA-1 validatio
 
 - [ ] **Step 3: Fix any defects surfaced by the stress tests, verify all tests PASS, and commit**
 
-Run: `Push-Location theback-plugin; try { ./gradlew test jar verifyJarBudget } finally { Pop-Location }`
+Run: `Push-Location theback-plugin; try { .\gradlew.bat test jar verifyJarBudget } finally { Pop-Location }`
 Expected: ALL tests PASS (including stress tests within latency budgets!).
 
 ```powershell
@@ -94,7 +94,7 @@ git add theback-plugin/src/main/java/com/theback/ theback-plugin/src/test/java/c
 git commit --no-verify -m "test: add 20-player load, cache-bound, mid-session restart, and hot-reload hardening suite"
 ```
 
-**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.hardening.MultiPlayerLoadTest --tests com.theback.hardening.ConfigReloadAndRestartTest } finally { Pop-Location }` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { .\gradlew.bat test --tests com.theback.hardening.MultiPlayerLoadTest --tests com.theback.hardening.ConfigReloadAndRestartTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] 20-flashlight load test averages `< 2.0 ms/tick` and leaves `0` leaked light leases after disconnect.
@@ -105,7 +105,7 @@ git commit --no-verify -m "test: add 20-player load, cache-bound, mid-session re
 
 ## Phase 7 Test Gate
 
-1. `Push-Location theback-plugin; try { ./gradlew test jar verifyJarBudget } finally { Pop-Location }` → ALL unit + load + restart tests PASS, zero leaked light leases, `< 2 ms` 20-flashlight tick, `< 5 ms` blackout tick.
+1. `Push-Location theback-plugin; try { .\gradlew.bat test jar verifyJarBudget } finally { Pop-Location }` → ALL unit + load + restart tests PASS, zero leaked light leases, `< 2 ms` 20-flashlight tick, `< 5 ms` blackout tick.
 2. `docs/cross-version-qa.md` completed with real test results for `1.21.1`, `1.21.4`, `1.21.11`, and `26.x`.
 
 ## Phase 7 Review Gate

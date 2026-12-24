@@ -36,8 +36,9 @@ Configure `theback-plugin/build.gradle.kts`:
 - Repositories: `mavenCentral()`, `https://repo.papermc.io/repository/maven-public/`, `https://repo.viaversion.com`, `https://maven.maxhenkel.de/repository/public` (optional Simple Voice Chat API), BetterModel repo.
 - Dependencies:
   - `compileOnly("io.papermc.paper:paper-api:<paperTarget>-R0.1-SNAPSHOT")` (exact version from `docs/phase-0-decisions.json`)
-  - `implementation("com.github.ben-manes.caffeine:caffeine:3.2.0")` (or Paper `libraries` loader in `paper-plugin.yml`)
+  - `implementation("com.github.ben-manes.caffeine:caffeine:3.2.0")`
   - `implementation("org.joml:joml:1.10.8")` (exact `org.joml.SimplexNoise` + `Quaterniond`/`Quaternionf` matching upstream!)
+  - **Dependency packaging (prefer ShadowJar + `minimize()`):** Use ShadowJar (`com.gradleup.shadow`) relocating `com.github.ben-manes.caffeine` → `com.theback.libs.caffeine` and `org.joml` → `com.theback.libs.joml` with `minimize()`, keeping the final plugin jar **`< 5 MB`** AND **100% offline-capable** so headless/offline deploy tests never fail on Maven Central access! *(If opting out of shading in favor of runtime Maven downloads, register `TheBackLoader` implementing `io.papermc.paper.plugin.loader.PluginLoader` + `MavenLibraryResolver` for `caffeine:3.2.0` & `joml:1.10.8` via `loader: com.theback.TheBackLoader` in `paper-plugin.yml` — never a nonexistent `libraries:` key in `paper-plugin.yml`!)*
   - `compileOnly("com.viaversion:viaversion-api:5.13.2")`
   - `compileOnly("de.maxhenkel.voicechat:voicechat-api:2.5.26")`
   - `compileOnly` BetterModel `3.7+` API
@@ -49,7 +50,7 @@ Configure `theback-plugin/build.gradle.kts`:
   - `../resourcepack/carrier-manifest.json` → `carrier-manifest.json` (guarded `if (file("../resourcepack/carrier-manifest.json").exists())` so Task 1.1 builds cleanly before Task 1.3!)
   - `../resourcepack/sound-durations.json` → `sound-durations.json` (guarded `if (file("../resourcepack/sound-durations.json").exists())` so Task 1.1 builds cleanly before Task 1.5!)
 - Add a Gradle verification task `verifyJarBudget` that asserts `jarFile.length() < 5L * 1024L * 1024L` AND that zero `.png` or `.ogg` entries exist inside the jar!
-- Configure `paper-plugin.yml` (`name: TheBack`, `version: 0.1.0`, `description: "1:1 Paper port of SpacePotatoee's SP-Backrooms Revamped (GPL-3.0)"`, `main: com.theback.TheBackPlugin`, `bootstrapper: com.theback.TheBackBootstrap`, `api-version: '<paperTarget>'`, `authors: [Mani Keikhosravi, SpacePotato, Herr Chaos, MetaOne]`, `dependencies.server` is a **map keyed by plugin name** (Paper deserializes `dependencies.server` as `Map<String, DependencyConfiguration>` — a list fails to deserialize): soft-depend `BetterModel`, `ViaVersion`, `ViaBackwards`, `voicechat` — each entry MUST set `required: false` because `DependencyConfiguration` defaults to `required: true` (`DependencyConfiguration.java:16-20`), e.g. `BetterModel:` / `  required: false` / `  load: BEFORE` / `  join-classpath: true`, `ViaVersion:` / `  required: false`, etc.; `bootstrapper: com.theback.TheBackBootstrap` is a valid `paper-plugin.yml` key).
+- Configure plugin descriptor matching Phase 0 Spike 1's locked `bukkitYmlWorldKeys.descriptor` decision (`paper-plugin.yml` vs `plugin.yml` — **`paper-plugin.yml` has NO top-level `load: STARTUP` key**; if Spike 1 proved `bukkit.yml` generator loading requires `plugin.yml` with `load: STARTUP`, emit `plugin.yml` accordingly, otherwise emit `paper-plugin.yml`!): `name: TheBack`, `version: 0.1.0`, `description: "1:1 Paper port of SpacePotatoee's SP-Backrooms Revamped (GPL-3.0)"`, `main: com.theback.TheBackPlugin`, `api-version: '<paperTarget>'`, `authors: [Mani Keikhosravi, SpacePotato, Herr Chaos, MetaOne]`. When using `paper-plugin.yml`, declare `bootstrapper: com.theback.TheBackBootstrap` and configure `dependencies.server` as a **map keyed by plugin name** (Paper deserializes `dependencies.server` as `Map<String, DependencyConfiguration>` — a list fails to deserialize): soft-depend `BetterModel`, `ViaVersion`, `ViaBackwards`, `voicechat` — each entry MUST set `required: false` because `DependencyConfiguration` defaults to `required: true` (`DependencyConfiguration.java:16-20`), e.g. `BetterModel:` / `  required: false` / `  load: BEFORE` / `  join-classpath: true`, `ViaVersion:` / `  required: false`, etc.
 
 - [ ] **Step 2: Write failing test `PluginBuildContractTest.java`**
 
@@ -74,9 +75,9 @@ class PluginBuildContractTest {
 }
 ```
 
-- [ ] **Step 3: Generate Gradle wrapper (or verify `./gradlew`), implement slim `TheBackBootstrap.java` & `TheBackPlugin.java`, run test & `verifyJarBudget`**
+- [ ] **Step 3: Generate Gradle wrapper (or verify `.\gradlew.bat`), implement slim `TheBackBootstrap.java` & `TheBackPlugin.java`, run test & `verifyJarBudget`**
 
-Run: `Push-Location theback-plugin; try { ./gradlew test jar verifyJarBudget } finally { Pop-Location }`
+Run: `Push-Location theback-plugin; try { .\gradlew.bat test jar verifyJarBudget } finally { Pop-Location }`
 Expected: `BUILD SUCCESSFUL`, jar size `~2.8–3.5 MB` (`< 5 MB`).
 
 - [ ] **Step 4: Commit**
@@ -86,7 +87,7 @@ git add LICENSE theback-plugin/
 git commit --no-verify -m "chore: scaffold GPL-3.0 TheBack Paper plugin with Java 25 Gradle build and structure bundling"
 ```
 
-**Task Test:** `Push-Location theback-plugin; try { ./gradlew test jar verifyJarBudget } finally { Pop-Location }` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { .\gradlew.bat test jar verifyJarBudget } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] Plugin jar is `< 5 MB` and contains zero `.png` or `.ogg` files.
@@ -132,12 +133,12 @@ git commit --no-verify -m "chore: scaffold GPL-3.0 TheBack Paper plugin with Jav
 
 - [ ] **Step 1: Write `DatapackSchemaTest.java` (failing test)**
 
-Assert all 4 `dimension_type` JSONs exist, parse as valid JSON, have **`has_fixed_time: false`** (never `true`!), exact `has_skylight` (`false, true, true, true`), exact `min_y` (`0, -64, 0, -16`), exact `height: 384`, exact `infiniburn`; assert all 6 `dimension` JSONs reference matching `theback:*` types and distinct `theback:*_biome` IDs; assert all 6 `biome` JSONs have empty spawners, exact fog/sky colors (`0`/`0`, `16777215`/`16777215`, `12638463`/`7907327`), and silent `mood_sound`; assert both `damage_type` JSONs match upstream verbatim (`acid_water`: `effects="burning", message_id="acid"`; `smiler`: `effects="hurt", message_id="smiler"`).
+Assert all 4 `dimension_type` JSONs exist, parse as valid JSON, have **`has_fixed_time: false`** (never `true`!), exact `has_skylight` (`false, true, true, true`), exact `min_y` (`0, -64, 0, -16`), exact `height: 384`, exact `infiniburn`, and conform to the **`1.21.11` Environment Attributes (`attributes` map)** schema verified in Phase 0 Spike 1 (do NOT hardcode removed legacy top-level fields `bed_works`/`piglin_safe`/`has_raids`/`respawn_anchor_works`/`natural`!); assert all 6 `dimension` JSONs reference matching `theback:*` types and distinct `theback:*_biome` IDs; assert all 6 `biome` JSONs have empty spawners and exact fog/sky colors (`0`/`0`, `16777215`/`16777215`, `12638463`/`7907327`) + silent `mood_sound` under the exact **`1.21.11` Environment Attributes (`attributes` / `effects`)** keys verified in Phase 0 Spike 1; assert both `damage_type` JSONs match upstream verbatim (`acid_water`: `effects="burning", message_id="acid"`; `smiler`: `effects="hurt", message_id="smiler"`).
 
-- [ ] **Step 2: Author all 19 datapack JSON files using the exact codec format verified in Phase 0 Spike 1**
+- [ ] **Step 2: Author all 19 datapack JSON files using the exact `1.21.11` Environment Attributes codec format verified in Phase 0 Spike 1**
 
-Exact per-file values:
-| Dimension | `dimension_type` | `has_skylight` | `min_y` | `skybox` | `infiniburn` | Biome | `fog_color` | `sky_color` | `has_precipitation` | `downfall` |
+Exact per-file target values (placing `1.21.11` gameplay rules and biome `fog_color`/`sky_color`/`mood_sound` under the exact `attributes` / `effects` paths extracted from the Paper jar in Phase 0 Spike 1 — never removed legacy top-level fields!):
+| Dimension | `dimension_type` | `has_skylight` | `min_y` | `skybox` | `infiniburn` | Biome | `fog_color` (`attributes`) | `sky_color` (`attributes`) | `has_precipitation` | `downfall` |
 |---|---|---|---:|---|---|---|---:|---:|---|---:|
 | `theback:level0` | `theback:enclosed_type` | `false` | `0` | `"none"` | `#minecraft:infiniburn_end` | `theback:level0_biome` | `0` | `0` | `false` | `0.0` |
 | `theback:level1` | `theback:enclosed_type` | `false` | `0` | `"none"` | `#minecraft:infiniburn_end` | `theback:level1_biome` | `0` | `0` | `false` | `0.0` |
@@ -152,7 +153,7 @@ Every `dimension/*.json` uses a flat void placeholder (`"type": "minecraft:flat"
 
 - [ ] **Step 3: Implement `DatapackInstaller.java` and run `DatapackSchemaTest`**
 
-Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.datapack.DatapackSchemaTest } finally { Pop-Location }`
+Run: `Push-Location theback-plugin; try { .\gradlew.bat test --tests com.theback.datapack.DatapackSchemaTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
@@ -162,7 +163,7 @@ git add datapack/ theback-plugin/src/main/java/com/theback/datapack/ theback-plu
 git commit --no-verify -m "feat: add 1.21.11/26.x custom dimensions, biomes, and damage types datapack"
 ```
 
-**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.datapack.DatapackSchemaTest } finally { Pop-Location }` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { .\gradlew.bat test --tests com.theback.datapack.DatapackSchemaTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] ZERO `dimension_type` files contain `"fixed_time"` or `"has_fixed_time": true`.
@@ -206,20 +207,22 @@ Assert against `resourcepack/carrier-manifest.json`:
 5. **FORBIDDEN INSTRUMENT & MINIMAL OVERWORLD-IMPACT NOTE_BLOCK CHECK:** Every `note_block` carrier MUST use ONLY the 5 rarest mob-head instruments common to `1.21.x` and `26.x` (`["custom_head","wither_skeleton","dragon","piglin","creeper"]`), strictly `powered === "true"`, and strictly `note ∈ [1..24]` (NEVER `note === "0"`, NEVER `powered === "false"`, NEVER melodic instruments `harp`..`pling`, and **ZERO** `trumpet*` instruments!). Because vanilla `assets/minecraft/blockstates/note_block.json` applies globally across dimensions without client mods, this leaves 100% of natural Overworld terrain, freshly placed/unpowered note blocks, and all 16 melodic instruments vanilla (the only residual — a manually placed, retuned `note >= 1`, redstone-powered mob-head note block in the Overworld — is eliminated at runtime by Phase 2's `NoteBlockCarrierGuard`, which suppresses `powered=true` on exactly those 120 states outside Backrooms worlds; see `project.md` §8.1 row A).
 6. **OVERWORLD CARRIER-POLLUTION CHECK (zero at runtime):** (a) No carrier block is any of `barrel`, `diorite_stairs`, `iron_bars`, `sea_lantern`, `white_concrete`, `red_carpet`, `green_carpet`, `oak_planks`, `stone`, `dirt`, `glass`; (b) the dimension-global carriers are exactly `minecraft:note_block` plus the documented `project.md` §8.1 deliberate-placement residuals — `minecraft:tinted_glass` (`pool_sky`), `waxed_exposed_cut_copper_stairs` (`new_stairs`), `waxed_oxidized_cut_copper_slab` (`concrete9slab`), `waxed_weathered_cut_copper_stairs` (`slope`), and the opt-in `minecraft:tripwire` overflow carrier when `decalTripwireThresholdPerChunk` is enabled — and every `note_block` allocated state is `powered=true` + `note ∈ [1..24]` + one of the 5 mob-head instruments, so 100% of `powered=false`, 100% of `note=0`, and 100% of the 16 melodic instruments stay vanilla in every dimension, while the four non-note_block residuals show a Backrooms model ONLY when the player deliberately places that exact vanilla block (none of which spawn naturally) or when the operator enables the tripwire overflow; (c) `carrier-manifest.json` records the allocated-pair set so Phase 2's `NoteBlockCarrierGuard` can suppress `powered=true` on exactly those 120 states in non-Backrooms worlds (runtime zero Overworld note-block pollution — see `project.md` §8.1 row A).
 7. Every one of the 10 PBR blocks has exact `(enableHeight, depthMultiplier, zoom, resolution)` matching `SPBRevampedClient.java:181-192`.
-8. Every `mc_Entity` ID matches the master table in `docs/plans/PLAN.md` §Shared Contracts (B) with zero collisions (e.g., `pool_sky = 15`, `ceiling_light = 16`, `pool_tiles = 18`, `emergency_light(red=true)` = one ID per mount (`19` WALL EAST, `27` WALL WEST, `28` WALL NORTH, `29` WALL SOUTH, `30` FLOOR, `31` CEILING), `emergency_light(red=false) = 20`, `plastic = 22`, `floor_tiling = 26`, `fluorescent_light(on) = 100`, `fluorescent_light(off/blackout) = 101`, `carpet = 200`, `ceiling_tile = 201`, `concrete11 = 202`, `bricks = 203`, `wooden_crate = 204`, `road = 205`, `pavement = 206`).
+8. Every `mc_Entity` ID matches the master table in `docs/plans/PLAN.md` §Shared Contracts (B) with zero collisions (`pool_sky = 15`, `pool_tiles = 18`, `plastic = 22`, `floor_tiling = 26`, `fluorescent_light(on) = 100`, `fluorescent_light(off/blackout) = 101`, `carpet = 200`, `ceiling_tile = 201`, `concrete11 = 202`, `bricks = 203`, `wooden_crate = 204`, `road = 205`, `pavement = 206`; non-opaque `ceiling_light` [`16`] and `emergency_light` [`19, 27..31` red / `20` white] are emitted via `minecraft:light[level=3..10]`, NOT `note_block`!).
 
 - [ ] **Step 3: Implement `resourcepack/build-manifest.mjs`**
 
 Deterministic allocation rules inside `build-manifest.mjs`:
-- **Category A (23 full cubes, 25 states)** + **Category B (`wooden_crate`, 1 state)** + **Category D full-cube lights (`fluorescent_light` [2], `ceiling_light` [1], `emergency_light` [24 states → red mounts get 6 distinct `mcEntity` IDs `19/27/28/29/30/31`, white stays `20`] = 27 states)** = **53 `note_block` states** total, allocated sequentially strictly from **`powered="true"`, `note ∈ [1..24]` on the 5 rarest mob-head instruments (`custom_head`, `wither_skeleton`, `dragon`, `piglin`, `creeper` = `120` states; `53` used out of `120`)** — leaving ALL `powered=false`, ALL `note=0` (even on mob-head blocks!), and ALL 16 melodic Overworld instruments (`harp`..`pling`) 100% vanilla!
+- **Category A (23 full cubes, 25 states)** + **Category B (`wooden_crate`, 1 state)** + **Category D full-opaque-cube light (`fluorescent_light` [2 states])** = **`28` `note_block` states** total, allocated sequentially strictly from **`powered="true"`, `note ∈ [1..24]` on the 5 rarest mob-head instruments (`custom_head`, `wither_skeleton`, `dragon`, `piglin`, `creeper` = `120` states; `28` used out of `120`)** — leaving ALL `powered=false`, ALL `note=0` (even on mob-head blocks!), and ALL 16 melodic Overworld instruments (`harp`..`pling`) 100% vanilla!
   - Notice `fluorescent_light` has 3 boolean properties (`on, copy, blackout`) → 8 NBT combinations, mapped cleanly onto **2** runtime visual states: `lit` (`on=true && blackout=false`, `mc_Entity=100`, emissive `_s` alpha `< 255`) and `unlit` (`on=false || blackout=true`, `mc_Entity=101`, non-emissive `_s` alpha `255`). Record the exact NBT-property-to-visual-state map right inside `carrier-manifest.json` so `PaletteTranslator` (Phase 2) is 100% data-driven!
 - **Category C (`pool_sky`, 1 state):** `minecraft:tinted_glass` (`mc_Entity=15`).
-- **Category D non-full lights (`thin_fluorescent_light` [24 vis], `tiny_fluorescent_light` [2 vis]):** `DISPLAY_NONCOLLIDING` (the leased `minecraft:light` block occupies the fixture's own block — no `BARRIER` collider, matching upstream non-colliding fixtures; models rotated per `facing`/`face` with lit vs unlit emissive `_s`!).
+- **Category D non-opaque lights (`emergency_light` [24 vis], `ceiling_light` [1 vis], `thin_fluorescent_light` [24 vis], `tiny_fluorescent_light` [2 vis]):**
+  - `emergency_light` (`nonOpaque()`, `Blocks.GLASS`, `6×5×6` px touching solid walls/ceilings — an opaque `note_block` would cull adjacent wall/ceiling faces into void X-ray holes!) & `ceiling_light` (`nonOpaque()`, `Blocks.GLASS`): **`DISPLAY_NONCOLLIDING` + `LightLeaseRegistry` (`minecraft:light[level=3..10]`)** (`level=10` → `block.16` `ceiling_light`, `level=9` → `block.20` white `emergency_light`, `level=3..8` → `block.19, 27..31` the 6 red `emergency_light` mount orientations).
+  - `thin_fluorescent_light` & `tiny_fluorescent_light`: **`DISPLAY_NONCOLLIDING` + `LightLeaseRegistry` (`minecraft:light[level=14|12]` → `block.102`)** — noting honestly that upstream had thin 2px collidable VoxelShapes (tiny documented trade-off so `minecraft:light` occupies the fixture block cleanly without `BARRIER` blocking it; models rotated per `facing`/`face` with lit vs unlit emissive `_s`!).
 - **Category E (slabs & waterlogged slopes):**
   - `concrete9slab` → `minecraft:waxed_oxidized_cut_copper_slab` (preserves `type=top|bottom|double` + `waterlogged`).
-  - `slope` → `minecraft:waxed_weathered_cut_copper_stairs` (preserves `facing`, `half`, `waterlogged`; ignores vanilla `shape` by pointing all `shape` variants to the exact rotated Blockbench `slope.json` model!).
+  - `slope` → `minecraft:waxed_weathered_cut_copper_stairs` (preserves `half`, `waterlogged`; applies the exact **N↔S & E↔W `facing` swap** matching `PoolTileSlopeBlock.java:29-73,104` just like `new_stairs`, and `generate.mjs` preserves upstream `y`/`x` rotations under the swapped vanilla `facing` key for **BOTH** `slope` and `new_stairs`, pointing all vanilla `shape` variants to the rotated Blockbench `slope.json` model!).
 - **Category F (17 colliding non-full blocks):**
-  - `new_stairs` → `minecraft:waxed_exposed_cut_copper_stairs` (maps `facing` with the **exact N/S & E/W opposite swap** from `NewStairs.java:56-65` so stairs physically climb in the exact upstream direction!).
+  - `new_stairs` → `minecraft:waxed_exposed_cut_copper_stairs` (maps `facing` with the **exact N/S & E/W opposite swap** from `NewStairs.java:56-65` so stairs physically climb in the exact upstream direction, with `generate.mjs` preserving upstream `y`/`x` rotations under the swapped vanilla `facing` key!).
   - `power_pole`, `power_pole_top`, `pole` → `DISPLAY_WITH_COLLIDER` with **`collider = "NARROW_AABB"`** (`narrowHalfWidth = 0.1875` [`6×16×6` px] for `power_pole`/`power_pole_top`, `0.125` [`4×16×4` px] for `pole`; honors `poleColliderStrategy = "NARROW_AABB_PUSHBACK"` from `docs/phase-0-decisions.json` — world block remains `AIR` and Phase 2's `NarrowPoleCollisionListener` enforces exact narrow horizontal collision without full-block `BARRIER` snagging; `power_pole` uses a smooth 32-sided cylinder model replacing `warp_solid.fsh` raymarched cylinder SDF!).
   - Remaining 13 (`chain_fence`, `pipe`, `pipe_middle`, `big_pipe`, `big_pipe_middle`, `pipe_corner`, `pool_tile_wall`, `red_metal_casing`, `pillar`, `lamp`, `window`, `double_sided_shelf`, `one_sided_shelf`) → `DISPLAY_WITH_COLLIDER` (`BARRIER` for full/14px shelves/pillars/pipes/lamps; `thinColliderBlock` for `chain_fence`, `window`, `red_metal_casing`). Store exact `VoxelShape` pixel bounds, sound group, and LabPBR glossy reflection strength (`pillar=1`, `red_metal_casing=10`, `window=1`).
 - **Category G (24 non-colliding blocks, 135 states):** `DISPLAY_NONCOLLIDING` (with optional `tripwire` carrier pool pre-reserved for chunks exceeding `decalTripwireThresholdPerChunk`).
@@ -230,7 +233,7 @@ Deterministic allocation rules inside `build-manifest.mjs`:
 - [ ] **Step 4: Run generator and test**
 
 Run: `node resourcepack/build-manifest.mjs && node --test resourcepack/test/manifest.test.mjs`
-Expected: All tests PASS; `74 blocks, 333 runtime states, 53 note_block states (0 forbidden instruments)`.
+Expected: All tests PASS; `74 blocks, 333 runtime states, 28 note_block states (0 forbidden instruments)`.
 
 - [ ] **Step 5: Commit**
 
@@ -245,7 +248,7 @@ git commit --no-verify -m "feat: generate and validate 74-block carrier-manifest
 - [ ] Both `upstream/src/main/resources/.../blockstates` AND `upstream/src/main/generated/.../blockstates` were scanned (`59 + 15 = 74`).
 - [ ] `poolrooms_window.json` and `wallpaper_bottom_block.json` are excluded.
 - [ ] Zero `trumpet*` instruments in `carrier-manifest.json`.
-- [ ] `new_stairs` records the exact upstream N/S & E/W swap (`NewStairs.java:56-65`).
+- [ ] Both `new_stairs` (`NewStairs.java:56-65`) and `slope` (`PoolTileSlopeBlock.java:29-73,104`) record the exact upstream N/S & E/W `facing` swap.
 
 ---
 
@@ -265,18 +268,20 @@ git commit --no-verify -m "feat: generate and validate 74-block carrier-manifest
 
 Using `pngjs`, load generated textures from `resourcepack/build/textures/theback/block/`:
 1. For all 10 PBR sets (`bricks`, `carpet`, `ceiling_tile`, `ceiling_tile_glitched`, `chain_fence`, `concrete`, `crate`, `floor_tiling`, `pavement`, `road`):
-   - Assert `<set>.png`, `<set>_n.png`, `<set>_s.png` ALL exist with identical `(width, height)`.
+   - Assert `<set>.png`, `<set>_n.png`, `<set>_s.png` ALL exist with identical `(width, height)` AND **8-bit PNG output (`bitDepth === 8`)** even for 16-bit upstream inputs (`bricks_normal.png`, `pavement`, `road`)!
    - Assert `<set>_n.png` alpha channel has variance (`min < max`) for height-enabled sets (`bricks`, `chain_fence`, `concrete`, `crate`, `floor_tiling`, `pavement`, `road`) — proving height was packed into `_n.png` alpha!
    - Assert `<set>_s.png` alpha channel is **`255` everywhere** on non-emissive blocks (proving ZERO accidental glow!).
-2. For emissive light textures (`fluorescent_light_on_s.png`, `thin_fluorescent_light_on_s.png`, `tiny_fluorescent_light_on_s.png`, `emergency_light_red_s.png`, `emergency_light_white_s.png`):
-   - Assert `_s.png` alpha contains values in **`[1..254]`** (specifically `250` on lit lens pixels, `255` on frame pixels).
-3. For glossy `ItemDisplay` props (`pillar_s.png`, `red_metal_casing_s.png`, `window_s.png`) and SkinWalker's distorted head (`entity/final_form_head_texture_s.png`), assert `_s.png` stamps the exact LabPBR `_s.b` porosity sentinels consumed by `gbuffers_entities.fsh` (keeping smoothness/F0 in `_s.rg` and `A=255` non-emissive):
+2. For emissive textures (`fluorescent_light_on_s.png`, `thin_fluorescent_light_on_s.png`, `tiny_fluorescent_light_on_s.png`, `emergency_light_red_s.png`, `emergency_light_white_s.png`, AND `smiler*_s.png`):
+   - Assert matching cloned base diffuse PNGs exist (`pillar.png`, `fluorescent_light_on.png`, `thin_fluorescent_light_on.png`, `tiny_fluorescent_light_on.png`, `emergency_light_red.png`, `emergency_light_white.png`) so Iris actually binds their `_s.png` companions!
+   - Assert `_s.png` alpha contains values in **`[1..254]`** (`250` on lit lens pixels, `255` on frame/grey housing pixels; **`254` on `smiler*_s.png`** for `SmilerModel` `RenderLayer::getEyes` fullbright emissive parity!).
+3. For glossy `ItemDisplay` props (`pillar_s.png`, `red_metal_casing_s.png`, `window_s.png`), `emergency_light` (`emergency_light_red_s.png`, `emergency_light_white_s.png`), and SkinWalker's distorted head (`entity/skinwalker/final_form_head_texture_s.png`), assert `_s.png` stamps the exact LabPBR `_s.b` porosity sentinels consumed by `gbuffers_entities.fsh` (keeping smoothness/F0 in `_s.rg` and `A=255` non-emissive except lit `emergency_light` lenses):
    - `pillar_s.png`: `R=230, G=120, B=250` (`250/255` = `Mat 22` — note `plastic` is a full-cube `note_block` terrain block, NOT an `ItemDisplay`!), `A=255`.
    - `red_metal_casing_s.png`: `R=190, G=235` (metal), `B=251` (`251/255` = `Mat 23`), `A=255`.
    - `window_s.png`: `R=245, G=100, B=252` (`252/255` = `Mat 25`), `A=255`.
-   - `entity/final_form_head_texture_s.png`: `B=254` (`254/255` = SkinWalker `distorted_entity` sentinel), `A=255`.
+   - `emergency_light_red_s.png` & `emergency_light_white_s.png`: `B=253` (`253/255` = `Mat 19` emergency-light lens boost), `A=250` on pure-red/pure-white lens pixels and `A=255` on grey metal housing pixels!
+   - `entity/skinwalker/final_form_head_texture_s.png`: `B=254` (`254/255` = SkinWalker `distorted_entity` sentinel), `A=255`.
    - Assert all non-sentinel `_s.png` textures keep `B < 250` so `gbuffers_entities.fsh` never hits false positives.
-4. Assert ZERO raw `*_color.png`, `*_normal.png`, `*_height.png` files exist in `resourcepack/build/textures/`.
+4. Assert `theback/block/dirt.png` exists (rewritten from `textures/block/dirt_color.png`!) and ZERO raw `*_color.png`, `*_normal.png`, `*_height.png` files exist in `resourcepack/build/textures/`.
 
 - [ ] **Step 2: Implement `resourcepack/pack-pbr.mjs`**
 
@@ -300,13 +305,14 @@ for (let i = 0; i < w * h * 4; i += 4) {
     outS.data[i + 3] = 255;           // STRICT LabPBR 1.3: 255 = NO emission!
 }
 ```
-Also stamp the exact LabPBR `_s.b` porosity sentinels so `gbuffers_entities.fsh` can reliably identify glossy `ItemDisplay` props and SkinWalker's distorted head without `entity.properties` tagging `minecraft:item_display` (keeping existing smoothness/F0 in `_s.rg` and emissive in `_s.a`, and keeping all non-sentinel `_s.b` porosity values strictly `< 250`):
+Also clone base diffuse textures so Iris actually binds their `_s.png` companions (`plastic.png` → `pillar.png`, `fluorescent_light.png` → `fluorescent_light_on.png`, `thin_fluorescent_light_texture.png` → `thin_fluorescent_light_on.png` & `tiny_fluorescent_light_on.png`, `emergency_light.png` → `emergency_light_red.png` & `emergency_light_white.png`), emit 8-bit PNGs (`bitDepth: 8`) even when upstream sources are 16-bit (`bricks_normal.png`, `pavement`, `road`), generate `smiler*_s.png` with `_s.a = 254` emissive for `RenderLayer::getEyes` fullbright parity, and stamp the exact LabPBR `_s.b` porosity sentinels so `gbuffers_entities.fsh` can reliably identify glossy `ItemDisplay` props, `emergency_light` lenses, and SkinWalker's distorted head without `entity.properties` tagging `minecraft:item_display` (keeping existing smoothness/F0 in `_s.rg` and emissive in `_s.a`, and keeping all non-sentinel `_s.b` porosity values strictly `< 250`):
 - `250/255` (`B = 250`) = `pillar` (`Mat 22` — note `plastic` is a full-cube `note_block` terrain block, NOT an `ItemDisplay`!)
 - `251/255` (`B = 251`) = `red_metal_casing` (`Mat 23`)
 - `252/255` (`B = 252`) = `window` (`Mat 25`)
-- `254/255` (`B = 254`) = SkinWalker `final_form_head_texture` (`distorted_entity`)
+- `253/255` (`B = 253`) = `emergency_light_{red,white}` (`Mat 19` lens boost, with `_s.a = 250` on pure-white/pure-red lens pixels and `_s.a = 255` on grey housing pixels)
+- `254/255` (`B = 254`) = SkinWalker `entity/skinwalker/final_form_head_texture` (`distorted_entity`)
 
-Also copy all non-PBR block/item/entity/overlay textures from `upstream/src/main/resources/assets/spb-revamped/textures/` into `resourcepack/build/textures/theback/`, remapping `ceiling_tile` up/down faces to `ceiling_tile` and N/S/E/W faces to `ceiling_tile_glitched` (matching upstream `models/block/ceiling_tile.json`!).
+Also copy all non-PBR block/item/entity/overlay textures from `upstream/src/main/resources/assets/spb-revamped/textures/` into `resourcepack/build/textures/theback/`, **rewriting `textures/block/dirt_color.png` → `theback/block/dirt.png`** (so Infinite Field `y=30` ground has its texture and ZERO `*_color.png` files remain!), and remapping `ceiling_tile` up/down faces to `ceiling_tile` and N/S/E/W faces to `ceiling_tile_glitched` (matching upstream `models/block/ceiling_tile.json`!).
 
 - [ ] **Step 3: Run packer and test**
 
@@ -327,7 +333,7 @@ git commit --no-verify -m "feat: add LabPBR 1.3 texture packer with verified nor
 - [ ] Non-emissive `_s.png` alpha is **`255`** everywhere (NEVER `0`!).
 - [ ] `flipGreen` reads `upstreamNormalHandedness` from `docs/phase-0-decisions.json`.
 - [ ] `ceiling_tile` preserves `ceiling_tile_glitched` on its 4 side faces.
-- [ ] LabPBR `_s.b` porosity sentinels are stamped cleanly (`250/255` = `pillar`, `251/255` = `red_metal_casing`, `252/255` = `window`, `254/255` = SkinWalker `final_form_head_texture`), with all non-sentinel textures keeping `_s.b < 250`.
+- [ ] LabPBR `_s.b` porosity sentinels are stamped cleanly (`250/255` = `pillar`, `251/255` = `red_metal_casing`, `252/255` = `window`, `253/255` = `emergency_light_{red,white}`, `254/255` = SkinWalker `final_form_head_texture`), with all non-sentinel textures keeping `_s.b < 250`, and `smiler*_s.png` uses `_s.a = 254` emissive.
 
 ---
 
@@ -346,7 +352,7 @@ git commit --no-verify -m "feat: add LabPBR 1.3 texture packer with verified nor
 
 **Interfaces:**
 - Consumes: `resourcepack/carrier-manifest.json`, `resourcepack/build/textures/`, `upstream/src/main/resources/assets/spb-revamped/{models,blockstates,sounds,sounds.json,lang/en_us.json}`, `upstream/src/main/generated/assets/spb-revamped/{models,blockstates}`, and the committed `docs/step-sound-mute-map.json` (Phase 0 Spike 1 Step 5 — the `Material → vanilla step sound event` table proving the muted step-sound set and the Phase 4 replay set are exactly equal).
-- Produces: 3 protocol-targeted RP zips (`<= 150 MB` each), `checksums.json` (lowercase SHA-1 + fixed per-variant UUIDs), and `resourcepack/sound-durations.json` covering all 65 keys / 143 `.ogg` files.
+- Produces: 3 protocol-targeted RP zips (`<= 150 MB` each), `checksums.json` (lowercase SHA-1 + fixed per-variant UUIDs), and `resourcepack/sound-durations.json` covering all 65 keys / 139 referenced `.ogg` files (explicitly logging the 4 upstream-unreferenced `.ogg` files out of 143 total: `level324/tunnel_abience`, `level324/walker-start-screech`, `walker/footstep/walker-step1`, `walker/footstep/walker-step2`).
 
 **Upstream References:** `upstream/src/main/resources/assets/spb-revamped/sounds.json`, `lang/en_us.json`, `models/block/*.json`, `project.md` §4.1, §4.2, §8.4, §10.2, §10.4.
 
@@ -358,13 +364,13 @@ Assert:
    - `v1_21_9_plus`: `min_format: [69, 0]`, `max_format: [120, 0]` (headroom past `26.4.1`'s `104.0`!).
    - `v1_21_4_to_8`: `pack_format: 64`, `supported_formats: [46, 64]`.
    - `Legacy`: `pack_format: 34`, `supported_formats: [34, 42]`.
-3. `assets/theback/sounds.json` has all **65** upstream keys PLUS two unmuted non-Backrooms replay events — **`theback:vanilla_wood_step`** (referencing vanilla `minecraft:step/wood1..6`, the exact files vanilla `block.wood.step` resolves to) and **`theback:vanilla_copper_step`** (referencing vanilla `minecraft:block/copper/step1..6`, the exact files vanilla `block.copper.step` resolves to) — `light_blink` has **8 unique entries** (zero `light_blink8` duplicates!), and `assets/minecraft/sounds.json` silences **EXACTLY AND ONLY** the two events `block.wood.step` and `block.copper.step` (with `"replace": true, "sounds": [{"name": "theback:silence", "volume": 0.0}]`) so Backrooms floors never double-play while Phase 4's `FootstepManager` broadcasts the audible `theback:vanilla_wood_step` / `theback:vanilla_copper_step` events for players and nearby living entities across ALL non-Backrooms worlds! **The mute set and the replay set MUST be exactly equal:** vanilla `1.21.11` defines on the order of **136** footstep events (provisional — Phase 0 Spike 1 Step 5 measures the exact figure from the locked jar; the measured values win), and roughly **21** further wood/copper-family step events are NOT muted (`block.nether_wood.step`, `block.bamboo_wood.step`, `block.cherry_wood.step`, `block.bamboo.step`, `block.azalea.step`, `block.azalea_leaves.step`, `block.flowering_azalea.step`, `block.cherry_leaves.step`, `block.cherry_sapling.step`, `block.mangrove_roots.step`, `block.muddy_mangrove_roots.step`, `block.nether_sprouts.step`, `block.hanging_roots.step`, `block.roots.step`, `block.moss.step`, `block.moss_carpet.step`, `block.chiseled_bookshelf.step`, `block.hanging_sign.step`, `block.copper_bulb.step`, `block.copper_grate.step`, `block.copper_golem_statue.step`), so the test ALSO asserts that `docs/step-sound-mute-map.json` (Phase 0 Spike 1) maps **no** material from those 21 events into the replay set, and that every material mapped to `block.wood.step` / `block.copper.step` IS in the replay set (zero double-play, zero silence)!
+3. `assets/theback/sounds.json` has all **65** upstream keys PLUS two unmuted non-Backrooms replay events — **`theback:vanilla_wood_step`** (referencing vanilla `minecraft:step/wood1..6`, the exact files vanilla `block.wood.step` resolves to) and **`theback:vanilla_copper_step`** (referencing vanilla `minecraft:block/copper/step1..6`, the exact files vanilla `block.copper.step` resolves to) — `light_blink` has **8 unique entries** (deduplicating the 3× `light_blink8` entries cleanly with `{"name": "theback:light_blink8", "weight": 3}` to preserve exact upstream 30% probability while eliminating duplicate entries!), and `assets/minecraft/sounds.json` silences **EXACTLY AND ONLY** the two events `block.wood.step` and `block.copper.step` (with `"replace": true, "sounds": [{"name": "theback:silence", "volume": 0.0}]`) so Backrooms floors never double-play while Phase 4's `FootstepManager` broadcasts the audible `theback:vanilla_wood_step` / `theback:vanilla_copper_step` events for players and nearby living entities across ALL non-Backrooms worlds! **The mute set and the replay set MUST be exactly equal:** vanilla `1.21.11` defines on the order of **136** footstep events (provisional — Phase 0 Spike 1 Step 5 measures the exact figure from the locked jar; the measured values win), and roughly **21** further wood/copper-family step events are NOT muted (`block.nether_wood.step`, `block.bamboo_wood.step`, `block.cherry_wood.step`, `block.bamboo.step`, `block.azalea.step`, `block.azalea_leaves.step`, `block.flowering_azalea.step`, `block.cherry_leaves.step`, `block.cherry_sapling.step`, `block.mangrove_roots.step`, `block.muddy_mangrove_roots.step`, `block.nether_sprouts.step`, `block.hanging_roots.step`, `block.roots.step`, `block.moss.step`, `block.moss_carpet.step`, `block.chiseled_bookshelf.step`, `block.hanging_sign.step`, `block.copper_bulb.step`, `block.copper_grate.step`, `block.copper_golem_statue.step`), so the test ALSO asserts that `docs/step-sound-mute-map.json` (Phase 0 Spike 1) maps **no** material from those 21 events into the replay set, and that every material mapped to `block.wood.step` / `block.copper.step` IS in the replay set (zero double-play, zero silence)!
 4. `resourcepack/sound-durations.json` has positive `durationMs > 0` for all 15 looping ambience tracks (`ambience`, `water_pipe`, `gas_pipe`, `level2_warp_creaking_loop`, `poolrooms_ambience_noon`, `poolrooms_ambience_sunset`, `smiler_laugh`, `smiler_glitch`, `infinite_grass_ambience`, `wind_tunnel_ambience`, `fluorescent_light`, `fluorescent_light2`, `emergency_light_alarm`, `skinwalker_chase`, `falling`).
 5. `v1_21_9_plus` & `v1_21_4_to_8` contain standalone **`assets/theback/items/*.json`** referenced via `DataComponentTypes.ITEM_MODEL` (`theback:flashlight_off`, `theback:flashlight_on`, `theback:backshroom`, `theback:canned_food`, all 30 `theback:smiler_{1..3}_a{01..10}`, plus all `theback:prop/*` `ItemDisplay` models) — ZERO collision with `assets/minecraft/items/*`!
 6. `Legacy` contains `assets/minecraft/models/item/{carrot_on_a_stick,warped_fungus_on_a_stick,paper,mushroom_stew,cooked_beef}.json` with matching `custom_model_data` `overrides` (sorted ascending by `custom_model_data` from `carrier-manifest.json`'s `"items"` table, strictly `< 50000`!).
 7. `assets/theback/font/overlays.json` defines exact private-use Unicode glyphs (`\uE000` black screen, `\uE001` `you_cant_escape`, `\uE002` `creepy_face1`, `\uE003` `creepy_face2`, `\uE010..\uE020` 17-step stamina gauge frames).
-8. `assets/minecraft/blockstates/note_block.json` maps ONLY the **53 allocated `powered=true, note∈[1..24]` mob-head states** (`custom_head`, `wither_skeleton`, `dragon`, `piglin`, `creeper`) to their `theback:block/*` models AND maps **every other `(instrument, note, powered)` state** (including 100% of `powered=false`, `note=0`, all 16 melodic instruments, and `26.1+` `trumpet*` instruments in `v1_21_9_plus`) cleanly to **`minecraft:block/note_block`** — preserving vanilla Overworld note-block visuals and preventing missing-texture cubes!
-9. `assets/minecraft/optifine/texture.properties` exists in `v1_21_9_plus` and `v1_21_4_to_8` and contains exactly `format=lab-pbr/1.3` (Iris `TextureFormatLoader.java:17,36-68` only enables LabPBR mipmap/sampler semantics and `MC_TEXTURE_FORMAT_LAB_PBR_1_3` when this file is present — without it `_s` channels blend linearly across mip levels and the specular sampler is linear!).
+8. `assets/minecraft/blockstates/note_block.json` maps ONLY the **`28` allocated `powered=true, note∈[1..24]` mob-head states** (`custom_head`, `wither_skeleton`, `dragon`, `piglin`, `creeper`) to their `theback:block/*` models AND maps **every other `(instrument, note, powered)` state** (including 100% of `powered=false`, `note=0`, all 16 melodic instruments, and `26.1+` `trumpet*` instruments in `v1_21_9_plus`) cleanly to **`minecraft:block/note_block`** — preserving vanilla Overworld note-block visuals and preventing missing-texture cubes!
+9. `assets/minecraft/optifine/texture.properties` exists in **ALL 3 zips** (`v1_21_9_plus`, `v1_21_4_to_8`, AND `Legacy` for `1.21.1` Iris!) and contains exactly `format=lab-pbr/1.3` (Iris `TextureFormatLoader.java:17,36-68` only enables LabPBR mipmap/sampler semantics and `MC_TEXTURE_FORMAT_LAB_PBR_1_3` when this file is present — without it `_s` channels blend linearly across mip levels and the specular sampler is linear!).
 
 - [ ] **Step 2: Implement `resourcepack/ogg-duration.mjs`**
 
@@ -376,14 +382,14 @@ Pure Node Ogg Vorbis parser (~45 lines):
 - [ ] **Step 3: Implement `resourcepack/generate.mjs`**
 
 1. Run `pack-pbr.mjs` if textures not built.
-2. Rewrite all upstream block/item models: **first rewrite PBR texture paths `spb-revamped:block/pbr/<dir>/<file>_color` → `theback:block/<file>` for the 10 sets (`bricks`, `carpet`, `ceiling_tile`, `ceiling_tile_glitched`, `chain_fence`, `concrete`, `crate`, `floor_tiling`, `pavement`, `road`)**, then rewrite remaining `spb-revamped:` → `theback:` (assert no model JSON in any built zip contains `block/pbr/` or `_color` in a `textures` value, and every referenced `theback:block/<set>` exists as `<set>.png`), generate smooth 32-sided cylinder model for `power_pole`, generate 30 Smiler alpha-prebaked billboard models (`smiler_{1,2,3}_a{01..10}.json` using 10 pre-baked alpha-multiplied PNGs from `smiler1.png`, `smiler2.png`, `smiler.png`!).
-3. Generate `assets/minecraft/blockstates/{note_block,tinted_glass,waxed_oxidized_cut_copper_slab,waxed_weathered_cut_copper_stairs,waxed_exposed_cut_copper_stairs}.json` directly from `carrier-manifest.json`.
-4. Emit `assets/minecraft/optifine/texture.properties` with `format=lab-pbr/1.3` into `v1_21_9_plus` and `v1_21_4_to_8` (required for Iris LabPBR 1.3 mipmap/sampler semantics + `MC_TEXTURE_FORMAT_LAB_PBR_1_3`).
+2. Rewrite all upstream block/item models: **first rewrite PBR texture paths `spb-revamped:block/pbr/<dir>/<file>_color` → `theback:block/<file>` for the 10 sets (`bricks`, `carpet`, `ceiling_tile`, `ceiling_tile_glitched`, `chain_fence`, `concrete`, `crate`, `floor_tiling`, `pavement`, `road`) AND rewrite `spb-revamped:block/dirt_color` → `theback:block/dirt`**, point `pillar`, `fluorescent_light_on`, `thin_fluorescent_light_on`, `tiny_fluorescent_light_on`, `emergency_light_red`, and `emergency_light_white` models to their cloned base diffuse textures so Iris binds their `_s.png` companions, then rewrite remaining `spb-revamped:` → `theback:` (assert no model JSON in any built zip contains `block/pbr/` or `_color` in a `textures` value, and every referenced `theback:block/<set>` exists as `<set>.png`), generate smooth 32-sided cylinder model for `power_pole`, generate 30 Smiler alpha-prebaked billboard models (`smiler_{1,2,3}_a{01..10}.json` using 10 pre-baked alpha-multiplied PNGs from `smiler1.png`, `smiler2.png`, `smiler.png` + matching `_s.png` emissive maps!).
+3. Generate `assets/minecraft/blockstates/{note_block,tinted_glass,waxed_oxidized_cut_copper_slab,waxed_weathered_cut_copper_stairs,waxed_exposed_cut_copper_stairs}.json` directly from `carrier-manifest.json` (preserving upstream `y`/`x` rotations under the swapped vanilla `facing` key for BOTH `slope` and `new_stairs`!).
+4. Emit `assets/minecraft/optifine/texture.properties` with `format=lab-pbr/1.3` into **ALL 3 zips** (`v1_21_9_plus`, `v1_21_4_to_8`, AND `Legacy` for `1.21.1` Iris! Required for Iris LabPBR 1.3 mipmap/sampler semantics + `MC_TEXTURE_FORMAT_LAB_PBR_1_3`).
 5. Generate custom item definitions:
    - `1.21.4+` (`v1_21_9_plus` & `v1_21_4_to_8`): standalone `assets/theback/items/*.json` referenced directly via `DataComponentTypes.ITEM_MODEL` (`theback:flashlight_off`, `theback:flashlight_on`, `theback:backshroom`, `theback:canned_food`, `theback:prop/<id>`, `theback:smiler_<v>_a<f>`) — ZERO collision with vanilla items or BetterModel!
    - `Legacy` (`1.21.0–1.21.3`): `assets/minecraft/models/item/{carrot_on_a_stick,warped_fungus_on_a_stick,paper,mushroom_stew,cooked_beef}.json` with sorted `custom_model_data` overrides matching the deterministic CMD IDs stored in `carrier-manifest.json` (`1000..1999`, leaving `>= 50000` exclusively for BetterModel!).
-5. Copy all 143 `.ogg` files into `assets/theback/sounds/` (keeping the 4 unused `.ogg`s out of the zip or documented — copy all 139 referenced `.ogg`s, log the 4 upstream-unreferenced `.ogg`s cleanly), rewrite `assets/theback/sounds.json` with deduplicated `light_blink8` PLUS the two unmuted Overworld replay events (`vanilla_wood_step` → `minecraft:step/wood1..6`, `vanilla_copper_step` → `minecraft:block/copper/step1..6`), compute `resourcepack/sound-durations.json`, copy `lang/en_us.json` remapped to `theback` + exact death messages (`death.attack.acid`, `death.attack.smiler`, `death.attack.skin_walker`).
-6. Build all 3 zips (`zlib: { level: 6 }`) and write `checksums.json` with SHA-1 hashes.
+6. Copy all **139 referenced** `.ogg` files into `assets/theback/sounds/` (explicitly logging the 4 upstream-unreferenced `.ogg` files out of 143 total: `level324/tunnel_abience`, `level324/walker-start-screech`, `walker/footstep/walker-step1`, `walker/footstep/walker-step2`), rewrite `assets/theback/sounds.json` deduplicating `light_blink8`'s 3× entries with `{"name": "theback:light_blink8", "weight": 3}` (explicit bugfix preserving exact upstream 30% weight cleanly!) PLUS the two unmuted Overworld replay events (`vanilla_wood_step` → `minecraft:step/wood1..6`, `vanilla_copper_step` → `minecraft:block/copper/step1..6`), compute `resourcepack/sound-durations.json`, copy `lang/en_us.json` remapped to `theback` + exact death messages (`death.attack.acid`, `death.attack.smiler`, `death.attack.skin_walker`).
+7. Build all 3 zips (`zlib: { level: 6 }`) and write `checksums.json` with SHA-1 hashes.
 
 - [ ] **Step 4: Run generator and test**
 
@@ -397,11 +403,11 @@ git add resourcepack/ogg-duration.mjs resourcepack/generate.mjs resourcepack/tes
 git commit --no-verify -m "feat: build multi-version 1:1 resource pack pipeline with font overlays and Ogg duration index"
 ```
 
-**Task Test:** `node --test resourcepack/test/resourcepack.test.mjs` exits `0` AND `Push-Location theback-plugin; try { ./gradlew test jar verifyJarBudget } finally { Pop-Location }` still passes with `carrier-manifest.json` + `sound-durations.json` bundled (`< 5 MB`).
+**Task Test:** `node --test resourcepack/test/resourcepack.test.mjs` exits `0` AND `Push-Location theback-plugin; try { .\gradlew.bat test jar verifyJarBudget } finally { Pop-Location }` still passes with `carrier-manifest.json` + `sound-durations.json` bundled (`< 5 MB`).
 
 **Task Review Checklist:**
 - [ ] All 3 zips are `<= 150 MB` and have exact `pack.mcmeta` ranges (`[69,0]..[120,0]`, `[46,64]`, `[34,42]`).
-- [ ] `light_blink8` appears ONCE in `assets/theback/sounds.json`.
+- [ ] `light_blink8` appears ONCE in `assets/theback/sounds.json` (with `"weight": 3` preserving exact upstream 30% probability cleanly).
 - [ ] `v1_21_9_plus` uses `assets/theback/items/*.json` (`item_model`), zero vanilla item overrides clobbered.
 - [ ] `Legacy` `custom_model_data` overrides are strictly ascending and `< 50000` (BetterModel uses `>= 50000`).
 
@@ -418,7 +424,7 @@ git commit --no-verify -m "feat: build multi-version 1:1 resource pack pipeline 
 - Create: `models/test/bbmodel.test.mjs`
 
 **Interfaces:**
-- Consumes: `upstream/.../geo/entity/{skin_walker_final_default,walker}.geo.json`, `upstream/.../animations/entity/skinwalker.animation.json`, `upstream/.../textures/entity/{skinwalker_legs_texture,final_form_head_texture,skinwalker_eyes,walker}.png`.
+- Consumes: `upstream/.../geo/entity/{skin_walker_final_default,walker}.geo.json`, `upstream/.../animations/entity/skinwalker.animation.json`, `upstream/.../textures/entity/skinwalker/{skinwalker_legs_texture,final_form_head_texture,skinwalker_eyes}.png`, `upstream/.../textures/entity/walker/walker.png`.
 - Produces: Three deterministic `.bbmodel` files ready for `plugins/BetterModel/models/` with exact bone names matching Phase 5's IK driver (`base_leg1..4`, `seg1..4_leg1..4`, `head`, `headwear`, `body`; `root`, `body`, `head`, `eyes`, `abdomin`, `bone`, `base_leg1..6`, `segment1..5_leg1..2`, `segment1..6_leg3..6`).
 
 **Upstream References:** `upstream/src/main/resources/assets/spb-revamped/geo/entity/skin_walker_final_default.geo.json`, `walker.geo.json`, `animations/entity/skinwalker.animation.json`, `SkinWalkerRenderer.java:46-66,226-253`, `WalkerRenderer.java:128-145`.
@@ -466,7 +472,7 @@ git commit --no-verify -m "feat: add deterministic BetterModel .bbmodel builder 
 
 Run all checks in one chain:
 ```powershell
-node resourcepack/build-manifest.mjs && node resourcepack/pack-pbr.mjs && node resourcepack/generate.mjs && node models/build-bbmodels.mjs && node --test resourcepack/test/*.test.mjs models/test/*.test.mjs && & { Push-Location theback-plugin; try { ./gradlew test jar verifyJarBudget } finally { Pop-Location } }
+node resourcepack/build-manifest.mjs && node resourcepack/pack-pbr.mjs && node resourcepack/generate.mjs && node models/build-bbmodels.mjs && node --test resourcepack/test/*.test.mjs models/test/*.test.mjs && & { Push-Location theback-plugin; try { .\gradlew.bat test jar verifyJarBudget } finally { Pop-Location } }
 ```
 Expected: ALL unit tests PASS, plugin jar `< 5 MB`, all 3 Core RP zips `<= 150 MB`, zero warnings/errors.
 

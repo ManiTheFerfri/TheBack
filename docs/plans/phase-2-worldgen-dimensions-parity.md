@@ -19,7 +19,7 @@
 - Create: `theback-plugin/src/main/java/com/theback/carrier/CarrierDefinition.java`
 - Create: `theback-plugin/src/main/java/com/theback/carrier/CarrierRegistry.java`
 - Create: `theback-plugin/src/main/java/com/theback/carrier/NoteBlockProtectionListener.java`
-- Create: `theback-plugin/src/main/java/com/theback/carrier/NoteBlockCarrierGuard.java` (prevents an Overworld note block from EVER reaching an allocated carrier state — under Strategy A cancels every `BlockPhysicsEvent` on the 120 allocated `(mob-head instrument, note ∈ [1..24])` pairs outside Backrooms worlds, pinning `powered=false`; under Strategy B (only if the real-server probe proves `getChangedBlockData()` reports the proposed state) cancels only the `powered=true` update — so the dimension-global `assets/minecraft/blockstates/note_block.json` never shows a Backrooms model in the Overworld! See `project.md` §8.1 row A.)
+- Create: `theback-plugin/src/main/java/com/theback/carrier/NoteBlockCarrierGuard.java` (prevents an Overworld note block from EVER reaching an allocated carrier state — uses **Strategy A ONLY**: cancels `BlockPhysicsEvent` on the 120 reserved `(mob-head instrument, note ∈ [1..24])` pairs outside Backrooms worlds to keep `powered=false` AND manually triggers the vanilla mob-head note sound on rising redstone edge (`!wasPowered && block.isBlockIndirectlyPowered()`) so BOTH vanilla appearance AND vanilla redstone note sound are preserved! See `project.md` §8.1 row A.)
 - Create: `theback-plugin/src/main/java/com/theback/carrier/ChunkPropsStore.java`
 - Create: `theback-plugin/src/main/java/com/theback/carrier/DisplayChunkIndex.java`
 - Create: `theback-plugin/src/main/java/com/theback/carrier/NarrowPoleCollisionListener.java` (enforces exact `6×16×6` px `power_pole`/`power_pole_top` & `4×16×4` px `pole` horizontal AABB pushback against `AIR` blocks indexed by `DisplayChunkIndex` — zero invisible `16×16` `BARRIER` snagging and zero Overworld block pollution!)
@@ -31,7 +31,7 @@
 - Produces:
   - `TheBackConfig.load(FileConfiguration)` (immutable record matching `PLAN.md` §Shared Contracts C) and `TheBackConfig.reload(FileConfiguration)` → `ReloadResult(TheBackConfig config, List<String> restartRequiredWarnings)` (hot-reloadable keys — every section except `world` — apply immediately; boot-only `world.*` keys keep their boot value and are listed in `restartRequiredWarnings`; consumed by `/spb reload` and Phase 7's `ConfigReloadAndRestartTest`)
   - `CarrierRegistry`: `int resolveStateId(String upstreamBlockId, Map<String, String> props)` (O(1), fail-closed on unknown block/property!), `CarrierState byStateId(int id)`, `CarrierState byBlockData(BlockData data)`, `boolean isManagedNoteBlock(BlockData data)`
-  - `NoteBlockCarrierGuard`: `boolean isAllocatedCarrierPair(String instrument, int note)` (true iff the pair is one of the 120 allocated `(mob-head instrument, note ∈ [1..24])` states) and `void onBlockPhysics(BlockPhysicsEvent e)` (Strategy A: cancels every physics update on an allocated pair in a non-Backrooms world, pinning `powered=false`; Strategy B, only if the real-server probe proves `getChangedBlockData()` reports the proposed state: cancels only the `powered=true` update). Config key `overworld.note-block-carrier-guard` (default `true`; `false` restores the unguarded behaviour and accepts the visual leak).
+  - `NoteBlockCarrierGuard`: `boolean isAllocatedCarrierPair(String instrument, int note)` (true iff the pair is one of the 120 allocated `(mob-head instrument, note ∈ [1..24])` states) and `void onBlockPhysics(BlockPhysicsEvent e)` (Strategy A ONLY: cancels physics updates on any allocated pair in a non-Backrooms world to keep `powered=false` AND manually triggers the vanilla mob-head note sound on rising redstone edge `!wasPowered && block.isBlockIndirectlyPowered()`). Config key `overworld.note-block-carrier-guard` (default `true`; `false` restores the unguarded behaviour and accepts the visual leak).
   - `DisplayChunkIndex`: spawns/despawns chunk-managed `ItemDisplay` props on `ChunkLoadEvent`/`ChunkUnloadEvent` (tagging each entity with PDC `theback:managed_prop = 1` so stale props are cleaned idempotently with zero duplication!).
 
 **Upstream References:** `project.md` §8.1, §8.2, §12.
@@ -45,20 +45,20 @@ Assert:
 4. `resolveStateId("spb-revamped:new_stairs", Map.of("facing", "north"))` maps to `waxed_exposed_cut_copper_stairs[facing=south]` (exact N/S swap!) and `east` ↔ `west`.
 5. Unknown block ID `"spb-revamped:does_not_exist"` throws `IllegalArgumentException` (fail-closed!).
 6. Zero `note_block` entries contain `"trumpet"`, `"powered": "false"`, `"note": "0"`, or melodic Overworld instruments (`harp`..`pling`).
-7. `NarrowPoleCollisionListener` math: player moving beside a `power_pole` (`halfWidth=0.1875`, `[5..11]` px) at `x + 0.1` (`> 0.3 + 0.1875` from center) passes cleanly without snagging, while overlapping `|dx| < 0.4875 && |dz| < 0.4875` pushes cleanly along the minimum-penetration horizontal axis!
+7. `NarrowPoleCollisionListener` math: player moving beside a `power_pole` (`halfWidth=0.1875`, `[5..11]` px, centered at `x + 0.5`) at **`x - 0.05`** (distance `0.55 > 0.3 + 0.1875 = 0.4875` from center) passes cleanly without snagging, while overlapping `|dx| < 0.4875 && |dz| < 0.4875` pushes cleanly along the minimum-penetration horizontal axis!
 8. `NoteBlockProtectionListener`: ignores `NotePlayEvent`, `BlockPhysicsEvent`, and `PlayerInteractEvent` in non-Backrooms worlds (e.g. `minecraft:overworld`) EVEN IF a block matches an allocated `BlockData`, while cancelling them inside `theback:*` worlds (except `wooden_crate` right-click)!
-9. `NoteBlockCarrierGuard`: (a) `isAllocatedCarrierPair("creeper", 1)` is `true` but `isAllocatedCarrierPair("creeper", 0)` and `isAllocatedCarrierPair("harp", 1)` are `false`; (b) a `BlockPhysicsEvent` on `note_block[instrument=creeper,note=1]` in `minecraft:overworld` is **CANCELLED** (the Overworld note block keeps the vanilla model and stays `powered=false`), while the same event inside a `theback:*` world is **NOT** cancelled by the guard (the Backrooms carrier keeps working); (c) a `BlockPhysicsEvent` on `note_block[instrument=oak_wood,note=1]` in the Overworld is **NOT** cancelled (no non-mob-head instrument is ever allocated); (d) with `overworld.note-block-carrier-guard: false` the Overworld event is NOT cancelled (escape hatch); (e) the guard compiles against Paper `1.21.11` WITHOUT `BlockPhysicsEvent#getNewData()` (that method does not exist) and, under Strategy A, cancels if and only if the block's CURRENT state is an allocated pair — assert that predicate with a synthetic `BlockPhysicsEvent` built from the block's current `BlockData`, plus the real-server redstone probe described in Step 2.
+9. `NoteBlockCarrierGuard`: (a) `isAllocatedCarrierPair("creeper", 1)` is `true` but `isAllocatedCarrierPair("creeper", 0)` and `isAllocatedCarrierPair("harp", 1)` are `false`; (b) a `BlockPhysicsEvent` on `note_block[instrument=creeper,note=1]` in `minecraft:overworld` is **CANCELLED** (the Overworld note block keeps the vanilla model and stays `powered=false`) AND on a rising redstone edge (`!wasPowered && block.isBlockIndirectlyPowered()`) the guard manually plays the vanilla mob-head note sound, while the same event inside a `theback:*` world is **NOT** cancelled by the guard (the Backrooms carrier keeps working); (c) a `BlockPhysicsEvent` on `note_block[instrument=bass,note=1]` in the Overworld is **NOT** cancelled (no non-mob-head instrument is ever allocated); (d) with `overworld.note-block-carrier-guard: false` the Overworld event is NOT cancelled (escape hatch); (e) the guard compiles against Paper `1.21.11` WITHOUT `BlockPhysicsEvent#getNewData()` or `getChangedBlockData()` (using Strategy A ONLY — cancelling iff the block's CURRENT state is an allocated pair), plus the real-server redstone probe described in Step 2.
 
 - [ ] **Step 2: Implement `TheBackConfig`, `CarrierRegistry`, `NoteBlockProtectionListener`, `NoteBlockCarrierGuard`, `ChunkPropsStore`, `DisplayChunkIndex`, and `NarrowPoleCollisionListener`**
 
 - `NoteBlockCarrierGuard` (the Overworld half of the note-block carrier contract — complements `NoteBlockProtectionListener`, which protects the Backrooms carriers):
-  - **WHY:** `assets/minecraft/blockstates/note_block.json` is dimension-global, so ALL 120 allocated `(mob-head instrument, note ∈ [1..24], powered=true)` states are reachable in the Overworld — and every mob-head instrument is obtainable in survival (right-click a note block with a creeper / piglin / dragon / wither-skeleton / player head). Without this guard a player-built, retuned, redstone-powered mob-head note block in the Overworld renders a Backrooms model while powered (a visible Overworld leak the resource pack cannot avoid).
-  - **HOW:** on `BlockPhysicsEvent`, FIRST `if (!LevelManager.isBackroomsWorld(event.getBlock().getWorld()))` — the guard NEVER touches Backrooms carriers — then apply the chosen strategy: **Strategy A** cancels whenever the note block's current `BlockData` is an allocated pair (it cannot read the proposed state, so it cancels every physics update on that pair, pinning `powered=false`); **Strategy B** (only if the real-server probe proves `getChangedBlockData()` reports the proposed state) cancels only when the proposed state is `powered=true`. Cancelling the physics update is the mechanism `NoteBlockProtectionListener` already uses to freeze `instrument`/`powered` on Backrooms carriers, so the `powered` flag never flips and the client keeps rendering the vanilla `minecraft:block/note_block` model for that state.
-    - **Do NOT call `event.getNewData()` — no such method exists on Paper `1.21.11`.** `BlockPhysicsEvent#getChangedBlockData()` reports the block's data **at event time**, not a proposed post-update state, so by itself it cannot predict `powered`. Pick ONE strategy, prove it on a real server, and record which one the locked `paperTarget` uses in `docs/phase-0-decisions.json`:
-      - **Strategy A (preferred — needs no proposed-state read at all):** cancel **every** `BlockPhysicsEvent` whose block's **current** `BlockData` is a `note_block` carrying an allocated `(instrument, note)` pair in a non-Backrooms world. Such a state can only reach `powered=true` through this same physics update, so blocking physics updates on it pins it at `powered=false`. **Bounded side effect to verify:** because the cancellation is on the note block itself, it also freezes `instrument` updates that arrive via neighbor updates (e.g., removing the head above the note block) while the pair remains allocated — the real-server probe MUST test removing the head above an allocated note block; if the instrument does not update, either narrow the cancellation to updates whose `event.getSourceBlock()` is a redstone power source (verified on the real server to still pin `powered=false`) or document the frozen-instrument deviation explicitly in **DEVIATION** below. Do NOT claim instrument changes are unaffected without that probe.
-      - **Strategy B (only if empirically confirmed):** consult `getChangedBlockData()` solely if a real-server probe proves it reports the **proposed** state (assert it reports `powered=true` while the block is still `powered=false`). If the probe fails, Strategy A is mandatory.
-    - **Real-server acceptance (a unit test is NOT sufficient):** in `minecraft:overworld` place a note block, set `instrument=creeper`, `note=1` (an allocated pair), apply a redstone power source, and confirm (1) the `powered` property stays `false` (read `note_block[powered]` via `getBlockData()`), (2) the rendered model stays `minecraft:block/note_block`, (3) `note`/`instrument` are unchanged, and (4) the note/instrument sound is the vanilla mob-head sound; then remove the head above the note block and record whether `instrument` updates (Strategy A caveat above). Repeat with `instrument=oak_wood` (must power normally) and inside `theback:level0` (must power normally). Attach the screenshots to the Phase 2 Review Gate. An admin `/setblock note_block[...]` that writes `powered=true` directly bypasses all physics and is a documented residual outside this guard's scope.
-  - **DEVIATION (bounded and documented):** the Overworld note block keeps its vanilla model, its vanilla pitch (`note`) and its vanilla instrument sound; the ONLY difference is that those 120 exotic states never show the vanilla "powered" (raised) model — plus, under Strategy A, physics updates on the allocated pair are frozen while it remains allocated (verify the head-removal instrument behavior in the real-server probe; if frozen, document it here or narrow the cancellation as described above). `overworld.note-block-carrier-guard: false` disables the guard and accepts the visual leak instead.
+  - **WHY:** `assets/minecraft/blockstates/note_block.json` is dimension-global, so ALL 120 allocated `(mob-head instrument, note ∈ [1..24], powered=true)` states are reachable in the Overworld — and every mob-head instrument is obtainable in survival by placing a mob-head block **on top of (`y+1`)** a note block (NOT by right-clicking!). Without this guard a player-built, retuned, redstone-powered mob-head note block in the Overworld renders a Backrooms model while powered (a visible Overworld leak the resource pack cannot avoid). Vanilla `note_block` has **no** raised powered model — the sole visual change on `powered=true` would be our own custom blockstate entry.
+  - **HOW (Strategy A ONLY):** on `BlockPhysicsEvent`, FIRST `if (!LevelManager.isBackroomsWorld(event.getBlock().getWorld()))` — the guard NEVER touches Backrooms carriers — then check if the block's **current** `BlockData` is a `note_block` carrying one of the 120 reserved `(mob-head instrument, note ∈ [1..24])` pairs:
+    - **Do NOT call `event.getNewData()` (does not exist on Paper `1.21.11`) and do NOT use `event.getChangedBlockData()` (it reports the triggering neighbor block, NOT a proposed target state — Strategy B is non-viable and dropped).**
+    - **Strategy A + manual rising-edge vanilla note playback:** cancel `BlockPhysicsEvent` on the allocated pair so `powered` stays `false` and the client keeps rendering the vanilla `minecraft:block/note_block` model. Track per-block redstone edge state in a lightweight `Set<BlockKey>` (`wasPowered`): when `!wasPowered && block.isBlockIndirectlyPowered()`, manually trigger the vanilla mob-head note sound at the note block (and emit the note particle) and record `wasPowered`; when `!block.isBlockIndirectlyPowered()`, clear `wasPowered`! That way cancelling `BlockPhysicsEvent` does **not** silence redstone-triggered mob-head note blocks — acceptance test `(4)` passes cleanly!
+    - **Bounded side effect to verify:** because the cancellation is on the note block itself, test removing the mob-head block at `y+1` in the real-server probe (Phase 0 Spike 1) — if `instrument` stays frozen while allocated, narrow the cancellation to redstone updates (verified to still pin `powered=false`) or document the frozen-instrument behavior explicitly.
+    - **Real-server acceptance (a unit test is NOT sufficient):** in `minecraft:overworld` place a note block, place a creeper head **on top of (`y+1`)** it (producing `instrument=creeper`), tune `note=1` (an allocated pair), apply a redstone power source, and confirm (1) the `powered` property stays `false` (read `note_block[powered]` via `getBlockData()`), (2) the rendered model stays `minecraft:block/note_block`, (3) `note`/`instrument` are unchanged, and (4) the rising-edge vanilla mob-head note sound plays cleanly; then remove the head at `y+1` and record whether `instrument` updates. Repeat with `instrument=bass` (must power normally) and inside `theback:level0` (must power normally). Attach the screenshots to the Phase 2 Review Gate. An admin `/setblock note_block[...]` that writes `powered=true` directly bypasses all physics and is a documented residual outside this guard's scope.
+  - **DEVIATION (bounded and documented):** the Overworld note block keeps its vanilla model (vanilla `note_block` has NO raised powered model), its vanilla pitch (`note`), and its vanilla redstone mob-head note sound (via rising-edge playback); the only bounded side effect to watch is physics updates on the allocated pair while `y+1` head removal is probed. `overworld.note-block-carrier-guard: false` disables the guard and accepts the visual leak instead.
   - **NEVER** reset or rewrite the note block's `note` value, NEVER cancel `NotePlayEvent`/`PlayerInteractEvent` in non-Backrooms worlds, and NEVER touch a note block whose instrument is not one of the 5 mob heads.
 - `NoteBlockProtectionListener` (STRICTLY scoped to Backrooms worlds!):
   - **FIRST** check `if (!LevelManager.isBackroomsWorld(event.getBlock().getWorld())) return;` on ALL THREE handlers (`NotePlayEvent`, `BlockPhysicsEvent`, `PlayerInteractEvent`), so Overworld note blocks are NEVER cancelled even if their `BlockData` matches an allocated state!
@@ -71,7 +71,7 @@ Assert:
 
 - [ ] **Step 3: Run test and verify PASS**
 
-Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.carrier.CarrierRegistryTest } finally { Pop-Location }`
+Run: `Push-Location theback-plugin; try { .\gradlew.bat test --tests com.theback.carrier.CarrierRegistryTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
@@ -81,13 +81,13 @@ git add theback-plugin/src/main/resources/config.yml theback-plugin/src/main/jav
 git commit --no-verify -m "feat: implement TheBackConfig, O(1) CarrierRegistry, scoped NoteBlock protection, Overworld NoteBlock carrier guard, DisplayChunkIndex, and narrow pole collision"
 ```
 
-**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.carrier.CarrierRegistryTest } finally { Pop-Location }` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { .\gradlew.bat test --tests com.theback.carrier.CarrierRegistryTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] `DisplayChunkIndex` spawns `ItemDisplay`s with `setPersistent(false)` backed by chunk PDC `props_v1` (prevents entity duplication on reload/crash!).
 - [ ] `CarrierRegistry` fails closed on unknown upstream block names.
 - [ ] `NoteBlockProtectionListener` checks `LevelManager.isBackroomsWorld(...)` BEFORE `registry.isManagedNoteBlock(...)`, preserving Overworld note blocks and the `wooden_crate` exception.
-- [ ] `NoteBlockCarrierGuard` pins `powered=false` on the 120 allocated mob-head pairs outside Backrooms worlds (Strategy A: cancels every physics update on the allocated pair; Strategy B only if the real-server probe proves `getChangedBlockData()` reports the proposed state, in which case it cancels only the `powered=true` update), the real-server probe verifies `powered == false` + vanilla model + vanilla sound + the head-removal instrument behavior, and the guard NEVER alters the note block's `note` value.
+- [ ] `NoteBlockCarrierGuard` uses Strategy A ONLY (cancels `BlockPhysicsEvent` on the 120 reserved mob-head pairs outside Backrooms worlds to keep `powered=false` AND manually triggers the vanilla mob-head note sound on rising redstone edge `!wasPowered && block.isBlockIndirectlyPowered()`), the real-server probe verifies `powered == false` + vanilla model + rising-edge vanilla sound + `y+1` head-removal behavior, and the guard NEVER alters the note block's `note` value.
 - [ ] `NarrowPoleCollisionListener` enforces exact `6×16×6` / `4×16×4` px horizontal AABB pushback for poles without placing `16×16` `BARRIER` blocks.
 
 ---
@@ -135,7 +135,7 @@ Important subtle details to get 100% right:
 
 - [ ] **Step 3: Run `All285StructuresValidationTest` and verify PASS**
 
-Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.nbt.All285StructuresValidationTest } finally { Pop-Location }`
+Run: `Push-Location theback-plugin; try { .\gradlew.bat test --tests com.theback.nbt.All285StructuresValidationTest } finally { Pop-Location }`
 Expected: PASS (all 285 NBTs, 54 crates, 28 drawing markers verified!).
 
 - [ ] **Step 4: Commit**
@@ -145,7 +145,7 @@ git add theback-plugin/src/main/java/com/theback/nbt/ theback-plugin/src/test/ja
 git commit --no-verify -m "feat: add Gzip NBT structure loader, exact vanilla rotation math, and 285-NBT validation gate"
 ```
 
-**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.nbt.All285StructuresValidationTest } finally { Pop-Location }` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { .\gradlew.bat test --tests com.theback.nbt.All285StructuresValidationTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] `minecraft:structure_void` is skipped on placement; `minecraft:air` overwrites.
@@ -210,7 +210,7 @@ Allocate `VirtualStructureWorld` for `MacroCell(mx, mz)` with exact **per-level 
 
 - [ ] **Step 3: Run test and verify PASS**
 
-Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.worldgen.MazeAndRngContractTest } finally { Pop-Location }`
+Run: `Push-Location theback-plugin; try { .\gradlew.bat test --tests com.theback.worldgen.MazeAndRngContractTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
@@ -220,7 +220,7 @@ git add theback-plugin/src/main/java/com/theback/worldgen/ theback-plugin/src/te
 git commit --no-verify -m "feat: implement VirtualStructureWorld, single-flight MacroCellCache, RngSource, and MazeCell"
 ```
 
-**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.worldgen.MazeAndRngContractTest } finally { Pop-Location }` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { .\gradlew.bat test --tests com.theback.worldgen.MazeAndRngContractTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] `MazeCell.NORTH = 8 (+Z)`, `WEST = 4 (+X)`, `SOUTH = 2 (-Z)`, `EAST = 1 (-X)`.
@@ -254,7 +254,7 @@ git commit --no-verify -m "feat: implement VirtualStructureWorld, single-flight 
 Assert:
 1. **Level 0 `(0, 0)` spawn cell:** `(0, 25, 0)` is `ghost_ceiling_tile`, every other `(x, 25, z)` for `x, z ∈ 0..15` is `ceiling_tile`, 4 overlapping `megaroom1` copies stamped at `(-32,18,-32), (0,18,-32), (-32,18,0), (0,18,0)`.
 2. **Level 0 `drawing_marker` resolution:** Zero `drawing_marker` blocks remain in any synthesized Level 0 macro cell; ~10% resolve to `arrow1..4` / `wall_small_1..2` preserving `facing`, ~90% to `AIR`.
-3. **Level 0 `fluorescent_light` ceiling swap:** Every `fluorescent_light` with non-air `pos.down()` is replaced by `ceiling_tile` during synthesis.
+3. **Level 0 `fluorescent_light` ceiling swap:** Every `fluorescent_light` with non-air `pos.down()` (including `y=25` lights placed by `roof1`/`roof2`!) is replaced by `ceiling_tile` in a final synthesis pass running **AFTER the roof pass**.
 4. **Level 0 order-independence:** Generating chunks of macro cells `(-1,-1)..(2,2)` in forward order vs reversed order vs shuffled order produces **100% identical block arrays**!
 5. **Level 0 `stairwell_0` & `megaroom6` reachability:** Across 200 macro cells outside `exitSpawnRadius`, both `stairwell_0` (`LIME_WOOL` at `y=4`) and `megaroom6` appear (proving `nextBetweenInclusive(1,2)` and `nextBetweenInclusive(1,6)`!).
 6. **Level 1 `(0, 0)` spawn cell:** `stairwell_1` at `(-1, 19, -1)` + `10×10` maze (`size=8`, `spawnRandomRooms=false`).
@@ -270,7 +270,7 @@ Exact critical details:
     - Else instantiate **ONE** `RngSource rng = RngSource.forMacroCell(seed, mx, mz, SALT_L0_CELL);` and draw sequentially from that single stream: `boolean isMega = rng.nextBetweenInclusive(1, 2) == 1; int megaType = isMega ? rng.nextBetweenInclusive(1, 6) : 0; return megaType == 1 || megaType == 2;` (NEVER call `forMacroCell(...)` twice!).
   - Pure helper `boolean hasActiveMega12(long seed, int mx, int mz)`: `(mx == 0 && mz == 0)` OR (`wantsMega12(seed, mx, mz)` AND no 8-neighbor `(nx, nz)` is `(0, 0)` or has `wantsMega12 && mix64(seed, nx, nz) > mix64(seed, mx, mz)`). Any cell where an 8-neighbor has `hasActiveMega12 == true` (including `megaroom3..6` attempts!) falls back cleanly to `Level0MazeGenerator`, matching upstream `isNearMegaRooms` blocking ALL mega-rooms adjacent to `RED_WOOL`!
   - In `source-replay` mode, check `RED_WOOL` at `(x + i, 19, z + j)` for `i, j ∈ {-80, 0, +80}` against already-generated neighbor macro cells (exact upstream order-dependent replay!).
-- **Level 0 roof pass:** ALWAYS runs inside `Level0Synthesizer` *after* mega-rooms and maze, looping all 25 chunks of the macro cell (`i,j ∈ {0,1}`: if `(cx*16 + 8i, 18, cz*16 + 8j) != CYAN_WOOL && (..., 25, ...) == AIR`, place `roof2` 1/5 else `roof1` 4/5 at `y=25`, `NONE` 1/2 else `CW_90` at `x + 7 + 8i` 1/2).
+- **Level 0 roof pass & post-roof `fluorescent_light` swap:** The roof pass ALWAYS runs inside `Level0Synthesizer` *after* mega-rooms and maze, looping all 25 chunks of the macro cell (`i,j ∈ {0,1}`: if `(cx*16 + 8i, 18, cz*16 + 8j) != CYAN_WOOL && (..., 25, ...) == AIR`, place `roof2` 1/5 else `roof1` 4/5 at `y=25`, `NONE` 1/2 else `CW_90` at `x + 7 + 8i` 1/2). **Immediately AFTER the roof pass completes**, run the `fluorescent_light` → `ceiling_tile` swap (`if (block == fluorescent_light && block(pos.down()) != AIR) set(pos, ceiling_tile)`) so every `y=25` `fluorescent_light` placed by `roof1`/`roof2` above a wall or pillar is cleanly replaced!
 - **Level 1 `Level1MazeGenerator`:**
   - Border openings: South `0,2,4,6,8`; West `1,3,5,7,9`; North `8,6,4,2,0`; East `9,7,5,3,1`.
   - Wool checks: `LIME_WOOL` at `y=19` (all 4 dirs) + `YELLOW_WOOL` at `y=26` (**East `-X` ONLY**!).
@@ -279,7 +279,7 @@ Exact critical details:
 
 - [ ] **Step 3: Run `Level0And1WorldgenTest` and verify PASS**
 
-Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.worldgen.Level0And1WorldgenTest } finally { Pop-Location }`
+Run: `Push-Location theback-plugin; try { .\gradlew.bat test --tests com.theback.worldgen.Level0And1WorldgenTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
@@ -289,12 +289,12 @@ git add theback-plugin/src/main/java/com/theback/worldgen/level0/ theback-plugin
 git commit --no-verify -m "feat: implement exact Level 0 and Level 1 virtual MacroCell generators"
 ```
 
-**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.worldgen.Level0And1WorldgenTest } finally { Pop-Location }` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { .\gradlew.bat test --tests com.theback.worldgen.Level0And1WorldgenTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] Level 0 roof pass runs AFTER mega-rooms & maze (zero premature roofs).
 - [ ] Level 0 `drawing_marker` blocks are 100% resolved during synthesis.
-- [ ] Level 0 `fluorescent_light` swaps to `ceiling_tile` when `pos.down() != AIR`.
+- [ ] Level 0 `fluorescent_light` swaps to `ceiling_tile` when `pos.down() != AIR` in a pass running **AFTER the roof pass**.
 - [ ] Level 1 `stairwell324_1` is OFF by default (`enable-level1-entrance: false`).
 
 ---
@@ -326,7 +326,7 @@ git commit --no-verify -m "feat: implement exact Level 0 and Level 1 virtual Mac
 
 Assert:
 1. **Level 2:** Chunk `(-1, 0)` receives the `x = -1` wall column of `stairwell2_2` (`(-1, 19, 0)`), and chunks `(-1, cz)` receive `x = -1` of `room<1..18>` / `dark_room<1..18>`, while chunks `cx <= -2` and `cx >= 1` are empty!
-2. **Poolrooms:** `(0, 0)` places `entrance` at `(0, 18, 0)` + `poolrooms/sky` maze; `dark/` macro cells silently skip missing `megaroom_16x16_1` and `megaroom_16x24_3` without throwing; `24x16`/`32x16`/`32x24` rotate `CCW_90` cleanly inside the 1-block margin with zero overlap; door rate is ~20% on X-axis (`1/5`) and ~33% on Z-axis (`1/3`).
+2. **Poolrooms:** `(0, 0)` places `entrance` at `(0, 18, 0)` + `poolrooms/sky` maze; `dark/` macro cells silently skip missing `megaroom_16x16_1` and `megaroom_16x24_3` without throwing; `24x16`/`32x16`/`32x24` rotate `CCW_90` cleanly inside the 1-block margin with zero overlap; `PoolroomsMazeGenerator` honors upstream's **2× straight-corridor bias** (`lastRoomDir`), opens doors into all **5 directional wool markers at `y=19`** (`YELLOW` +Z North, `RED` -Z South, `ORANGE` +X West, `LIME` -X East, `PINK` all 4 dirs), opens exact **macro border openings** (`S: 0,2,4,6,8; W: 1,3,5,7,9; N: 8,6,4,2,0; E: 9,7,5,3,1`), and places doors at ~20% on X-axis (`1/5`) and ~33% on Z-axis (`1/3`).
 3. **Infinite Field:** `y=30` is 100% `dirt`; `SimplexNoise.noise(chunkStartX, 0) >= 0.6` spawns `utility_pole` at `(x, 31, floor(z + j + sampler * 10.0))` cleanly even when `sampler * 10.0` spills into `cz + 1`!
 4. **Level 324:**
    - `gas_station` at `(8, -2, 0)` cleanly slices across chunks `cx ∈ [0..3], cz ∈ [0..1]` and overwrites corner pillars inside its footprint.
@@ -338,12 +338,18 @@ Assert:
 
 Exact boundary-spill implementations:
 - **Level 2:** Cache `Level2Strip(cz)` (`17×16×16` covering `x ∈ [-1..15], y ∈ [19..34], z ∈ [cz*16 .. cz*16+15]`). `cx == 0` slices `x ∈ [0..15]`; `cx == -1` slices `x == -1`; all other `cx` return empty!
+- **Poolrooms (`PoolroomsMazeGenerator` exact parity rules):**
+  - Eligible cell iff `y=18` is air/null; drawn at `y=20`.
+  - **2× straight-corridor bias (`lastRoomDir`):** when choosing the next unvisited neighbor, add the neighbor continuing in `lastRoomDir` twice (2× selection weight).
+  - **All 5 directional wool markers at `y=19`:** open corridor walls into `YELLOW_WOOL` (North `+Z`), `RED_WOOL` (South `-Z`), `ORANGE_WOOL` (West `+X`), `LIME_WOOL` (East `-X`), and `PINK_WOOL` (all 4 directions).
+  - **Exact macro border openings:** `South: 0,2,4,6,8`; `West: 1,3,5,7,9`; `North: 8,6,4,2,0`; `East: 9,7,5,3,1` (same openings as Level 1).
+  - Door probability: `1/5` on X-axis (`West`/`East`), `1/3` on Z-axis (`North`/`South`).
 - **Infinite Field:** For chunk `(cx, cz)`, fill `y=30` with `dirt`, then evaluate deterministic feature/pole placements for neighbor chunks `(cx, cz)`, `(cx - 1, cz)`, `(cx, cz - 1)` and clip blocks to `(cx, cz)`! (Feature templates are `20×101×6` → X spill up to `+4` into `(cx + 1, cz)` while Z stays inside the source chunk; `utility_pole` spills up to `+10` Z into `(cx, cz + 1)` — so the diagonal `(cx - 1, cz - 1)` can never reach `(cx, cz)`.)
 - **Level 324:** Singleton cached `GasStationBuffer` (`48×80×28` at `(8, -2, 0)`). Fill `y=0, y=63` `concrete11`, `y=64` `road`/`red_dirt`, 4× `2×2` corner pillars `y=1..62` (`i,j ∈ {0,1,14,15}`), stamp `hanging_lamp` at `(x+8, 4, z+7)` and `utility_pole` at `(x+i, 65, z+j)` outside cutout, then overlay `GasStationBuffer` slice if `cx ∈ [0..3] && cz ∈ [0..1]`!
 
 - [ ] **Step 3: Run `Levels2To324WorldgenTest` and verify PASS**
 
-Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.worldgen.Levels2To324WorldgenTest } finally { Pop-Location }`
+Run: `Push-Location theback-plugin; try { .\gradlew.bat test --tests com.theback.worldgen.Levels2To324WorldgenTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
@@ -353,7 +359,7 @@ git add theback-plugin/src/main/java/com/theback/worldgen/level2/ theback-plugin
 git commit --no-verify -m "feat: implement exact Level 2, Poolrooms, Infinite Field, and Level 324 chunk generators"
 ```
 
-**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.worldgen.Levels2To324WorldgenTest } finally { Pop-Location }` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { .\gradlew.bat test --tests com.theback.worldgen.Levels2To324WorldgenTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] Level 2 `cx == -1` receives the spilled `x = -1` wall column.
@@ -367,13 +373,13 @@ git commit --no-verify -m "feat: implement exact Level 2, Poolrooms, Infinite Fi
 
 **Files:**
 - Create: `theback-plugin/src/main/java/com/theback/level/BackroomsLevelId.java` (enum `LEVEL0`, `LEVEL1`, `LEVEL2`, `POOLROOMS`, `INFINITE_FIELD`, `LEVEL324`, `OVERWORLD` with exact `levelId`, `worldKey`, `spawnPos`, `worldDayLevelId (0..6)`, `allowsTorch`, `hasVanillaLighting`, `nextEventDelay(Random)`)
-- Create: `theback-plugin/src/main/java/com/theback/level/LevelManager.java` (binds all 6 `theback:*` worlds using the Phase 0 Spike 1 verified method, sets `GameRules.ADVANCE_TIME = false`, `GameRules.SPAWN_MOBS = false`, `GameRules.ADVANCE_WEATHER = false` (the 1.21.11 names; `doDaylightCycle`/`doMobSpawning`/`doWeatherCycle` are removal-deprecated), calls `world.setFullTime(0)` right after disabling `ADVANCE_TIME` (assert `getFullTime() < 24000`) AND cancels `TimeSkipEvent` (`SkipReason.CUSTOM` included) for `theback:*` worlds — because Paper's `CraftWorld#setFullTime` fires `TimeSkipEvent` (`SkipReason.CUSTOM`) and aborts if cancelled, guard `LevelManager`'s own reset with a re-entrant self-exemption flag `Set<UUID> resettingWorldTime` (`try { resettingWorldTime.add(world.getUID()); world.setFullTime(0); } finally { resettingWorldTime.remove(world.getUID()); }`) and have the `TimeSkipEvent` listener `return` early while `resettingWorldTime.contains(event.getWorld().getUID())` (same pattern as Phase 0 Spike 1 so `LevelManager`'s own reset is never cancelled by its listener!), forces thunder+rain in `level324`, tracks `stuckInTheBackrooms` via `config.yml` + world PDC — **note:** Paper/Bukkit plugins CANNOT register custom vanilla `GameRule`s, so expose `/spb gamerule stuck_in_the_backrooms <true|false>`!)
+- Create: `theback-plugin/src/main/java/com/theback/level/LevelManager.java` (binds all 6 `theback:*` worlds using the Phase 0 Spike 1 verified method — **initializing world gamerules, `setFullTime(0)`, and L324 storm via `WorldLoadEvent` when running at `STARTUP`** since worlds are not yet loaded during `onEnable()`, plus configuring any already-loaded worlds if running at `POSTWORLD`! Sets `GameRules.ADVANCE_TIME = false`, `GameRules.SPAWN_MOBS = false`, `GameRules.ADVANCE_WEATHER = false` (the 1.21.11 names; `doDaylightCycle`/`doMobSpawning`/`doWeatherCycle` are removal-deprecated), calls `world.setFullTime(0)` right after disabling `ADVANCE_TIME` (assert `getFullTime() < 24000`) AND cancels `TimeSkipEvent` (`SkipReason.CUSTOM` included) for `theback:*` worlds — because Paper's `CraftWorld#setFullTime` fires `TimeSkipEvent` (`SkipReason.CUSTOM`) and aborts if cancelled, guard `LevelManager`'s own reset with a re-entrant self-exemption flag `Set<UUID> resettingWorldTime` (`try { resettingWorldTime.add(world.getUID()); world.setFullTime(0); } finally { resettingWorldTime.remove(world.getUID()); }`) and have the `TimeSkipEvent` listener `return` early while `resettingWorldTime.contains(event.getWorld().getUID())` (same pattern as Phase 0 Spike 1 so `LevelManager`'s own reset is never cancelled by its listener!), forces thunder+rain in `level324`, tracks `stuckInTheBackrooms` via `config.yml` + world PDC — **note:** Paper/Bukkit plugins CANNOT register custom vanilla `GameRule`s, so expose `/spb gamerule stuck_in_the_backrooms <true|false>`!)
 - Create: `theback-plugin/src/main/java/com/theback/light/LightLeaseRegistry.java` (ref-counted per-block `Map<BlockKey, Map<LeaseOwner, Integer>>` placing `minecraft:light[level=max]` **ONLY when the target block is replaceable (`AIR`, `CAVE_AIR`, `VOID_AIR`, `WATER`, or `LIGHT`)** — NEVER overwrites solid walls, `BARRIER` colliders, or pipes! — restoring original air/waterlogged state when all leases release, using `paperLightPropagation` from `docs/phase-0-decisions.json`!). **Public API — declare these now, downstream phases consume them:** `acquire(...)`, `release(...)`, `releaseAll(LeaseOwner)` where `LeaseOwner` is a `String` (flashlights use `"flashlight:" + uuid`), `int countFlashlightOwnersAt(BlockKey)` (Phase 3 Task 3.4's owner-aware flashlight filter → Phase 6C `mc_Entity = 103` remote-flashlight emitters depend on this exact signature), and `int activeLeaseCount()` (Phase 7's zero-leak gate asserts `activeLeaseCount() == 0` after 20 players disconnect)
 - Create: `theback-plugin/src/main/java/com/theback/command/SpbCommand.java` (`/spb info`, `/spb reload`, `/spb selftest`, `/spb reset <level>`, `/spb leave`, `/spb gamerule stuck_in_the_backrooms [true|false]`) — `/spb reload` calls `TheBackConfig.reload(...)`, applies hot-reloadable keys immediately, and reports `restartRequiredWarnings` to the sender without mutating boot-only keys
 - Create: `theback-plugin/src/main/java/com/theback/command/LevelCommand.java` (`/level <levelId>` matching `LevelCommand.java:20-50`, permission `theback.admin`, default OP)
 - Create: `theback-plugin/src/main/java/com/theback/diagnostics/PaperSelfTest.java` (boots when `diagnostics.self-test-on-startup: true` or `/spb selftest`, verifies all 6 dimensions loaded with exact `minY` & `hasSkylight`, forces chunk generation around spawn in all 6 levels, measures real `getLightFromBlocks()` ON→OFF via `LightLeaseRegistry`, asserts zero exceptions, prints `SELFTEST: PASS` and exits cleanly in CI mode!)
 - Create: `theback-plugin/src/test/java/com/theback/light/LightLeaseRegistryTest.java`
-- Create: `tools/fabric-parity-dumper/` (minimal dev-only Fabric 1.20.1 mixin + dump command running alongside `upstream/` that replaces unseeded `Random.create()` inside `spb-revamped` chunk/maze generators with a deterministic seeded RNG `0x5B2026L`, logs the exact chunk-visit order & RNG calls to `tools/parity-refs/visit-order.json`, and exports 120 canonical upstream block-state chunk snapshots into `tools/parity-refs/`)
+- Create: `tools/fabric-parity-dumper/` (minimal dev-only Fabric 1.20.1 mixin + dump command running alongside `upstream/` that: **(1) runs under JDK 17 or 21** — MC `1.20.1` + Gradle `8.12` cannot run on Java 25!; **(2) replaces `Random.create()` inside `spb-revamped` chunk/maze generators with a monotonically advancing child-seed stream derived from `0x5B2026L`** — NEVER a constant `Random.create(0x5B2026L)` on every call! — and seeds field-initialized `PerlinNoiseSampler`s consistently; **(3) ticks Level 0 chunks (or runs `DrawingMarkerBlockEntity` / `FluorescentLightBlockEntity` tick-deferred resolution) before dumping**; and logs the exact chunk-visit order & RNG calls to `tools/parity-refs/visit-order.json` while exporting 120 canonical upstream block-state chunk snapshots into `tools/parity-refs/`)
 - Create: `tools/snapshot-diff.mjs` + `theback-plugin/src/test/java/com/theback/worldgen/ParitySnapshotTest.java` (runs **BOTH** gates: (1) independent Fabric 1.20.1 reference parity gate replaying `tools/parity-refs/visit-order.json` in Paper `source-replay` mode and diffing all 120 chunks block-for-block against `tools/parity-refs/` — matching `project.md:240-242` & §13 item 3! — AND (2) Paper `parallel-deterministic` regression gate verifying order-independence and matching `tools/parity-golden/`!)
 
 **Interfaces:**
@@ -396,7 +402,11 @@ Assert:
 - [ ] **Step 2: Implement `BackroomsLevelId`, `LevelManager`, `LightLeaseRegistry`, `SpbCommand`, `LevelCommand`, `PaperSelfTest`, and wire into `TheBackPlugin` & `TheBackBootstrap`**
 - [ ] **Step 3: Capture 120 Fabric 1.20.1 reference fixtures (`tools/fabric-parity-dumper/`), implement `ParitySnapshotTest.java`, and build `tools/snapshot-diff.mjs` (Dual Gate: Fabric Reference Parity + Paper Deterministic Regression)**
 
-1. **Independent Fabric 1.20.1 reference capture (`tools/fabric-parity-dumper/`):** Run the minimal dev-only Fabric 1.20.1 harness on `upstream/` (`0c46c83`) with `Random.create()` deterministically seeded to **`0x5B2026L`** across 120 chunks (20 per level: spawn rooms, seam borders, negative-X coordinates, L2 `cx=-1` wall spill, L324 gas-station slice, Poolrooms `CCW_90` rooms, InfField pole spill), recording the exact chunk-visit order (`tools/parity-refs/visit-order.json`) and canonical upstream block-state snapshots (`tools/parity-refs/<level>_<cx>_<cz>.json`) — committed cleanly as the independent ground-truth reference fixtures!
+1. **Independent Fabric 1.20.1 reference capture (`tools/fabric-parity-dumper/`):** Run the minimal dev-only Fabric 1.20.1 harness on `upstream/` (`0c46c83`) observing **3 mandatory prerequisites**:
+   - **JDK 17 or 21 runtime:** MC `1.20.1` + Gradle `8.12` cannot run on Java 25 — invoke `tools/fabric-parity-dumper/` with `JAVA_HOME` pointing to JDK 17 or 21 (only needed when regenerating `tools/parity-refs/`; the committed fixtures run under Java 25 in CI!).
+   - **Monotonically advancing child-seed stream (NEVER constant seed!):** Replace `Random.create()` with an advancing counter/SplitMix64 child-seed stream rooted at **`0x5B2026L`** (never returning `Random.create(0x5B2026L)` verbatim on every call, which would collapse every room/roof roll to the same value!) and seed all field-initialized `PerlinNoiseSampler`s consistently from the same root seed.
+   - **Tick-deferred Level 0 block-entity resolution before dump:** Tick every generated Level 0 chunk (or explicitly match `DrawingMarkerBlockEntity` & `FluorescentLightBlockEntity` tick-deferred resolution) BEFORE snapshotting blocks — otherwise raw `drawing_marker` and unswapped `fluorescent_light` blocks remain in `tools/parity-refs/` and Gate A `120/120` fails!
+   Capture 120 chunks (20 per level: spawn rooms, seam borders, negative-X coordinates, L2 `cx=-1` wall spill, L324 gas-station slice, Poolrooms `CCW_90` rooms, InfField pole spill), recording the exact chunk-visit order (`tools/parity-refs/visit-order.json`) and canonical upstream block-state snapshots (`tools/parity-refs/<level>_<cx>_<cz>.json`) — committed cleanly as the independent ground-truth reference fixtures!
 2. **`ParitySnapshotTest.java` (runs BOTH modes with valid Java `long` seed `0x5B2026L`):**
    - **`source-replay` mode:** replays `tools/parity-refs/visit-order.json` with the exact seeded Fabric RNG stream, translates each generated block back to its canonical `spb-revamped:*` / `minecraft:*` blockstate, and writes all 120 snapshots to `theback-plugin/build/parity-replay-actual/`.
    - **`parallel-deterministic` mode:** runs deterministic `0x5B2026L` synthesis in forward, reversed, and parallel-shuffled chunk order (asserting 100% order-independence + all upstream geometry invariants: L0 `(0,25,0)` `ghost_ceiling_tile`, zero leftover `drawing_marker`, L0 roof coverage, L1 `(0,0)` `stairwell_1`, L2 `cx=-1` wall column, Poolrooms `(0,0)` `entrance` + valid `CCW_90` fits, InfField `y=30` `dirt` + pole spill, L324 `gas_station` 8-chunk slice with zero protruding pillars & road/pole alignment) and writes canonical digests to `theback-plugin/build/parity-actual/` (compared against `tools/parity-golden/`).
@@ -409,7 +419,7 @@ Assert:
 
 Run:
 ```powershell
-Push-Location theback-plugin; try { ./gradlew test jar verifyJarBudget } finally { Pop-Location }
+Push-Location theback-plugin; try { .\gradlew.bat test jar verifyJarBudget } finally { Pop-Location }
 node tools/snapshot-diff.mjs
 ```
 And boot headless Paper in `run/selftest/` with `diagnostics.self-test-on-startup: true`, verifying `SELFTEST: PASS` in `logs/latest.log`.
@@ -421,7 +431,7 @@ git add theback-plugin/src/main/java/com/theback/level/ theback-plugin/src/main/
 git commit --no-verify -m "feat: add LevelManager, LightLeaseRegistry, /spb + /level commands, headless SelfTest, and Fabric+Paper 120-chunk parity gate"
 ```
 
-**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.light.LightLeaseRegistryTest --tests com.theback.worldgen.ParitySnapshotTest } finally { Pop-Location }` exits `0`, `node tools/snapshot-diff.mjs` prints `PARITY_GATE_PASS: 120/120 Fabric reference + 120/120 deterministic golden matched 100%`, and headless Paper prints `SELFTEST: PASS`.
+**Task Test:** `Push-Location theback-plugin; try { .\gradlew.bat test --tests com.theback.light.LightLeaseRegistryTest --tests com.theback.worldgen.ParitySnapshotTest } finally { Pop-Location }` exits `0`, `node tools/snapshot-diff.mjs` prints `PARITY_GATE_PASS: 120/120 Fabric reference + 120/120 deterministic golden matched 100%`, and headless Paper prints `SELFTEST: PASS`.
 
 **Task Review Checklist:**
 - [ ] `LightLeaseRegistry` guards replaceable blocks (`AIR`/`WATER`/`LIGHT`), preserves waterlogged state on release, and never overwrites `BARRIER` or solid blocks.
@@ -432,7 +442,7 @@ git commit --no-verify -m "feat: add LevelManager, LightLeaseRegistry, /spb + /l
 
 ## Phase 2 Test Gate
 
-1. `Push-Location theback-plugin; try { ./gradlew test jar verifyJarBudget } finally { Pop-Location }` → ALL unit tests PASS, jar `< 5 MB`.
+1. `Push-Location theback-plugin; try { .\gradlew.bat test jar verifyJarBudget } finally { Pop-Location }` → ALL unit tests PASS, jar `< 5 MB`.
 2. `node tools/snapshot-diff.mjs` → `PARITY_GATE_PASS: 120/120 Fabric reference + 120/120 deterministic golden matched 100%`.
 3. Headless Paper boot with `diagnostics.self-test-on-startup: true` → `SELFTEST: PASS`, real measured `getLightFromBlocks()` transitions `0 → 12 → 0`, zero Moonrise worker exceptions.
 
