@@ -11,7 +11,7 @@
 ### Task 6G.1: 5-Octave Full-Weight HDR Bloom (True 2-Pass Separable Blur), Diagonal CA & Post-Bloom L324 Cones (`composite3..6.fsh`)
 
 **Files:**
-- Create: `shaderpack/shaders/lib/bloom.glsl` (`weight2[9]` exact Gaussian weights `{0.0002, 0.0060, 0.0606, 0.2417, 0.3829, 0.2417, 0.0606, 0.0060, 0.0002}`)
+- Create: `shaderpack/shaders/lib/bloom.glsl` (`weight2[9]` exact Gaussian weights `{0.0002, 0.0060, 0.0606, 0.2417, 0.3829, 0.2417, 0.0606, 0.0060, 0.0002}`; declares `#define BLOOM_FALLOFF_TUNE 0.0 // [0.0 1.0]` — default `0.0` = explicit full weight `1.0` for all 5 octaves, per Bug #9)
 - Create: `shaderpack/shaders/composite3.{vsh,fsh}` (extract `luminance(colortex0) >= 1.0` into horizontal 5-octave strip in `colortex5`: `scale = 2, 4, 8, 16, 32` at `offset = 0.0, 0.5, 0.75, 0.875, 0.9375`!)
 - Create: `shaderpack/shaders/composite4.{vsh,fsh}` (**Pass 1 of separable blur: 9-tap HORIZONTAL Gaussian blur ONLY** over `colortex5` → `colortex5`, clamped inside each octave's horizontal bounds so adjacent octaves never bleed!)
 - Create: `shaderpack/shaders/composite5.{vsh,fsh}` (**Pass 2 of separable blur: 9-tap VERTICAL Gaussian blur ONLY** over `colortex5` → `colortex5` — together `composite4` + `composite5` form an exact 2D 81-tap Gaussian in 18 taps, NEVER a `+` cross!)

@@ -148,6 +148,8 @@ Exact per-file values:
 
 Every `dimension/*.json` uses a flat void placeholder (`"type": "minecraft:flat"`, `"settings": {"biome": "theback:<id>_biome", "layers": []}`) because Phase 2 attaches our Java `ChunkGenerator` to each `theback:*` world.
 
+`datapack/pack.mcmeta`'s `description` carries the full `GPL-3.0` + `SpacePotato` (`SpacePotatoee`) / `Herr Chaos` / `MetaOne` attribution (required by `project.md` §15 and Phase 8's `audit-release.mjs`).
+
 - [ ] **Step 3: Implement `DatapackInstaller.java` and run `DatapackSchemaTest`**
 
 Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.datapack.DatapackSchemaTest } finally { Pop-Location }`
@@ -341,11 +343,11 @@ git commit --no-verify -m "feat: add LabPBR 1.3 texture packer with verified nor
 
 Assert:
 1. All 3 zips exist and each is **`<= 150 * 1024 * 1024` bytes** (`150 MB`).
-2. `pack.mcmeta` formats match `project.md` §4.1 verbatim:
-   - `v1_21_9_plus`: `min_format: [69, 0]`, `max_format: [120, 0]` (headroom past `26.4.1`'s `104.0`!) + GPL-3.0/SpacePotato credit in description.
+2. `pack.mcmeta` formats match `project.md` §4.1 verbatim, and ALL THREE descriptions carry the full `GPL-3.0` + `SpacePotato` (`SpacePotatoee`) / `Herr Chaos` / `MetaOne` attribution (required by `project.md` §15 and Phase 8's `audit-release.mjs`):
+   - `v1_21_9_plus`: `min_format: [69, 0]`, `max_format: [120, 0]` (headroom past `26.4.1`'s `104.0`!).
    - `v1_21_4_to_8`: `pack_format: 64`, `supported_formats: [46, 64]`.
    - `Legacy`: `pack_format: 34`, `supported_formats: [34, 42]`.
-3. `assets/theback/sounds.json` has all **65** upstream keys PLUS two unmuted non-Backrooms replay events — **`theback:vanilla_wood_step`** (referencing vanilla `minecraft:step/wood1..6`, the exact files vanilla `block.wood.step` resolves to) and **`theback:vanilla_copper_step`** (referencing vanilla `minecraft:block/copper/step1..6`, the exact files vanilla `block.copper.step` resolves to) — `light_blink` has **8 unique entries** (zero `light_blink8` duplicates!), and `assets/minecraft/sounds.json` silences **EXACTLY AND ONLY** the two events `block.wood.step` and `block.copper.step` (with `"replace": true, "sounds": [{"name": "theback:silence", "volume": 0.0}]`) so Backrooms floors never double-play while Phase 4's `FootstepManager` broadcasts the audible `theback:vanilla_wood_step` / `theback:vanilla_copper_step` events for players and nearby living entities across ALL non-Backrooms worlds! **The mute set and the replay set MUST be exactly equal:** vanilla `1.21.11` defines **136** footstep events, and **21** further wood/copper-family step events are NOT muted (`block.nether_wood.step`, `block.bamboo_wood.step`, `block.cherry_wood.step`, `block.bamboo.step`, `block.azalea.step`, `block.azalea_leaves.step`, `block.flowering_azalea.step`, `block.cherry_leaves.step`, `block.cherry_sapling.step`, `block.mangrove_roots.step`, `block.muddy_mangrove_roots.step`, `block.nether_sprouts.step`, `block.hanging_roots.step`, `block.roots.step`, `block.moss.step`, `block.moss_carpet.step`, `block.chiseled_bookshelf.step`, `block.hanging_sign.step`, `block.copper_bulb.step`, `block.copper_grate.step`, `block.copper_golem_statue.step`), so the test ALSO asserts that `docs/step-sound-mute-map.json` (Phase 0 Spike 1) maps **no** material from those 21 events into the replay set, and that every material mapped to `block.wood.step` / `block.copper.step` IS in the replay set (zero double-play, zero silence)!
+3. `assets/theback/sounds.json` has all **65** upstream keys PLUS two unmuted non-Backrooms replay events — **`theback:vanilla_wood_step`** (referencing vanilla `minecraft:step/wood1..6`, the exact files vanilla `block.wood.step` resolves to) and **`theback:vanilla_copper_step`** (referencing vanilla `minecraft:block/copper/step1..6`, the exact files vanilla `block.copper.step` resolves to) — `light_blink` has **8 unique entries** (zero `light_blink8` duplicates!), and `assets/minecraft/sounds.json` silences **EXACTLY AND ONLY** the two events `block.wood.step` and `block.copper.step` (with `"replace": true, "sounds": [{"name": "theback:silence", "volume": 0.0}]`) so Backrooms floors never double-play while Phase 4's `FootstepManager` broadcasts the audible `theback:vanilla_wood_step` / `theback:vanilla_copper_step` events for players and nearby living entities across ALL non-Backrooms worlds! **The mute set and the replay set MUST be exactly equal:** vanilla `1.21.11` defines on the order of **136** footstep events (provisional — Phase 0 Spike 1 Step 5 measures the exact figure from the locked jar; the measured values win), and roughly **21** further wood/copper-family step events are NOT muted (`block.nether_wood.step`, `block.bamboo_wood.step`, `block.cherry_wood.step`, `block.bamboo.step`, `block.azalea.step`, `block.azalea_leaves.step`, `block.flowering_azalea.step`, `block.cherry_leaves.step`, `block.cherry_sapling.step`, `block.mangrove_roots.step`, `block.muddy_mangrove_roots.step`, `block.nether_sprouts.step`, `block.hanging_roots.step`, `block.roots.step`, `block.moss.step`, `block.moss_carpet.step`, `block.chiseled_bookshelf.step`, `block.hanging_sign.step`, `block.copper_bulb.step`, `block.copper_grate.step`, `block.copper_golem_statue.step`), so the test ALSO asserts that `docs/step-sound-mute-map.json` (Phase 0 Spike 1) maps **no** material from those 21 events into the replay set, and that every material mapped to `block.wood.step` / `block.copper.step` IS in the replay set (zero double-play, zero silence)!
 4. `resourcepack/sound-durations.json` has positive `durationMs > 0` for all 15 looping ambience tracks (`ambience`, `water_pipe`, `gas_pipe`, `level2_warp_creaking_loop`, `poolrooms_ambience_noon`, `poolrooms_ambience_sunset`, `smiler_laugh`, `smiler_glitch`, `infinite_grass_ambience`, `wind_tunnel_ambience`, `fluorescent_light`, `fluorescent_light2`, `emergency_light_alarm`, `skinwalker_chase`, `falling`).
 5. `v1_21_9_plus` & `v1_21_4_to_8` contain standalone **`assets/theback/items/*.json`** referenced via `DataComponentTypes.ITEM_MODEL` (`theback:flashlight_off`, `theback:flashlight_on`, `theback:backshroom`, `theback:canned_food`, all 30 `theback:smiler_{1..3}_a{01..10}`, plus all `theback:prop/*` `ItemDisplay` models) — ZERO collision with `assets/minecraft/items/*`!
 6. `Legacy` contains `assets/minecraft/models/item/{carrot_on_a_stick,warped_fungus_on_a_stick,paper,mushroom_stew,cooked_beef}.json` with matching `custom_model_data` `overrides` (sorted ascending by `custom_model_data` from `carrier-manifest.json`'s `"items"` table, strictly `< 50000`!).
@@ -404,18 +406,20 @@ git commit --no-verify -m "feat: build multi-version 1:1 resource pack pipeline 
 
 **Interfaces:**
 - Consumes: `upstream/.../geo/entity/{skin_walker_final_default,walker}.geo.json`, `upstream/.../animations/entity/skinwalker.animation.json`, `upstream/.../textures/entity/{skinwalker_legs_texture,final_form_head_texture,skinwalker_eyes,walker}.png`.
-- Produces: Two deterministic `.bbmodel` files ready for `plugins/BetterModel/models/` with exact bone names matching Phase 5's IK driver (`base_leg1..4`, `seg1..4_leg1..4`, `head`, `headwear`, `body`; `root`, `body`, `head`, `eyes`, `abdomin`, `bone`, `base_leg1..6`, `segment1..5_leg1..2`, `segment1..6_leg3..6`).
+- Produces: Three deterministic `.bbmodel` files ready for `plugins/BetterModel/models/` with exact bone names matching Phase 5's IK driver (`base_leg1..4`, `seg1..4_leg1..4`, `head`, `headwear`, `body`; `root`, `body`, `head`, `eyes`, `abdomin`, `bone`, `base_leg1..6`, `segment1..5_leg1..2`, `segment1..6_leg3..6`).
 
 **Upstream References:** `upstream/src/main/resources/assets/spb-revamped/geo/entity/skin_walker_final_default.geo.json`, `walker.geo.json`, `animations/entity/skinwalker.animation.json`, `SkinWalkerRenderer.java:46-66,226-253`, `WalkerRenderer.java:128-145`.
 
 - [ ] **Step 1: Write failing test `models/test/bbmodel.test.mjs`**
 
-Parse `models/skin_walker_final.bbmodel` and `models/walker.bbmodel` and assert:
+Parse `models/skin_walker_final.bbmodel`, `models/skin_walker_disguise.bbmodel`, and `models/walker.bbmodel` and assert:
 1. `skin_walker_final.bbmodel`:
    - Contains 4 distinct texture entries (`player_placeholder` `64×64`, `skinwalker_legs_texture` `64×64`, `final_form_head_texture` `512×512`, `skinwalker_eyes` `512×512`) with per-element UV coordinates clamped cleanly inside each texture's exact `(uv_width, uv_height)` (NO 512-space UV referencing a 64×64 sheet!).
    - Contains all 37 bones including `body`, `head`, `headwear`, `base_leg1..4`, and all 16 `seg{1..4}_leg{1..4}`.
    - Contains baked `transition` animation (`11.0s` = `220` ticks, zero Molang `variable.random` or unsupported `step` easing — expanded to explicit linear keyframes!).
-2. `walker.bbmodel`:
+2. `skin_walker_disguise.bbmodel`:
+   - Valid Blockbench v4.10 JSON with the `PlayerLimb` human disguise rig and the baked `11.0s` (`220`-tick) `transition` reveal animation (zero Molang expressions).
+3. `walker.bbmodel`:
    - Contains all 52 bones including `root`, `body`, `head`, `eyes`, `abdomin`, `bone`, `base_leg1..6`, `segment{1..5}_leg{1..2}`, `segment{1..6}_leg{3..6}`.
    - Preserves exact `±90°` local cube rotations on leg segments so `+Z` faces along each IK segment.
    - `eyes` bone references `walker.png` UVs (NOT `walker_eyes.png`!) and is tagged for fullbright `Brightness(15, 15)` rendering in BetterModel.
@@ -427,7 +431,7 @@ Expected: PASS.
 
 - [ ] **Step 3: Implement `resourcepack/build-bettermodel-legacy.mjs` (if `GENERATED_LEGACY_OVERLAY`)**
 
-Reads BetterModel's generated `1.21.4+` output zip (`models/build/TheBack-BetterModel-Pack.zip`, produced reproducibly by Phase 8's `models/export-bettermodel-pack.{ps1,sh}`, containing `assets/theback_models/items/*.json`) and emits `resourcepack/build/BetterModel-Legacy.zip` (`pack_format: 34`, `supported_formats: [34, 42]`, mapping `theback_models` models into `leather_horse_armor.json` CMD `>= 50000` overrides).
+Reads BetterModel's generated `1.21.4+` output zip (`models/build/TheBack-BetterModel-Pack.zip`, produced reproducibly by Phase 8's `models/export-bettermodel-pack.{ps1,sh}`, containing `assets/theback_models/items/*.json`) and emits `resourcepack/build/BetterModel-Legacy.zip` (`pack_format: 34`, `supported_formats: [34, 42]`, mapping `theback_models` models into `leather_horse_armor.json` CMD `>= 50000` overrides; its `pack.mcmeta` description carries the full `GPL-3.0` + `SpacePotato` (`SpacePotatoee`) / `Herr Chaos` / `MetaOne` attribution required by Phase 8's `audit-release.mjs`).
 
 - [ ] **Step 4: Commit**
 

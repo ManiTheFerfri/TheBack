@@ -87,6 +87,7 @@ Exact fixed equations:
 4. **Cyan sunset glow (FIXED Bug #10b — preserves upstream's bright luminous turquoise without unintended `+=` base double-add!):**
    ```glsl
    float sunsetWave = abs(abs((abs(sunsetTimer - 0.5) * 2.0) - 0.5) - 0.5) * 2.0; // peaks at 0.25 & 0.75
+   vec4 waterColor = vec4(texture(colortex0, refractedUV).rgb, 1.0); // refracted scene (SSR reflection blended in at REFLECTIVITY = 0.6 before this step)
    waterColor.rgb = waterColor.rgb * vec3(0.0, 1.8, 1.8) + mix(vec3(0.0), vec3(0.0, 0.45, 0.20), sunsetWave);
    ```
 5. **Sun specular (FIXED Bug #10c — `max(dot, 0.0)` before `pow(..., 100.0)`!)** + **Triplanar `caustics3.png` (with EXACT `mult = 0.1`, `brightness(underWater)`, and `clamp(..., 0.0, 1.0) * 2.0` so underwater tiles NEVER blow out to 12.0 HDR white!):**

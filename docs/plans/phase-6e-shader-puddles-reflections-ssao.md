@@ -63,6 +63,8 @@ float blurSsao(vec2 uv) {
 
 - [ ] **Step 1: Implement `shaderpack/shaders/lib/puddles.glsl` with exact upstream parameters**
 
+- Guard the whole puddle pass behind `#define PUDDLES 1 // [0 1]` (declared in `composite1.fsh`; `PUDDLES == 0` skips puddle SSR entirely — referenced by Phase 6H's Iris profiles).
+
 Exact puddle SSR + **`20.0×` HDR boost** + **`REFLECTIVITY = 0.6` & `-ReflectionMultiplier`** (`puddles.glsl:5-163`):
 - `rayStep = 0.1`, `maxSteps = 100`, `binSteps = 10`, thickness reject `> 0.0008`, `dCoords = smoothstep(0.4, 0.5, abs(0.5 - proj.xy))`, `screenEdgeFactor = clamp(1.0 - (dCoords.x + dCoords.y), 0.0, 1.0)`, **`float reflMult = clamp(-(screenEdgeFactor * reflected.z), 0.0, 1.0);`** (preserving negative `-Z` view-space sign!).
 - When SSR hits:

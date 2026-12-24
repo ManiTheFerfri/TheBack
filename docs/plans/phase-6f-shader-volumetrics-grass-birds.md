@@ -42,7 +42,7 @@
    - Exact 9 cone apexes (`const vec3 CONES[9]`):
      - Canopy (6): `(10.5, 71.5, 13.5)`, `(10.5, 71.5, 21.5)`, `(22.5, 71.5, 5.5)`, `(10.5, 71.5, 5.5)`, `(22.5, 71.5, 13.5)`, `(22.5, 71.5, 21.5)`
      - Storefront (3): `(31.5, 70.5, 23.5)`, `(31.5, 70.5, 13.5)`, `(31.5, 70.5, 3.5)`
-   - Define `vec3 ditherDir = normalize(worldRayDir + (hash12(uv * vec2(viewWidth, viewHeight)) - 0.5) * 0.01);` and `vec3 ditherPos = cameraPosition + ditherDir * travDist;`!
+   - Define `vec3 ditherDir = normalize(worldRayDir + (hash12(uv * vec2(viewWidth, viewHeight)) - 0.5) * 0.1);` and `vec3 ditherPos = cameraPosition + ditherDir * travDist;`!
    - Loop `i = 0..124` (`step = 0.2`, break if `travDist > depthDist || rayPos.y < 64.0`):
      - For each of 9 cones: if `cone.y > ditherPos.y` and `r < R` where `r = length(cone.xz - ditherPos.xz)`, `R = (cone.y - ditherPos.y) * 0.5`: `acc += vec3(0.015) * pow(0.1, r / R)`.
      - Ground haze: if `rayPos.y < 66.0 && length(rayPos.xz - vec2(13.0, 12.0)) < 20.0`: `acc += vec3(0.005) * ((66.0 - rayPos.y) * 0.5)`.
@@ -79,11 +79,11 @@
 - Step top-down across `#define GRASS_SHELLS 32 // [8 16 32]` (`32` Cinema / `16` High / `8` Medium/Compat):
   - At slice `h ∈ (1.0 .. 0.0]`, compute exact `pXZ = cameraPosition.xz + worldRayDir.xz * tSlice`.
   - **L324 road & gas-station exclusion (`levelId == 6`):** skip if `(mod(pXZ.x, 1000.0) < 8.0) || (pXZ.z > 0.0 && pXZ.z < 27.0 && pXZ.x > 8.0 && pXZ.x < 56.0)`.
-  - Exact upstream wind & height modulation (`puddleNoiseTex`, including `+ hMod` sway amplitude from `grass.vsh:108`!):
+  - Exact upstream wind & height modulation (`puddleNoiseTex`, including the `(grassHeight + heightTexture)` sway amplitude from `grass.vsh:115-118`!):
     - `hMod = clamp(texture(puddleNoiseTex, pXZ * 0.1).r * texture(puddleNoiseTex, pXZ * 0.01).r, 0.0, 1.0);`
-    - `hMod = clamp(2.5 * (hMod - 0.5) + 0.5, 0.2, 1.0);`
+    - `hMod = 2.5 * (hMod - 0.5) + 0.5;` (exact upstream `grass.vsh:116` — range `-0.75..1.75`, NOT clamped!)
     - `wind = texture(puddleNoiseTex, pXZ * 0.03 + getGameTime() * 100.0).r - 0.3;`
-    - `pAdv = pXZ + 2.0 * h * h * (wind * windStr) * (grassH + hMod * 0.5);`
+    - `pAdv = pXZ + 2.0 * h * h * (wind * windStr) * (grassH + hMod);`
   - Evaluate dense Voronoi/grid blade mask (`cell = floor(pAdv * 7.0)`, tapered blade width `(1.0 - h) * 0.42`, per-blade height `0.35 + 0.65 * hash12(cell) * hMod`).
   - First hit where `bladeHeight >= h`: shade with exact upstream vertical gradient + AO:
     - InfField: `mix(vec3(0.0, 0.3, 0.0), vec3(0.48, 0.56, 0.0), h) * clamp(h, 0.2, 1.0)` + distance fog `linearFog(-10..90, vec3(0.8))`!

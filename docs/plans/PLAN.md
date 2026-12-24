@@ -26,7 +26,7 @@
    - **Zero** AI co-author trailers (`Co-authored-by:`), zero AI attribution lines in commit messages.
    - **Known workspace hazard:** a local `.git/hooks/commit-msg` in this repo silently appends `Co-authored-by: arena-ai-coding-agent[bot] <...>` to every commit. Create every commit with `git commit --no-verify -m "..."` (and repair any commit that already carries the trailer with `git commit --amend --no-verify -m "<same message>"` + `git push --force-with-lease`). Prove compliance with `git log origin/main..HEAD --format='%h %an <%ae>%n%B' | grep -i co-authored-by` returning **empty**.
    - Commit at the end of every completed task once its Task Test and Task Review Checklist pass.
-4. **License & Attribution:** Comply with **`GPL-3.0`** (stricter of `upstream/LICENSE` `GPL-3.0` vs `fabric.mod.json` `LGPL-3.0-only`). Credit **SpacePotato** (*SpacePotatoee*), **Herr Chaos**, and **MetaOne** in `LICENSE`, `plugin.yml`, `pack.mcmeta`, `shaders.properties`, and `README.md`.
+4. **License & Attribution:** Comply with **`GPL-3.0`** (stricter of `upstream/LICENSE` `GPL-3.0` vs `fabric.mod.json` `LGPL-3.0-only`). Credit **SpacePotato** (*SpacePotatoee*), **Herr Chaos**, and **MetaOne** in `LICENSE`, `paper-plugin.yml`, `pack.mcmeta`, `shaders.properties`, and `README.md`.
 5. **Code Simplicity:** Keep the codebase clean, direct, and NOT overengineered — no DI frameworks (no Guice/Spring), no unnecessary interface-for-one-impl layers, no speculative abstractions.
 6. **Artifact Size Budgets (1:1 Fidelity First):**
    - Plugin jar (`theback-plugin`): **`< 5 MB`** (bundles ONLY `data/spb-revamped/structures/` `2.57 MiB` + `crate_loot_table.json` + `carrier-manifest.json` + `sound-durations.json` + datapack JSONs).

@@ -101,10 +101,10 @@ Assert against `dist/` and repository:
    - Each `TheBack-Shaders-*.zip` `< 15 MB`.
 4. GPL-3.0 compliance check:
    - `LICENSE` exists and contains `"GNU GENERAL PUBLIC LICENSE"` + `"Version 3"` + `"SpacePotato"` + `"Herr Chaos"` + `"MetaOne"`.
-   - `paper-plugin.yml`, every `pack.mcmeta`, `shaders.properties`, and `README.md` credit `"SpacePotato"` (`SpacePotatoee`), `"Herr Chaos"`, and `"MetaOne"` and state `GPL-3.0`.
+   - `paper-plugin.yml`, every TheBack-authored `pack.mcmeta` (`datapack/pack.mcmeta`, the 3 Core RP `pack.mcmeta`s, and the `BetterModel-Legacy` `pack.mcmeta`), `shaders.properties`, and `README.md` credit `"SpacePotato"` (`SpacePotatoee`), `"Herr Chaos"`, and `"MetaOne"` and state `GPL-3.0`.
 5. Anti-slop / hygiene check:
    - Zero occurrences of `"LiteBedrock"` or `"LiteBackrooms"` in `theback-plugin/`, `resourcepack/`, `shaderpack/`, `datapack/`, `models/`!
-   - Zero occurrences of `"trumpet"` in `carrier-manifest.json`, `block.properties`, or `note_block.json` custom block allocations!
+   - Zero occurrences of `"trumpet"` in `carrier-manifest.json` or `block.properties`, and zero `trumpet*` states mapped to any `theback:block/*` model in `note_block.json` (trumpet states may only map to vanilla `minecraft:block/note_block`)!
    - Every SHA-256 hash in `dist/SHA256SUMS.txt` matches the actual file on disk!
 
 - [ ] **Step 2: Write `tools/provision-exporter-server.{ps1,sh}`, `models/export-bettermodel-pack.{ps1,sh}`, `build.ps1`, and `build.sh`**

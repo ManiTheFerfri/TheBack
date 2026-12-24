@@ -40,7 +40,7 @@ dimension.overworld = minecraft:overworld
 ```
 *(All Backrooms dimensions `theback:level0..level324` and any ViaBackwards-remapped worlds automatically execute the root `shaders/` programs and resolve exact `levelId ∈ 1..6` from `worldDay` bits `20..22`, while `minecraft:overworld` runs the lightweight passthrough in `shaders/overworld/`!)*
 
-Bind the 13 static textures in `shaders.properties` using `irisCustomTextureMode` from `docs/phase-0-decisions.json`:
+Start `shaders.properties` with a `#` comment header stating `GPL-3.0` and crediting `SpacePotato` (`SpacePotatoee`), `Herr Chaos`, and `MetaOne` (required by `project.md` §15 and Phase 8's `audit-release.mjs`). Bind the 13 static textures in `shaders.properties` using `irisCustomTextureMode` from `docs/phase-0-decisions.json`:
 - If `CUSTOM_TEXTURE_GLOBAL` (Iris Enhanced Custom Textures — NO `<stage>` token, works in `deferred`, `composite`, AND `final` with zero `colortex` usage!):
   ```properties
   customTexture.rnoiseDirTex     = textures/rnoisedir.png

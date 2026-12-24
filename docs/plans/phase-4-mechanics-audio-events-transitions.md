@@ -155,7 +155,7 @@ Exact loop activation matrix in `AmbienceScheduler.tick(Player)` (all muted when
 | `poolrooms_ambience_noon` | `POOLROOMS && isNoon()` | player | `0.5f` |
 | `poolrooms_ambience_sunset` | `POOLROOMS && !isNoon()` | player | `0.5f` |
 | `smiler_laugh` | `LEVEL1 && lightState == BLACKOUT` | player | `0.5f` |
-| `smiler_glitch` | `glitchTimer > 0.0f` | player | `Math.min(1.0f, glitchTimer + 0.1f)` |
+| `smiler_glitch` | `glitchTimer > 0.0f` | player | `glitchTimer + 0.1f` (uncapped, matching upstream `SmilerGlitchSoundInstance.tick()`) |
 | `infinite_grass_ambience` | `INFINITE_FIELD` OR (`LEVEL324 && py >= 20`) | player | `0.85f` |
 | `wind_tunnel_ambience` | `LEVEL324 && py < 20` | player | `0.85f` |
 | `fluorescent_light` | nearest lit non-copy `FLUORESCENT` `< 16m` | fixture `(x, y-0.5, z)` | `0.4f` |
@@ -172,7 +172,7 @@ Expected: PASS.
 
 ```powershell
 git add theback-plugin/src/main/java/com/theback/audio/ theback-plugin/src/test/java/com/theback/audio/
-git commit --no-verify -m "feat: add SoundCatalog and server-emulated 15-track AmbienceScheduler"
+git commit --no-verify -m "feat: add SoundCatalog and server-emulated 14-track AmbienceScheduler"
 ```
 
 **Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.audio.SoundCatalogTest } finally { Pop-Location }` exits `0`.
@@ -264,7 +264,7 @@ Assert EVERY transition predicate and destination formula:
 7. **L324 → InfGrass:** supporting block `red_dirt` `&& distSq((x,y,z),(0,65,0)) >= (exitRadius/3)^2`, delay `40` (ramps `glitchTimer = elapsed / 120.0f`, clears `glitchTimer = 0` on teleport!), dest `(0, 31, 0)`.
 8. **L324 → Poolrooms:** `y < 20 && distSq((x,z), any of 16 puddles) < 4.0`, delay `10` (ramps `glitchTimer = elapsed / 120.0f`, clears `glitchTimer = 0` on teleport!), dest `(16, 106, 16)`.
 9. **L324 wool teleporters:** `block(0,-3,0)==YELLOW_WOOL` → `y+64`; `block(0,-3,0)==RED_WOOL` → `y-64` (instant when `level324-green-wool-ramp=false`); `block(0,-2,0)==GREEN_WOOL` → glitch ramp `+4/t` (`glitchTimer = tick/30`, max `4.0`) + when `level324-green-wool-ramp=true` and `glitchTimer >= 3.0` → `y-65` and reset `glitchTimer = 0`!
-10. **Party mode fix:** With `party-mode = true` and 3 players in L0 (1 in stairwell chunk at `y=11`, 2 wandering in other chunks at `y=20`), ALL 3 transition to L1 — players in the triggering player's stairwell chunk keep their relative `(px - chunkStartX, py + 15, pz - chunkStartZ)` offset, while companions in other chunks land safely at **`targetLevel.spawnPos()`** (`(8, 21, 8)` in L1, `(0, 21, 0)` in L2 — NEVER `y = 35` above the ceiling!).
+10. **Party mode fix:** With `party-mode = true` and 3 players in L0 (1 in stairwell chunk at `y=11`, 2 wandering in other chunks at `y=20`), ALL 3 transition to L1 — players in the triggering player's stairwell chunk keep their relative `(px - chunkStartX, py + 15, pz - chunkStartZ)` offset, while companions in other chunks land safely at **`targetLevel.spawnPos()`** (`(6, 22, 3)` in L1, `(0.5, 20, 8)` in L2 — NEVER `y = 35` above the ceiling!).
 11. **Respawn during active `Level2Warp`:** Ramping `staticProgress` (`overlayState=6`) at `t=6000..8000ms` and clearing it at `t=8000ms` NEVER clears `PlayerShaderState.warpAngle` — `WorldDayShaderChannel` resumes transmitting the intact `warpAngle` immediately at `t=8000ms`!
 
 - [ ] **Step 2: Implement `TransitionRoute`, `TransitionService`, and `DeathAndVoidListener`**

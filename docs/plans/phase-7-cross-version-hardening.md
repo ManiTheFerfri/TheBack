@@ -16,7 +16,7 @@
 
 **Files:**
 - Create: `theback-plugin/src/main/java/com/theback/compat/ResourcePackStatusListener.java` (handles `PlayerResourcePackStatusEvent`: tracks per-pack UUID status for BOTH Core and BetterModel packs; handles ALL four failure statuses — **`DECLINED`, `FAILED_DOWNLOAD`, `INVALID_URL`, AND `FAILED_RELOAD`**! When `config.requirePack()` is `true`, kicks cleanly with a plain actionable message — NEVER leaves player walking on untextured note blocks! When `requirePack == false`, sends a clear warning and logs bad-hash/URL/reload diagnostics for operators!)
-- Create: `theback-plugin/src/test/java/com/theback/compat/ProtocolPackSelectorTest.java` (tests protocol number routing: `767` `1.21.1` → `Legacy` + `BetterModel-Legacy`, `769` `1.21.4` → `v1_21_4_to_8` + `BetterModel`, `773` `1.21.9` / `774` `1.21.11` / `>= 775` `26.x` → `v1_21_9_plus` + `BetterModel`; verifies lowercase 40-char hex SHA-1 validation fails closed on malformed hashes!)
+- Create: `theback-plugin/src/test/java/com/theback/compat/ProtocolPackSelectorTest.java` (tests `MultiPackDeliveryListener`'s protocol routing: `767` `1.21.1` and `768` `1.21.2`/`1.21.3` → `Legacy` + `BetterModel-Legacy`, `769` `1.21.4` and `772` `1.21.8` → `v1_21_4_to_8` + `BetterModel`, `773` `1.21.9` / `774` `1.21.11` / `>= 775` `26.x` → `v1_21_9_plus` + `BetterModel`; verifies `TheBackConfig`'s lowercase 40-char hex SHA-1 validation fails closed on malformed hashes!)
 - Create: `docs/cross-version-qa.md`
 
 **Interfaces:**
@@ -26,7 +26,7 @@
 - [ ] **Step 1: Write failing test `ProtocolPackSelectorTest.java`**
 
 Assert:
-1. Protocol `767` (`1.21.1`) selects `Legacy` Core pack + `BetterModel-Legacy` (if `GENERATED_LEGACY_OVERLAY`) or native BetterModel legacy pack.
+1. Protocol `767` (`1.21.1`) and `768` (`1.21.2`/`1.21.3`) select `Legacy` Core pack + `BetterModel-Legacy` (if `GENERATED_LEGACY_OVERLAY`) or native BetterModel legacy pack.
 2. Protocol `769` (`1.21.4`) and `772` (`1.21.8`) select `v1_21_4_to_8` Core pack + standard BetterModel pack.
 3. Protocol `773` (`1.21.9`), `774` (`1.21.11`), and `26.4.1` protocol select `v1_21_9_plus` Core pack + standard BetterModel pack.
 4. Invalid SHA-1 string (wrong length or non-hex) throws `IllegalArgumentException` at config validation time (fail-closed!).
@@ -76,7 +76,7 @@ git commit --no-verify -m "feat: add ResourcePackStatusListener, SHA-1 validatio
 
 1. **20 concurrent moving flashlights (`100` ticks):** 20 simulated players sweeping `FlashlightDda` across overlapping corridors sharing blocks in `LightLeaseRegistry` → assert average tick time **`< 2.0 ms`**, ZERO `ConcurrentModificationException`, and after all 20 players toggle OFF / disconnect, `LightLeaseRegistry.activeLeaseCount() == 0` (ZERO leaked light blocks!).
 2. **Overlapping L0 + L1 blackouts & flickers:** Trigger `FLICKER` + `BLACKOUT` simultaneously across 2,000 indexed fixtures in L0 and 2,000 in L1 → assert every transition tick completes in **`< 5.0 ms`**.
-3. **Rapid 1,000-chunk exploration bound:** Generate 1,000 distinct chunks (40 macro cells) across 8 parallel worker threads against `MacroCellCache(maxSize = 32)` → assert cache size NEVER exceeds `32` after cleanup, ZERO exceptions, and regenerating an evicted macro cell reproduces **100% identical block arrays**!
+3. **Rapid 1,000-chunk exploration bound:** Generate 1,000 distinct chunks (40 macro cells) across 8 parallel worker threads against a `MacroCellCache` configured with `macro-cache-max-size: 32` → assert cache size NEVER exceeds `32` after cleanup, ZERO exceptions, and regenerating an evicted macro cell reproduces **100% identical block arrays**!
 4. **Party-mode 10-player simultaneous transition:** All 10 players hit L0 → L1 trigger on the same tick with `party-mode: true` → assert all 10 claim cleanly once (zero duplicate transition schedules, zero stranded players!).
 
 - [ ] **Step 2: Write `ConfigReloadAndRestartTest.java` asserting restart & reload safety**
