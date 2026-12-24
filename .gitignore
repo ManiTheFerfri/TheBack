@@ -1,0 +1,24 @@
+# Upstream reference repo (clone SpacePotatoee/MinecraftFoundFootage here; never commit nested repo)
+/upstream/
+
+# Build & packaging outputs
+**/build/
+**/.gradle/
+**/*.jar
+**/*.zip
+!**/gradle/wrapper/gradle-wrapper.jar
+
+# Local dev / test servers & toolchains
+/server/
+/run/
+/.tools/
+/node_modules/
+
+# OS / IDE / secrets
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.iml
+.env
+*.log
