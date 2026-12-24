@@ -1,0 +1,413 @@
+# Phase 2 — Virtual Macro-Cell Worldgen Engine, Custom Dimensions & 120-Fixture Parity Gate
+
+> **For agentic workers:** Load `docs/plans/PLAN.md`, `docs/phase-0-decisions.json`, and THIS file only. Pay extreme attention to the **inverted maze compass (`North=+Z / West=+X`)** and the **two RNG endpoint semantics (`MC nextBetween` inclusive vs `java.util.Random.nextInt` exclusive-upper)**!
+
+**Goal:** Implement validated `TheBackConfig`, O(1) `CarrierRegistry` + `NoteBlock` protection + `DisplayChunkIndex`, fail-closed Gzip NBT structure loader & palette translator (all 285 NBTs), Caffeine-cached virtual `MacroCell` (`80×80`) engine, all 6 exact upstream chunk/maze generators (`parallel-deterministic` + `source-replay`), `LightLeaseRegistry`, `/spb` & `/level` commands, headless Paper `SelfTest`, and the 120-fixture Fabric ↔ Paper parity diff harness.
+
+**Architecture:** Moonrise async chunk threads never touch neighbor worlds. Instead, `ChunkGenerator#generateNoise` queries a single-flight Caffeine `LoadingCache<MacroCellKey, MacroCell>` that runs exact upstream structure + maze placement inside an in-memory `short[]` `VirtualStructureWorld`, then copies ONLY the requested `16×16` chunk slice into Paper's `ChunkData` and records chunk-scoped `ItemDisplay` props & crate coordinates into a persistent `ChunkPropsStore`.
+
+**Tech Stack:** Java 25, Paper API, Caffeine, JOML (`SimplexNoise`), JUnit 5, Node (`tools/snapshot-diff.mjs`).
+
+**Spec:** [`project.md`](../../project.md) §5, §6, §8.1, §8.2, §12, §13, §14 (Phase 2).
+
+---
+
+### Task 2.1: `TheBackConfig`, `CarrierRegistry`, `NoteBlock` Protection & `DisplayChunkIndex`
+
+**Files:**
+- Create: `theback-plugin/src/main/java/com/theback/config/TheBackConfig.java`
+- Create: `theback-plugin/src/main/java/com/theback/carrier/CarrierDefinition.java`
+- Create: `theback-plugin/src/main/java/com/theback/carrier/CarrierRegistry.java`
+- Create: `theback-plugin/src/main/java/com/theback/carrier/NoteBlockProtectionListener.java`
+- Create: `theback-plugin/src/main/java/com/theback/carrier/ChunkPropsStore.java`
+- Create: `theback-plugin/src/main/java/com/theback/carrier/DisplayChunkIndex.java`
+- Create: `theback-plugin/src/main/resources/config.yml`
+- Test: `theback-plugin/src/test/java/com/theback/carrier/CarrierRegistryTest.java`
+
+**Interfaces:**
+- Consumes: Bundled `/carrier-manifest.json` from Phase 1 Task 1.3.
+- Produces:
+  - `TheBackConfig.load(FileConfiguration)` (immutable record matching `PLAN.md` §Shared Contracts C)
+  - `CarrierRegistry`: `int resolveStateId(String upstreamBlockId, Map<String, String> props)` (O(1), fail-closed on unknown block/property!), `CarrierState byStateId(int id)`, `CarrierState byBlockData(BlockData data)`, `boolean isManagedNoteBlock(BlockData data)`
+  - `DisplayChunkIndex`: spawns/despawns chunk-managed `ItemDisplay` props on `ChunkLoadEvent`/`ChunkUnloadEvent` (tagging each entity with PDC `theback:managed_prop = 1` so stale props are cleaned idempotently with zero duplication!).
+
+**Upstream References:** `project.md` §8.1, §8.2, §12.
+
+- [ ] **Step 1: Write failing test `CarrierRegistryTest.java`**
+
+Assert:
+1. `CarrierRegistry.loadBundled()` loads all 74 blocks without throwing.
+2. `resolveStateId("spb-revamped:wall_block", Map.of("bottom_wall", "true"))` and `"false"` map to two distinct `note_block` carriers.
+3. `resolveStateId("spb-revamped:fluorescent_light", Map.of("on", "true", "copy", "false", "blackout", "false"))` maps to `lit`; setting `blackout="true"` maps to `unlit`.
+4. `resolveStateId("spb-revamped:new_stairs", Map.of("facing", "north"))` maps to `waxed_exposed_cut_copper_stairs[facing=south]` (exact N/S swap!) and `east` ↔ `west`.
+5. Unknown block ID `"spb-revamped:does_not_exist"` throws `IllegalArgumentException` (fail-closed!).
+6. Zero `note_block` entries contain `"trumpet"`.
+
+- [ ] **Step 2: Implement `TheBackConfig`, `CarrierRegistry`, `NoteBlockProtectionListener`, `ChunkPropsStore`, and `DisplayChunkIndex`**
+
+- `NoteBlockProtectionListener`:
+  - Cancel `NotePlayEvent` whenever `registry.isManagedNoteBlock(event.getBlock().getBlockData())` OR world is a `theback:*` world.
+  - Cancel `BlockPhysicsEvent` on managed `note_block`s (prevents redstone/adjacent-block updates from changing `instrument`/`powered`!).
+  - Cancel `PlayerInteractEvent` (`RIGHT_CLICK_BLOCK`) on managed `note_block`s (unless `wooden_crate` handled by Phase 4's crate listener!) and schedule next-tick `player.sendBlockChange(loc, data)` so client prediction never shows a retuned note block.
+- `ChunkPropsStore`: persists compact binary records `(relX, y, relZ, carrierStateId)` in chunk PDC (`theback:props_v1`) — zero extra files, automatically moves/deletes with Minecraft region files!
+- `DisplayChunkIndex`: on `ChunkLoadEvent`, reads chunk PDC `theback:props_v1`, removes any orphan `ItemDisplay` with `theback:managed_prop` not matching the list, spawns missing `ItemDisplay`s (`persistent = false` so they never bloat region `.mca` entity storage — regenerated deterministically on chunk load from compact `props_v1`!). On `ChunkUnloadEvent`, removes them cleanly.
+
+- [ ] **Step 3: Run test and verify PASS**
+
+Run: `cd theback-plugin; ./gradlew test --tests com.theback.carrier.CarrierRegistryTest`
+Expected: PASS.
+
+- [ ] **Step 4: Commit**
+
+```powershell
+git add theback-plugin/src/main/resources/config.yml theback-plugin/src/main/java/com/theback/config/ theback-plugin/src/main/java/com/theback/carrier/ theback-plugin/src/test/java/com/theback/carrier/
+git commit -m "feat: implement TheBackConfig, O(1) CarrierRegistry, NoteBlock protection, and DisplayChunkIndex"
+```
+
+**Task Test:** `./gradlew test --tests com.theback.carrier.CarrierRegistryTest` exits `0`.
+
+**Task Review Checklist:**
+- [ ] `DisplayChunkIndex` spawns `ItemDisplay`s with `setPersistent(false)` backed by chunk PDC `props_v1` (prevents entity duplication on reload/crash!).
+- [ ] `CarrierRegistry` fails closed on unknown upstream block names.
+- [ ] `NoteBlockProtectionListener` cancels `NotePlayEvent`, `BlockPhysicsEvent`, and right-click retuning.
+
+---
+
+### Task 2.2: Gzip Structure NBT Loader, BlockRotation Math & Fail-Closed 285-NBT Validator
+
+**Files:**
+- Create: `theback-plugin/src/main/java/com/theback/nbt/NbtReader.java` (clean, ~180-line pure-Java Gzip NBT parser supporting all 12 NBT tags — zero NMS dependency!)
+- Create: `theback-plugin/src/main/java/com/theback/nbt/BlockRotation.java` (`NONE`, `CLOCKWISE_90`, `CLOCKWISE_180`, `COUNTERCLOCKWISE_90` + exact Minecraft `rotate(x, z)` and property rotation for `facing`, `axis`, `rotation`!)
+- Create: `theback-plugin/src/main/java/com/theback/nbt/StructureTemplate.java` (compact immutable template: `sizeX/Y/Z`, `int[] paletteCarrierIds`, `int[] packedBlocks`, `List<MarkerEntry>` for wool markers / `wooden_crate` / `drawing_marker` / `fluorescent_light` / `lever`!)
+- Create: `theback-plugin/src/main/java/com/theback/nbt/StructureRepository.java` (lazy-cached loader over `/data/spb-revamped/structures/<name>.nbt` returning `Optional<StructureTemplate>` — returns `Optional.empty()` for the 2 intentionally missing `poolrooms/dark/` NBTs!)
+- Test: `theback-plugin/src/test/java/com/theback/nbt/All285StructuresValidationTest.java`
+
+**Interfaces:**
+- Consumes: `CarrierRegistry`, bundled `/data/spb-revamped/structures/**/*.nbt` (all 285 files).
+- Produces: `StructureRepository.find(String relativePath)` → `Optional<StructureTemplate>`, `StructureTemplate.rotatePos(int lx, int ly, int lz, BlockRotation rot)` and `rotateState(int stateId, BlockRotation rot)`.
+
+**Upstream References:** `upstream/src/main/resources/data/spb-revamped/structures/**` (285 files), `MazeCell.java:247-271` (exact pivot/rotation offsets), `PoolroomsChunkGenerator.java:227-236`.
+
+- [ ] **Step 1: Write failing test `All285StructuresValidationTest.java`**
+
+Scan ALL 285 `.nbt` files in `/data/spb-revamped/structures/` and assert:
+1. Every single one of the 285 `.nbt` files parses without error.
+2. Every palette entry (`minecraft:*` OR `spb-revamped:*`) translates cleanly via `CarrierRegistry` (for `spb-revamped:*`) or vanilla material table (for `minecraft:*`, e.g., `air`, `structure_void`, `water`, `red_wool`, `lime_wool`, `cyan_wool`, `yellow_wool`, `purple_wool`, `orange_wool`, `pink_wool`, `blue_wool`, `green_wool`, `lever`, `iron_bars`, etc.) — **ZERO unknown blocks**!
+3. Exact crate audit: exactly **54** `wooden_crate` block entities found across the exact **14** NBTs (`level0`: `aroom_5`×4, `aroom_8`×3, `broom_3`×4, `eroom_1`×2, `eroom_3`×4, `eroom_8`×2 = 19; `level1`: `croom_6`×3, `croom_12`×2, `croom_23`×2, `droom_9`×1, `eroom_3`×4, `eroom_13`×4, `eroom_20`×2, `storage`×17 = 35).
+4. Exact `drawing_marker` audit: exactly **28** `drawing_marker` blocks found across 22 Level 0 NBTs.
+5. `StructureRepository.find("poolrooms/dark/megaroom_16x16_1")` and `"poolrooms/dark/megaroom_16x24_3"` return `Optional.empty()`.
+6. Verify `BlockRotation` math matches vanilla `StructureTemplate.transformAround(pos, NONE, rot, pivot)`:
+   - `NONE`: `(x, y, z)`
+   - `CLOCKWISE_90`: `(-z, y, x)` relative to pivot (so `pivot + (-lz, ly, lx)`)
+   - `CLOCKWISE_180`: `(-x, y, -z)` relative to pivot
+   - `COUNTERCLOCKWISE_90`: `(z, y, -x)` relative to pivot!
+
+- [ ] **Step 2: Implement `NbtReader`, `BlockRotation`, `StructureTemplate`, and `StructureRepository`**
+
+Important subtle details to get 100% right:
+- **`minecraft:structure_void`** in any `.nbt` MUST NOT overwrite existing blocks in `VirtualStructureWorld` (skip it during placement, matching vanilla `StructureTemplate.place`!). **`minecraft:air`** DOES overwrite existing blocks.
+- When rotating a palette block by `BlockRotation`: rotate horizontal `facing` (`north → east → south → west` for `CW_90`), `axis` (`x ↔ z` for `CW_90`/`CCW_90`), `facing` on `wall_mount`/`6-way` blocks (`up`/`down` unchanged, horizontal rotated), and `lever` `facing`!
+- Preserve `PoolroomsChunkGenerator`'s `place(world, pos, pivot, data, random, 2)` distinction where `pos != pivot` (`COUNTERCLOCKWISE_90` uses `pos=(X, 18, Z + roomHeight - 1)` and `pivot=(X, 19, Z + roomWidth - 1)` — wait: in vanilla `StructureTemplate.place(world, pos, pivot, placementData, random, flags)`, the `pivot` parameter is actually `blockPos` passed to `StructureProcessor`s, while **rotation pivot inside `StructureTemplate.transform()` is ALWAYS `placementData.getPosition()` = `(0, 0, 0)` local origin**! Verify that in `StructureTemplate.transform(placementData, blockPos)`! That means a local block `(lx, ly, lz)` placed at `pos` with `placementData` (default pivot `BlockPos.ORIGIN`) lands at:
+  - `NONE`: `(pos.x + lx, pos.y + ly, pos.z + lz)`
+  - `CLOCKWISE_90`: `(pos.x - lz, pos.y + ly, pos.z + lx)`
+  - `CLOCKWISE_180`: `(pos.x - lx, pos.y + ly, pos.z - lz)`
+  - `COUNTERCLOCKWISE_90`: `(pos.x + lz, pos.y + ly, pos.z - lx)`!
+  Check this against `MazeCell.java:247-271`: for a `16×16` room (`lx, lz ∈ 0..15`), `CW_90` passes `pos = (wx + 15, 20, wz)` so `pos.x - lz ∈ [wx..wx+15]` and `pos.z + lx ∈ [wz..wz+15]`! And for `PoolroomsChunkGenerator` `CCW_90` on a `16×24` template (`lx ∈ 0..15, lz ∈ 0..23`) placed as `24×16` (`roomWidth=24, roomHeight=16`), `pos = (X, 18, Z + 15)` so `pos.x + lz ∈ [X..X+23]` and `pos.z - lx ∈ [Z..Z+15]`! The math matches to the single block!).
+
+- [ ] **Step 3: Run `All285StructuresValidationTest` and verify PASS**
+
+Run: `cd theback-plugin; ./gradlew test --tests com.theback.nbt.All285StructuresValidationTest`
+Expected: PASS (all 285 NBTs, 54 crates, 28 drawing markers verified!).
+
+- [ ] **Step 4: Commit**
+
+```powershell
+git add theback-plugin/src/main/java/com/theback/nbt/ theback-plugin/src/test/java/com/theback/nbt/
+git commit -m "feat: add Gzip NBT structure loader, exact vanilla rotation math, and 285-NBT validation gate"
+```
+
+**Task Test:** `./gradlew test --tests com.theback.nbt.All285StructuresValidationTest` exits `0`.
+
+**Task Review Checklist:**
+- [ ] `minecraft:structure_void` is skipped on placement; `minecraft:air` overwrites.
+- [ ] `CCW_90` lands `(lx, lz)` at `(pos.x + lz, pos.z - lx)` and `CW_90` lands at `(pos.x - lz, pos.z + lx)`.
+- [ ] All 285 `.nbt` files pass with zero unknown palette blocks.
+
+---
+
+### Task 2.3: Virtual `MacroCell` Synthesis Engine, `RngSource` & `MazeCell`
+
+**Files:**
+- Create: `theback-plugin/src/main/java/com/theback/worldgen/RngSource.java` (explicit methods: `nextBetweenInclusive(int min, int max)` for MC `Random.nextBetween`, `nextIntExclusive(int origin, int bound)` for `java.util.Random.nextInt(origin, bound)`, `nextBoolean()`, `nextFloat()`, deterministic `forMacroCell(long worldSeed, int mx, int mz, long salt)`)
+- Create: `theback-plugin/src/main/java/com/theback/worldgen/VirtualStructureWorld.java` (`short[]` packed block buffer covering `(minX..maxX, minY..maxY, minZ..maxZ)` + crate list + display-prop list; out-of-bounds reads return `AIR` and out-of-bounds writes safely clip!)
+- Create: `theback-plugin/src/main/java/com/theback/worldgen/MacroCellKey.java` (`record MacroCellKey(String levelId, int mx, int mz)`)
+- Create: `theback-plugin/src/main/java/com/theback/worldgen/MacroCellCache.java` (single-flight Caffeine `LoadingCache<MacroCellKey, VirtualStructureWorld>`)
+- Create: `theback-plugin/src/main/java/com/theback/worldgen/maze/MathStuff.java` (`rotateBits(int byteIn, int distance)` verbatim from `upstream/src/main/java/com/sp/util/MathStuff.java:68-78`)
+- Create: `theback-plugin/src/main/java/com/theback/worldgen/maze/MazeCell.java` (exact 4-bit wall/door masks, room-letter & `BlockRotation` table, and all 5 door helpers from `MazeCell.java:74-480`)
+- Create: `theback-plugin/src/main/java/com/theback/worldgen/PerlinNoise.java` (exact MC 1.20.1 `PerlinNoiseSampler` port for L1/L2/Poolrooms `0.002` / `0.02` noise!)
+- Test: `theback-plugin/src/test/java/com/theback/worldgen/MazeAndRngContractTest.java`
+
+**Interfaces:**
+- Consumes: `StructureRepository`, `CarrierRegistry`, `TheBackConfig`.
+- Produces: Reusable virtual synthesis engine, exact `MazeCell`, exact `RngSource`, exact `PerlinNoise`, thread-safe `MacroCellCache`.
+
+**Upstream References:** `MathStuff.java:68-78`, `MazeCell.java:33-554`, `project.md` §6.1, §6.2, §12 (RNG semantics).
+
+- [ ] **Step 1: Write failing test `MazeAndRngContractTest.java`**
+
+Assert:
+1. `RngSource.nextBetweenInclusive(1, 2)` hits BOTH `1` and `2` (~50/50 over 10,000 samples); `nextBetweenInclusive(1, 1)` ALWAYS returns `1`; `nextBetweenInclusive(0, 5)` hits all 6 values `0..5`; `nextBetweenInclusive(1, 6)` hits `6`!
+2. `RngSource.nextIntExclusive(1000, 1500)` NEVER returns `1500` and always returns `[1000, 1499]`.
+3. `MathStuff.rotateBits(0b1000, 1) == 0b0100`, `rotateBits(0b1000, 2) == 0b0010`, `rotateBits(0b1000, 3) == 0b0001`.
+4. Verify ALL 16 4-bit `walls` values (`0..15`) in `MazeCell` produce the exact room letter (`aroom`/`broom`/`croom`/`droom`/`eroom`) and exact `BlockRotation` from `MazeCell.java:74-377`.
+5. Verify ALL 16 `aroom` door bit patterns (`0..15`) and all `threeWayDoor`/`cornerDoor`/`hallwayDoor`/`singleDoor` patterns map to the exact upstream template names (`aroom_1door_`, `aroom_cornerdoor_`, `aroom_halldoor_`, `aroom_3door_`, `aroom_4door_`, `broom_1door_east_`, `broom_1door_west_`, `broom_1door_north_`, `broom_2door_1_`, `broom_2door_2_`, `broom_2door_`, `broom_3door_`, `croom_1door_1_`, `croom_1door_2_`, `croom_2door_`, `droom_1door_1_`, `droom_1door_2_`, `droom_2door_`, `eroom_door_`).
+6. Verify `MacroCellCache` computes `(level0, 0, 0)` ONCE when 25 concurrent threads request all 25 chunks of macro cell `(0, 0)` simultaneously!
+
+- [ ] **Step 2: Implement `RngSource`, `VirtualStructureWorld`, `MacroCellCache`, `MathStuff`, `MazeCell`, and `PerlinNoise`**
+
+Key exact snippet for `MazeCell` inverted compass (NEVER change!):
+```java
+// Upstream MazeCell compass (Level0/Level1/PoolroomsMazeGenerator):
+// North = bit 3 (0b1000) = gridY + 1 = +Z
+// West  = bit 2 (0b0100) = gridX + 1 = +X
+// South = bit 1 (0b0010) = gridY - 1 = -Z
+// East  = bit 0 (0b0001) = gridX - 1 = -X
+public static final int NORTH = 1 << 3; // +Z
+public static final int WEST  = 1 << 2; // +X
+public static final int SOUTH = 1 << 1; // -Z
+public static final int EAST  = 1;      // -X
+```
+Allocate `VirtualStructureWorld` for `MacroCell(mx, mz)` with exact bounds:
+- Anchor chunk `(5*mx, 5*mz)`, `anchorX = mx * 80`, `anchorZ = mz * 80`.
+- World span of the 25 owned chunks `(5*mx - 2 .. 5*mx + 2)`: `x ∈ [anchorX - 32 .. anchorX + 47]`, `z ∈ [anchorZ - 32 .. anchorZ + 47]` (`80 × height × 80`).
+- **Overlap note:** In Level 0, `megaroom1/2` 2×2 places copies at `(anchorX - 32, 18, anchorZ - 32)` through `(anchorX, 18, anchorZ)` with size `48×...×48` → spans `[anchorX - 32 .. anchorX + 47]`, fitting **EXACTLY** inside the `80×80` MacroCell with ZERO spill outside `(mx, mz)`!
+- In Level 1, `megaroom1` (`48×8×80`) at `(anchorX - 32, 19, anchorZ - 32)` and `(anchorX, 19, anchorZ - 32)` spans `x ∈ [anchorX - 32 .. anchorX + 47]`, `z ∈ [anchorZ - 32 .. anchorZ + 47]` → **EXACTLY** `80×80`!
+- In Poolrooms, `poolrooms_exit` (`64×94×64`) at `(anchorX - 24, 18, anchorZ - 24)` spans `[anchorX - 24 .. anchorX + 39]` and `poolrooms_exit2` (`8×43×23`) at `(anchorX - 32, 39, anchorZ + 17)` spans `x ∈ [anchorX - 32 .. anchorX - 25], z ∈ [anchorZ + 17 .. anchorZ + 39]` → **EXACTLY** inside `80×80`!
+- Only `Level0` `stairwell_0` (`17×22×17` at `(anchorX + 15, 4, anchorZ + 15)`) spans `[anchorX + 15 .. anchorX + 31]` → inside `80×80`!
+- Only `Level1` `(0,0)` `stairwell_1` (`17×22×17` at `(-1, 19, -1)`) spans `[-1 .. 15]` → inside `(0,0)`'s `[-32 .. 47]`!
+
+- [ ] **Step 3: Run test and verify PASS**
+
+Run: `cd theback-plugin; ./gradlew test --tests com.theback.worldgen.MazeAndRngContractTest`
+Expected: PASS.
+
+- [ ] **Step 4: Commit**
+
+```powershell
+git add theback-plugin/src/main/java/com/theback/worldgen/ theback-plugin/src/test/java/com/theback/worldgen/
+git commit -m "feat: implement VirtualStructureWorld, single-flight MacroCellCache, RngSource, and MazeCell"
+```
+
+**Task Test:** `./gradlew test --tests com.theback.worldgen.MazeAndRngContractTest` exits `0`.
+
+**Task Review Checklist:**
+- [ ] `MazeCell.NORTH = 8 (+Z)`, `WEST = 4 (+X)`, `SOUTH = 2 (-Z)`, `EAST = 1 (-X)`.
+- [ ] `RngSource` has distinct `nextBetweenInclusive` and `nextIntExclusive` methods tested at both endpoints.
+- [ ] Single-flight `MacroCellCache` test passes with 25 concurrent threads.
+
+---
+
+### Task 2.4: Exact Level 0 & Level 1 Generators
+
+**Files:**
+- Create: `theback-plugin/src/main/java/com/theback/worldgen/level0/Level0MazeGenerator.java`
+- Create: `theback-plugin/src/main/java/com/theback/worldgen/level0/Level0Synthesizer.java`
+- Create: `theback-plugin/src/main/java/com/theback/worldgen/level0/Level0ChunkGenerator.java`
+- Create: `theback-plugin/src/main/java/com/theback/worldgen/level1/Level1MazeGenerator.java`
+- Create: `theback-plugin/src/main/java/com/theback/worldgen/level1/Level1Synthesizer.java`
+- Create: `theback-plugin/src/main/java/com/theback/worldgen/level1/Level1ChunkGenerator.java`
+- Test: `theback-plugin/src/test/java/com/theback/worldgen/Level0And1WorldgenTest.java`
+
+**Interfaces:**
+- Consumes: `MacroCellCache`, `StructureRepository`, `MazeCell`, `RngSource`, `PerlinNoise`, `TheBackConfig`.
+- Produces: Paper `ChunkGenerator`s for `theback:level0` and `theback:level1` plus pure-Java `Synthesizer`s testable without booting Paper!
+
+**Upstream References:**
+- `Level0ChunkGenerator.java:55-239`, `Level0MazeGenerator.java:33-156`, `DrawingMarkerBlockEntity.java:22-64`, `FluorescentLightBlockEntity.java:68-75`
+- `Level1ChunkGenerator.java:37-163`, `Level1MazeGenerator.java:42-252`
+- `project.md` §6.3 (1 & 2).
+
+- [ ] **Step 1: Write failing test `Level0And1WorldgenTest.java`**
+
+Assert:
+1. **Level 0 `(0, 0)` spawn cell:** `(0, 25, 0)` is `ghost_ceiling_tile`, `(1, 25, 0)..(15, 25, 15)` are `ceiling_tile`, 4 overlapping `megaroom1` copies stamped at `(-32,18,-32), (0,18,-32), (-32,18,0), (0,18,0)`.
+2. **Level 0 `drawing_marker` resolution:** Zero `drawing_marker` blocks remain in any synthesized Level 0 macro cell; ~10% resolve to `arrow1..4` / `wall_small_1..2` preserving `facing`, ~90% to `AIR`.
+3. **Level 0 `fluorescent_light` ceiling swap:** Every `fluorescent_light` with non-air `pos.down()` is replaced by `ceiling_tile` during synthesis.
+4. **Level 0 order-independence:** Generating chunks of macro cells `(-1,-1)..(2,2)` in forward order vs reversed order vs shuffled order produces **100% identical block arrays**!
+5. **Level 0 `stairwell_0` & `megaroom6` reachability:** Across 200 macro cells outside `exitSpawnRadius`, both `stairwell_0` (`LIME_WOOL` at `y=4`) and `megaroom6` appear (proving `nextBetweenInclusive(1,2)` and `nextBetweenInclusive(1,6)`!).
+6. **Level 1 `(0, 0)` spawn cell:** `stairwell_1` at `(-1, 19, -1)` + `10×10` maze (`size=8`, `spawnRandomRooms=false`).
+7. **Level 1 `enable-level1-entrance` toggle:** `false` (default) places ZERO `stairwell324_1` exits across 200 cells; `true` places `stairwell324_1` at `(x+16, 20, z+16)` on the `else` branch!
+8. **Level 1 order-independence:** Forward vs reversed chunk generation produces 100% identical blocks.
+
+- [ ] **Step 2: Implement Level 0 & Level 1 synthesizers, maze generators, and Paper `ChunkGenerator` wrappers**
+
+Exact critical details:
+- **Level 0 `parallel-deterministic` 2-phase `isNearMegaRooms(mx, mz)`:**
+  - Pure helper `boolean wantsMega12(long seed, int mx, int mz)`: `(mx != 0 || mz != 0)` AND `cellRng(mx, mz).nextBetweenInclusive(1, 2) == 1` AND `cellRng(mx, mz).nextBetweenInclusive(1, 6) <= 2` (or evaluate `prio(mx, mz) = mix64(seed, mx, mz)` so if two adjacent cells both want `mega12`, ONLY the higher-priority cell wins — exact deterministic symmetry breaking across all 8 neighbors `dx, dz ∈ {-1, 0, 1}`!).
+  - In `source-replay` mode, check `RED_WOOL` at `(x + i, 19, z + j)` for `i, j ∈ {-80, 0, +80}` against already-generated neighbor macro cells (exact upstream order-dependent replay!).
+- **Level 0 roof pass:** ALWAYS runs inside `Level0Synthesizer` *after* mega-rooms and maze, looping all 25 chunks of the macro cell (`i,j ∈ {0,1}`: if `(cx*16 + 8i, 18, cz*16 + 8j) != CYAN_WOOL && (..., 25, ...) == AIR`, place `roof2` 1/5 else `roof1` 4/5 at `y=25`, `NONE` 1/2 else `CW_90` at `x + 7 + 8i` 1/2).
+- **Level 1 `Level1MazeGenerator`:**
+  - Border openings: South `0,2,4,6,8`; West `1,3,5,7,9`; North `8,6,4,2,0`; East `9,7,5,3,1`.
+  - Wool checks: `LIME_WOOL` at `y=19` (all 4 dirs) + `YELLOW_WOOL` at `y=26` (**East `-X` ONLY**!).
+  - Null guard on `grid[0][0]`: `if (currentCell == null) return;`.
+  - `spawnRandomRooms`: 1/9 `level1/storage`, 8/9 `level1/pillars`, `rx,rz ∈ [1..6]`, checks 3×3 stride-8 at `y=20 == AIR && y=26 != YELLOW_WOOL`, places at `(x + rx*8, 19, z + rz*8)`.
+
+- [ ] **Step 3: Run `Level0And1WorldgenTest` and verify PASS**
+
+Run: `cd theback-plugin; ./gradlew test --tests com.theback.worldgen.Level0And1WorldgenTest`
+Expected: PASS.
+
+- [ ] **Step 4: Commit**
+
+```powershell
+git add theback-plugin/src/main/java/com/theback/worldgen/level0/ theback-plugin/src/main/java/com/theback/worldgen/level1/ theback-plugin/src/test/java/com/theback/worldgen/Level0And1WorldgenTest.java
+git commit -m "feat: implement exact Level 0 and Level 1 virtual MacroCell generators"
+```
+
+**Task Test:** `./gradlew test --tests com.theback.worldgen.Level0And1WorldgenTest` exits `0`.
+
+**Task Review Checklist:**
+- [ ] Level 0 roof pass runs AFTER mega-rooms & maze (zero premature roofs).
+- [ ] Level 0 `drawing_marker` blocks are 100% resolved during synthesis.
+- [ ] Level 0 `fluorescent_light` swaps to `ceiling_tile` when `pos.down() != AIR`.
+- [ ] Level 1 `stairwell324_1` is OFF by default (`enable-level1-entrance: false`).
+
+---
+
+### Task 2.5: Exact Level 2, Poolrooms, Infinite Field & Level 324 Generators
+
+**Files:**
+- Create: `theback-plugin/src/main/java/com/theback/worldgen/level2/Level2Synthesizer.java`
+- Create: `theback-plugin/src/main/java/com/theback/worldgen/level2/Level2ChunkGenerator.java`
+- Create: `theback-plugin/src/main/java/com/theback/worldgen/poolrooms/PoolroomsMazeGenerator.java`
+- Create: `theback-plugin/src/main/java/com/theback/worldgen/poolrooms/PoolroomsSynthesizer.java`
+- Create: `theback-plugin/src/main/java/com/theback/worldgen/poolrooms/PoolroomsChunkGenerator.java`
+- Create: `theback-plugin/src/main/java/com/theback/worldgen/inffield/InfGrassChunkGenerator.java`
+- Create: `theback-plugin/src/main/java/com/theback/worldgen/level324/Level324ChunkGenerator.java`
+- Test: `theback-plugin/src/test/java/com/theback/worldgen/Levels2To324WorldgenTest.java`
+
+**Interfaces:**
+- Consumes: `MacroCellCache`, `StructureRepository`, `MazeCell`, `RngSource`, `PerlinNoise`, `org.joml.SimplexNoise`, `TheBackConfig`.
+- Produces: Paper `ChunkGenerator`s for `theback:level2`, `theback:poolrooms`, `theback:infinite_field`, `theback:level324`.
+
+**Upstream References:**
+- `Level2ChunkGenerator.java:33-86`
+- `PoolroomsChunkGenerator.java:38-244`, `PoolroomsMazeGenerator.java:34-269`
+- `InfGrassChunkGenerator.java:72-134`
+- `Level324ChunkGenerator.java:48-161`
+- `project.md` §6.3 (3–6).
+
+- [ ] **Step 1: Write failing test `Levels2To324WorldgenTest.java`**
+
+Assert:
+1. **Level 2:** Chunk `(-1, 0)` receives the `x = -1` wall column of `stairwell2_2` (`(-1, 19, 0)`), and chunks `(-1, cz)` receive `x = -1` of `room<1..18>` / `dark_room<1..18>`, while chunks `cx <= -2` and `cx >= 1` are empty!
+2. **Poolrooms:** `(0, 0)` places `entrance` at `(0, 18, 0)` + `poolrooms/sky` maze; `dark/` macro cells silently skip missing `megaroom_16x16_1` and `megaroom_16x24_3` without throwing; `24x16`/`32x16`/`32x24` rotate `CCW_90` cleanly inside the 1-block margin with zero overlap; door rate is ~20% on X-axis (`1/5`) and ~33% on Z-axis (`1/3`).
+3. **Infinite Field:** `y=30` is 100% `dirt`; `SimplexNoise.noise(chunkStartX, 0) >= 0.6` spawns `utility_pole` at `(x, 31, floor(z + j + sampler * 10.0))` cleanly even when `sampler * 10.0` spills into `cz + 1`!
+4. **Level 324:**
+   - `gas_station` at `(8, -2, 0)` cleanly slices across chunks `cx ∈ [0..3], cz ∈ [0..1]` and overwrites corner pillars inside its footprint.
+   - `fix-road-alignment = true`: `road` lands at `Math.floorMod(worldX, 1000) < 8` (works at negative X too, e.g. `worldX = -1000..-993`!), aligned with `utility_pole` at `X = 9`!
+   - `fix-road-alignment = false`: reproduces exact upstream `(i + Math.abs(chunkStartX * 16)) % 1000 < 8` AND exact cutout off-by-1 (`x < 55` noise vs `x < 56` structures) AND signed `%` pole lattice (zero poles at negative X, poles at `worldX % 1000 == 9 && worldZ % 21 == 0`)!
+   - `hanging_lamp_on` appears ~1/6 (`nextBetweenInclusive(0, 5) == 0`) at `(x+8, 4, z+7)` outside cutout.
+
+- [ ] **Step 2: Implement Level 2, Poolrooms, Infinite Field, and Level 324 generators**
+
+Exact boundary-spill implementations:
+- **Level 2:** Cache `Level2Strip(cz)` (`17×16×16` covering `x ∈ [-1..15], y ∈ [19..34], z ∈ [cz*16 .. cz*16+15]`). `cx == 0` slices `x ∈ [0..15]`; `cx == -1` slices `x == -1`; all other `cx` return empty!
+- **Infinite Field:** For chunk `(cx, cz)`, fill `y=30` with `dirt`, then evaluate deterministic feature/pole placements for neighbor chunks `(cx, cz)`, `(cx - 1, cz)`, `(cx, cz - 1)`, `(cx - 1, cz - 1)` and clip blocks to `(cx, cz)`!
+- **Level 324:** Singleton cached `GasStationBuffer` (`48×80×28` at `(8, -2, 0)`). Fill `y=0, y=63` `concrete11`, `y=64` `road`/`red_dirt`, 4× `2×2` corner pillars `y=1..62` (`i,j ∈ {0,1,14,15}`), stamp `hanging_lamp` at `(x+8, 4, z+7)` and `utility_pole` at `(x+i, 65, z+j)` outside cutout, then overlay `GasStationBuffer` slice if `cx ∈ [0..3] && cz ∈ [0..1]`!
+
+- [ ] **Step 3: Run `Levels2To324WorldgenTest` and verify PASS**
+
+Run: `cd theback-plugin; ./gradlew test --tests com.theback.worldgen.Levels2To324WorldgenTest`
+Expected: PASS.
+
+- [ ] **Step 4: Commit**
+
+```powershell
+git add theback-plugin/src/main/java/com/theback/worldgen/level2/ theback-plugin/src/main/java/com/theback/worldgen/poolrooms/ theback-plugin/src/main/java/com/theback/worldgen/inffield/ theback-plugin/src/main/java/com/theback/worldgen/level324/ theback-plugin/src/test/java/com/theback/worldgen/Levels2To324WorldgenTest.java
+git commit -m "feat: implement exact Level 2, Poolrooms, Infinite Field, and Level 324 chunk generators"
+```
+
+**Task Test:** `./gradlew test --tests com.theback.worldgen.Levels2To324WorldgenTest` exits `0`.
+
+**Task Review Checklist:**
+- [ ] Level 2 `cx == -1` receives the spilled `x = -1` wall column.
+- [ ] Poolrooms `dark/` missing `megaroom_16x16_1` and `megaroom_16x24_3` silently skip without error.
+- [ ] Infinite Field uses exact `org.joml.SimplexNoise.noise(chunkStartX, 0)`.
+- [ ] Level 324 `fix-road-alignment` toggles cleanly between aligned `floorMod` and upstream bug-for-bug replay.
+
+---
+
+### Task 2.6: `LevelManager`, `LightLeaseRegistry`, `/spb` + `/level`, Headless Paper `SelfTest` & 120-Fixture Parity Gate
+
+**Files:**
+- Create: `theback-plugin/src/main/java/com/theback/level/BackroomsLevelId.java` (enum `LEVEL0`, `LEVEL1`, `LEVEL2`, `POOLROOMS`, `INFINITE_FIELD`, `LEVEL324`, `OVERWORLD` with exact `levelId`, `worldKey`, `spawnPos`, `worldDayLevelId (0..6)`, `allowsTorch`, `hasVanillaLighting`, `nextEventDelay(Random)`)
+- Create: `theback-plugin/src/main/java/com/theback/level/LevelManager.java` (binds all 6 `theback:*` worlds using the Phase 0 Spike 1 verified method, sets `doDaylightCycle = false`, `doMobSpawning = false`, `doWeatherCycle = false`, forces thunder+rain in `level324`, registers gamerule / `/spb reset`)
+- Create: `theback-plugin/src/main/java/com/theback/light/LightLeaseRegistry.java` (ref-counted per-block `Map<BlockKey, Map<LeaseOwner, Integer>>` placing `minecraft:light[level=max]` when `max > 0` and restoring original air/waterlogged state when all leases release, using `paperLightPropagation` from `docs/phase-0-decisions.json`!)
+- Create: `theback-plugin/src/main/java/com/theback/command/SpbCommand.java` (`/spb info`, `/spb reload`, `/spb selftest`, `/spb reset <level>`, `/spb leave`)
+- Create: `theback-plugin/src/main/java/com/theback/command/LevelCommand.java` (`/level <levelId>` matching `LevelCommand.java:20-50`, permission `theback.admin`, default OP)
+- Create: `theback-plugin/src/main/java/com/theback/diagnostics/PaperSelfTest.java` (boots when `diagnostics.self-test-on-startup: true` or `/spb selftest`, verifies all 6 dimensions loaded with exact `minY` & `hasSkylight`, forces chunk generation around spawn in all 6 levels, measures real `getLightFromBlocks()` ON→OFF via `LightLeaseRegistry`, asserts zero exceptions, prints `SELFTEST: PASS` and exits cleanly in CI mode!)
+- Create: `theback-plugin/src/test/java/com/theback/light/LightLeaseRegistryTest.java`
+- Create: `tools/snapshot-diff.mjs` + `theback-plugin/src/test/java/com/theback/worldgen/ParitySnapshotExporterTest.java` (exports deterministic `source-replay` block snapshots across 120 chunk fixtures — 20 per level — and diffs against Fabric 1.20.1 reference snapshots; **fails closed** if `tools/parity-refs/` is missing!)
+
+**Interfaces:**
+- Consumes: All 6 `ChunkGenerator`s, `TheBackConfig`, `DatapackInstaller`, `DisplayChunkIndex`.
+- Produces: Bootable Paper plugin with all 6 live worlds, `LightLeaseRegistry` (consumed by Phase 3 Flashlight & Flicker!), `PaperSelfTest`, and 120-fixture parity gate.
+
+**Upstream References:** `BackroomsLevels.java`, `LevelCommand.java:20-50`, `project.md` §6.1, §13.
+
+- [ ] **Step 1: Write failing unit tests `LightLeaseRegistryTest.java`**
+
+Assert:
+1. Two owners leasing `(0, 21, 0)` at levels `10` and `15` sets block light to `15`.
+2. Releasing the `15` lease drops block light to `10` (does NOT extinguish!).
+3. Releasing the `10` lease restores original `AIR` (or `WATER` if waterlogged!).
+4. Releasing an unknown lease is an idempotent no-op.
+5. `releaseAll(owner)` cleans up all blocks leased by a disconnected player or extinguished fixture.
+
+- [ ] **Step 2: Implement `BackroomsLevelId`, `LevelManager`, `LightLeaseRegistry`, `SpbCommand`, `LevelCommand`, `PaperSelfTest`, and wire into `TheBackPlugin` & `TheBackBootstrap`**
+- [ ] **Step 3: Capture the 120 Fabric 1.20.1 reference fixtures (`tools/parity-refs/`, 20 chunks per level) from `upstream/` (fixed seed) and implement `tools/snapshot-diff.mjs`**
+
+`tools/snapshot-diff.mjs` compares every `(x, y, z)` block in all 120 fixtures between `tools/parity-refs/` and Paper's `source-replay` export:
+- If `tools/parity-refs/` has `< 120` fixture files → exit `1` (`FAIL_CLOSED: missing reference snapshots`).
+- Any block mismatch prints exact `(level, cx, cz, x, y, z, expected, actual)` and exits `1`.
+- 120/120 match prints `PARITY_GATE_PASS: 120/120 fixtures matched 100%` and exits `0`.
+
+- [ ] **Step 4: Run unit tests, live headless Paper `SelfTest`, and 120-fixture parity gate**
+
+Run:
+```powershell
+cd theback-plugin && ./gradlew test jar verifyJarBudget
+node tools/snapshot-diff.mjs
+```
+And boot headless Paper in `run/selftest/` with `diagnostics.self-test-on-startup: true`, verifying `SELFTEST: PASS` in `logs/latest.log`.
+
+- [ ] **Step 5: Commit**
+
+```powershell
+git add theback-plugin/src/main/java/com/theback/level/ theback-plugin/src/main/java/com/theback/light/ theback-plugin/src/main/java/com/theback/command/ theback-plugin/src/main/java/com/theback/diagnostics/ theback-plugin/src/main/java/com/theback/TheBackPlugin.java theback-plugin/src/main/java/com/theback/TheBackBootstrap.java theback-plugin/src/test/java/com/theback/light/ theback-plugin/src/test/java/com/theback/worldgen/ParitySnapshotExporterTest.java tools/snapshot-diff.mjs tools/parity-refs/
+git commit -m "feat: add LevelManager, LightLeaseRegistry, /spb + /level commands, headless SelfTest, and 120-fixture parity gate"
+```
+
+**Task Test:** `./gradlew test --tests com.theback.light.LightLeaseRegistryTest --tests com.theback.worldgen.ParitySnapshotExporterTest` exits `0`, `node tools/snapshot-diff.mjs` prints `PARITY_GATE_PASS: 120/120 fixtures matched 100%`, and headless Paper prints `SELFTEST: PASS`.
+
+**Task Review Checklist:**
+- [ ] `LightLeaseRegistry` preserves waterlogged state on release and never leaves orphaned `minecraft:light` blocks.
+- [ ] `tools/snapshot-diff.mjs` fails closed (exits `1`) if `< 120` files exist in `tools/parity-refs/`.
+- [ ] `LevelManager` sets `doDaylightCycle=false`, `doMobSpawning=false`, `doWeatherCycle=false` on all 6 Backrooms worlds and forces storm on `theback:level324`.
+
+---
+
+## Phase 2 Test Gate
+
+1. `cd theback-plugin; ./gradlew test jar verifyJarBudget` → ALL unit tests PASS, jar `< 5 MB`.
+2. `node tools/snapshot-diff.mjs` → `PARITY_GATE_PASS: 120/120 fixtures matched 100%`.
+3. Headless Paper boot with `diagnostics.self-test-on-startup: true` → `SELFTEST: PASS`, real measured `getLightFromBlocks()` transitions `0 → 12 → 0`, zero Moonrise worker exceptions.
+
+## Phase 2 Review Gate
+
+- [ ] All 6 dimensions load cleanly with exact `min_y` (`0, 0, 0, -64, 0, -16`) and `has_skylight` (`F, F, F, T, T, T`).
+- [ ] `/level level0`, `level1`, `level2`, `poolrooms`, `inf_grass`, `level324` teleport cleanly onto solid terrain on a real `1.21.11` vanilla client.
+- [ ] Level 0 has zero remaining `drawing_marker` blocks, zero premature roofs, and `(0,25,0)` is non-colliding `ghost_ceiling_tile`.
+- [ ] Level 2 has intact walls on `x = -1` (no missing west wall!).
+- [ ] Level 324 `gas_station` renders intact across all 8 chunks with zero protruding corner pillars inside the building.

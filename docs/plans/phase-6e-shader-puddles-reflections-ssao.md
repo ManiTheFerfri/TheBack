@@ -1,0 +1,130 @@
+# Phase 6E — Wet Puddles (`20×` HDR Boost), Glossy Reflections & Normalized SSAO
+
+> **For agentic workers:** Load `docs/plans/PLAN.md`, `docs/phase-0-decisions.json`, `docs/plans/phase-6-shaders-index.md`, and THIS file only.
+
+**Goal:** Deliver Ingredient #5 (reflective wet floors with **`20.0×` HDR fluorescent tube boost**) and normalized view-space SSAO: Level 1 (`Y=21`) puddles, Level 324 lower (`Y=1`, all 16 portal puddle centers) & upper (`Y=65`, gas-station exclusion) puddles, glossy block & LabPBR `ItemDisplay` reflections (`Mat 22/23/25/26` + `pillar`/`red_metal_casing`/`window`, fixing Bug #11!), emissive light preservation, and normalized 14-tap SSAO blur (fixing Bug #8!).
+
+**Upstream References:** `SSAOSamples.java:13-43`, `vhs/ssao.fsh:16-84`, `common.glsl:65-77`, `vhs/mixed.fsh:79-80`, `include/puddles.glsl:5-228`, `vhs/everything.fsh:84-169, 230-239`, `project.md` §11.1, §11.6 (Bugs #8, #11).
+
+---
+
+### Task 6E.1: Normalized View-Space Hemisphere SSAO (`deferred.fsh` + `deferred1.fsh` Blur)
+
+**Files:**
+- Create: `shaderpack/shaders/deferred.{vsh,fsh}` (`deferred0` computing raw SSAO → `colortex4.r`)
+- Modify: `shaderpack/shaders/deferred1.fsh` (apply **normalized** 14-tap cross blur to `colortex4.r` before lighting!)
+
+**Interfaces:**
+- Consumes: `colortex1` (view normal), `colortex2` (`matId`), `colortex4.b` (`handMask`), `depthtex0`, `rnoiseDirTex` (`rnoisedir.png`).
+- Produces: Smooth occlusion factor `colortex4.r ∈ [0..1]` applied to diffuse lighting in `deferred1.fsh`.
+
+- [ ] **Step 1: Implement `shaderpack/shaders/deferred.fsh` (fixing Bug #8 sample count!)**
+
+- Expose `#define SSAO_SAMPLES 16` (Cinema `25`, High `16`, Medium `10`; pre-generate the matching 50-entry hemisphere kernel array in GLSL with exact upstream radius `0.5`, length distribution `0.05..0.25`, looping `i = 0 .. SSAO_SAMPLES - 1` so zero uploaded samples are wasted!).
+- Skip when `depth >= 0.9999 || matId == 15 || matId == 100 || matId == 19 || handMask > 0.5` → output `1.0`.
+- Build random tangent basis from `texture(rnoiseDirTex, uv * 100.0).xyz * 2.0 - 1.0`.
+- Per sample: `sampleDepth = texture(depthtex0, proj.xy).r + 0.0001`; if `proj.z > sampleDepth`, accumulate `1.5 * smoothstep(0.0, 1.0, 1.0 / max(length(viewPos - sampleViewPos), 1e-4))`.
+- Output `clamp(1.0 - (occlusion / float(SSAO_SAMPLES)) * 1.5, 0.0, 1.0)` into `colortex4.r` (preserving `colortex4.gba`!).
+
+- [ ] **Step 2: Apply exact unit-sum (`1.0`) 14-tap blur in `deferred1.fsh` (fixing Bug #8 `8/7` lift!)**
+
+```glsl
+// FIXED Bug #8: 14 taps (7 X + 7 Y) with coeff = 1.0 / 14.0 and ZERO "* 2" multipliers -> exact 1.0 sum!
+float blurSsao(vec2 uv) {
+    float acc = 0.0;
+    const float coeff = 1.0 / 14.0;
+    const float stepUv = 0.001;
+    for (int x = -3; x <= 3; x++) {
+        acc += coeff * texture(colortex4, uv + vec2(float(x) * stepUv, 0.0)).r;
+        acc += coeff * texture(colortex4, uv + vec2(0.0, float(x) * stepUv)).r;
+    }
+    return clamp(acc, 0.0, 1.0);
+}
+```
+
+**Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` with `deferred.{vsh,fsh}` and `deferred1.fsh` passing `glslangValidator`.
+
+**Task Review Checklist:**
+- [ ] `blurSsao` uses `coeff = 1.0 / 14.0` with **zero** `* 2` multipliers (exact `1.0` sum, zero `+14%` white lift!).
+- [ ] `deferred.fsh` skips sky (`depth >= 0.9999`), `pool_sky (15)`, `fluorescent (100)`, `emergency (19)`, and held hand (`handMask > 0.5`).
+- [ ] `SSAO_SAMPLES` matches loop count (`10`/`16`/`25`, never hard-coded `10` with wasted samples).
+
+---
+
+### Task 6E.2: Wet Puddles (`20×` HDR Boost) & Glossy Block / LabPBR Prop Reflections (`composite1.fsh`)
+
+**Files:**
+- Create: `shaderpack/shaders/lib/puddles.glsl` (exact `100`-step + `10`-step binary-search SSR, `20.0×` HDR reflection boost when `luminance(refl) >= 1.0`, L1 `Y=21` & L324 `Y=1` (16 centers) & `Y=65` puddle noise & thresholds!)
+- Create: `shaderpack/shaders/composite1.{vsh,fsh}`
+
+**Interfaces:**
+- Consumes: `colortex0` (lit HDR scene), `colortex1` (view normal + LabPBR smoothness), `colortex2` (`matId`), `colortex3` (LabPBR `F0`, `emissive`), `colortex4` (`waterMask`, `handMask`), `depthtex0`, `puddleNoiseTex`, `puddleNoise2Tex`.
+- Produces: Reflective wet puddles + glossy block/prop reflections + preserved emissive fixtures in `colortex0`.
+
+- [ ] **Step 1: Implement `shaderpack/shaders/lib/puddles.glsl` with exact upstream parameters**
+
+Exact puddle SSR + **`20.0×` HDR boost** (`puddles.glsl:5-163`):
+- `rayStep = 0.1`, `maxSteps = 100`, `binSteps = 10`, thickness reject `> 0.0008`, edge fade `smoothstep(0.4, 0.5, abs(0.5 - proj.xy))`.
+- When SSR hits:
+  ```glsl
+  vec3 refl = texture(colortex0, hitUV).rgb;
+  if (dot(refl, vec3(0.2126, 0.7152, 0.0722)) >= 1.0) {
+      refl *= 20.0; // Signature Found Footage razor-bright fluorescent tube puddle reflection!
+  }
+  ```
+- Noise formula (`SCALE = 0.8`):
+  ```glsl
+  float n1 = texture(puddleNoiseTex,  worldPos.xz * 0.02 * 0.8).r;
+  float n2 = texture(puddleNoise2Tex, worldPos.xz * 0.50 * 0.8).r;
+  float noise = clamp(smoothstep(0.1, 0.9, n2) * 0.2, 0.0, 1.0) + smoothstep(0.1, 0.9, n1);
+  ```
+- Exact 16 L324 lower puddle centers (`Y = 1.0`, `maxDist = 10.0`):
+  `(±300, 0), (0, ±300), (±150, ±150), (±100, ±200), (±200, ±100)`.
+  - For `Y = 1.0`: `d = min_i(min(length(worldPos.xz - center[i]), 10.0)); noise *= d / 10.0; if (d < 10.0 && noise < 0.4) color *= (noise * 3.0) * (d / 10.0);`
+- Smoothstep final mask `noise = clamp(smoothstep(0.3, 0.7, noise), 0.0, 1.0);`
+- Exact calls in `composite1.fsh` (when `abs(worldPos.y - targetY) <= 0.01 && length(viewPos) <= 150.0 && waterMask < 0.5 && handMask < 0.5`):
+  - **Level 1 (`levelId == 2`):** `Y = 21.0`, `full = 0.5, dithered = 0.8, wet = 0.85`, 0 centers.
+  - **Level 324 lower (`levelId == 6`):** `Y = 1.0`, `full = 0.4, dithered = 0.7, wet = 0.75`, 16 centers.
+  - **Level 324 upper (`levelId == 6`):** `Y = 65.0`, `full = 0.4, dithered = 0.9, wet = 0.95`, 0 centers, **excluded** inside gas station `!(worldPos.z > 0.0 && worldPos.z < 27.0 && worldPos.x > 33.0 && worldPos.x < 56.0)`.
+- Reflection tiers:
+  - `noise < full`: SSR (`jitter = 0.02`), `color = mix(refl, color, noise) - noise * 0.02 - (1.0 - noise) * 0.1`.
+  - `noise < dithered`: SSR (`jitter = 0.4`), same mix/darken.
+  - `noise < wet`: `color -= 0.015`.
+
+- [ ] **Step 2: Glossy blocks (`Mat 22/23/25/26`) & LabPBR glossy `ItemDisplay` props (fixing Bug #11!)**
+
+- On `matId == 22` (`plastic`) → `strength = 1.0`; `matId == 26` (`floor_tiling`) → roughness-aware SSR modulated by LabPBR smoothness (`colortex1.w`); on `ItemDisplay` entities with high LabPBR smoothness (`colortex1.w >= 0.70`, catching `pillar`, `red_metal_casing`, `window`!) → Fresnel-weighted (`F0 = colortex3.r`) SSR using surface view normal so glossy Level 324 gas-station props reflect overhead lamps cleanly!
+- Preserve emissive light pixels (`colortex3.b > 0.0 || matId == 100 || matId == 19`) from puddle darkening so Phase 6G bloom gets full HDR intensity!
+
+- [ ] **Step 3: Compile check & live Iris `1.21.11` verification (`R` reload)**
+
+Run: `pwsh -File tools/glsl-matrix-check.ps1`
+Verify live in `/level level1` and `/level level324`:
+- Level 1 floor (`Y=21`) has razor-sharp glossy puddles reflecting overhead fluorescent tubes brightly (`20×` boost!), rough damp edges, and soft corner SSAO with zero white washout!
+- Level 324 `Y=1` tunnel has 16 distinct portal puddles (`(300, 0)`, etc.); `Y=65` asphalt has wet reflections outside the gas station and stays DRY inside the gas station interior (`x∈(33,56), z∈(0,27)`)!
+
+- [ ] **Step 4: Commit**
+
+```powershell
+git add shaderpack/shaders/deferred.* shaderpack/shaders/deferred1.fsh shaderpack/shaders/lib/puddles.glsl shaderpack/shaders/composite1.*
+git commit -m "feat(shaders): implement Phase 6E normalized SSAO, 20x HDR wet puddles, and glossy LabPBR SSR"
+```
+
+**Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` AND real Iris `1.21.11` live `R` reload confirms L1 `Y=21` & L324 `Y=1`/`Y=65` wet reflections.
+
+**Task Review Checklist:**
+- [ ] Puddle reflections boost `luminance(refl) >= 1.0` by **`20.0×`**.
+- [ ] Level 324 `Y=1` uses all 16 exact portal puddle centers; `Y=65` excludes gas station interior `z ∈ (0, 27) && x ∈ (33, 56)`.
+- [ ] Glossy `ItemDisplay` props (`pillar`, `red_metal_casing`, `window`) reflect via LabPBR `colortex1.w` smoothness + `colortex3.r` F0.
+
+---
+
+## Phase 6E Test Gate
+
+1. `pwsh -File tools/glsl-matrix-check.ps1` → exits `0` (`0 errors, 0 warnings`).
+2. Live Iris `1.21.11` (`R` reload, `-Dshaders.debug.save=true`) in `/level level1` & `/level level324` → zero log errors.
+
+## Phase 6E Review Gate
+
+- [ ] `blurSsao` uses `coeff = 1.0 / 14.0` with **zero** `* 2` multipliers (exact `1.0` sum!).
+- [ ] Real Iris `1.21.11` screenshots confirm bright fluorescent reflections in Level 1 puddles, 16 puddles in L324 lower tunnel, and dry gas station interior in Level 324.

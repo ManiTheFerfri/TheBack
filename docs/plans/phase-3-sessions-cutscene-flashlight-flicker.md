@@ -1,0 +1,359 @@
+# Phase 3 — Shader Channel, Durable Session Store, Fall Cutscene, Flashlight & Indexed Flicker
+
+> **For agentic workers:** Load `docs/plans/PLAN.md`, `docs/phase-0-decisions.json`, and THIS file only. Every system in Phase 3 must be server-authoritative, crash-safe, and free of `worldTime` sun-spin bugs.
+
+**Goal:** Implement the 23-bit `worldDay` server → Iris signaling channel + Adventure stacked multi-pack join pusher, crash/dupe-safe binary `SessionStore` + `/gimmmiemyinventoryback`, exact 4-phase Level 0 Fall Cutscene (`cameraRotZ`-as-yaw!) + `/casttothebackrooms`, NaN-free 3D DDA `FlashlightManager`, and chunk-section indexed `FlickerEngine` with exact upstream per-fixture blackout semantics.
+
+**Architecture:** One `PlayerShaderState` record per online player drives `WorldDayShaderChannel` (encoding all 23 bits into `player.setPlayerTime(day * 24000L + timeOfDay, false)` with `/time` protection and a 20-tick heartbeat). `SessionStore`, `CutsceneManager`, `FlashlightManager`, and `FlickerEngine` are clean, focused services wired in `TheBackPlugin`.
+
+**Tech Stack:** Java 25, Paper API, Adventure `ResourcePackRequest`, ViaVersion API (soft-depend), JUnit 5.
+
+**Spec:** [`project.md`](../../project.md) §4.2, §7.3, §8.4, §10.1, §10.2, §10.3, §11.2, §12, §14 (Phase 3).
+
+---
+
+### Task 3.1: `WorldDayShaderChannel` (23-Bit Encoder + `/time` Guard) & Stacked Multi-Pack Delivery
+
+**Files:**
+- Create: `theback-plugin/src/main/java/com/theback/shader/PlayerShaderState.java` (mutable per-player fields: `warpAngle [0..0.03141592]`, `glitchTimer [0..4.0]`, `overlayState [0..7]`, `lightState [0..3]`, `flashlightOn`, `isCutscene`, `levelId [0..6]`, `poolroomsTimeOfDay [0..1)`)
+- Create: `theback-plugin/src/main/java/com/theback/shader/WorldDayCodec.java` (pure static `int encodeWorldDay(...)`, `DecodedWorldDay decodeWorldDay(int)`, `long toPlayerTimeTicks(int worldDay, int timeOfDay)`)
+- Create: `theback-plugin/src/main/java/com/theback/shader/WorldDayShaderChannel.java` (applies `player.setPlayerTime(...)`, 20-tick self-healing heartbeat, intercepts & cancels `/time` commands targeting any `theback:*` world via `PlayerCommandPreprocessEvent` + `ServerCommandEvent`, honors `worldDayCrossVersion` from `docs/phase-0-decisions.json`)
+- Create: `theback-plugin/src/main/java/com/theback/compat/MultiPackDeliveryListener.java` (soft-depends ViaVersion `Via.getAPI().getPlayerVersion(uuid)`, pushes `[CorePack, BetterModelPack]` with `replace(false)` and distinct fixed UUIDs + lowercase SHA-1s on `PlayerJoinEvent`)
+- Test: `theback-plugin/src/test/java/com/theback/shader/WorldDayCodecTest.java`
+
+**Interfaces:**
+- Consumes: `TheBackConfig`, `BackroomsLevelId`, `docs/phase-0-decisions.json`.
+- Produces: `WorldDayShaderChannel.update(Player, Consumer<PlayerShaderState>)` and `WorldDayShaderChannel.forceSync(Player)` used by Tasks 3.3–3.5 and Phases 4–5!
+
+**Upstream References:** `project.md` §4.2, §11.2, `PLAN.md` §Shared Contracts (A).
+
+- [ ] **Step 1: Write failing test `WorldDayCodecTest.java`**
+
+```java
+package com.theback.shader;
+
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
+
+class WorldDayCodecTest {
+    @Test
+    void roundTripsAllSevenFieldsIndependently() {
+        int day = WorldDayCodec.encode(0.01570796f, 0.75f, 5, 3, true, true, 6);
+        assertTrue(day >= 0 && day <= 8_388_607);
+        var d = WorldDayCodec.decode(day);
+        assertEquals(0.01570796f, d.warpAngle(), 0.0002f);
+        assertEquals(0.75f, d.glitchTimer(), 0.05f);
+        assertEquals(5, d.overlayState());
+        assertEquals(3, d.lightState());
+        assertTrue(d.flashlightOn());
+        assertTrue(d.isCutscene());
+        assertEquals(6, d.levelId());
+    }
+
+    @Test
+    void encodesL324GreenWoolHighGlitchUpToFour() {
+        int day = WorldDayCodec.encode(0f, 3.0f, 0, 0, false, false, 6);
+        var d = WorldDayCodec.decode(day);
+        assertEquals(3.0f, d.glitchTimer(), 0.25f);
+        assertEquals(6, d.levelId());
+    }
+
+    @Test
+    void playerTimePreservesWorldTimeSeparatelyFromWorldDay() {
+        int day = WorldDayCodec.encode(0f, 0f, 2, 1, true, false, 1);
+        long ticks = WorldDayCodec.toPlayerTimeTicks(day, 6000);
+        assertEquals(day, (int) (ticks / 24000L));
+        assertEquals(6000, (int) (ticks % 24000L));
+    }
+}
+```
+
+- [ ] **Step 2: Implement `WorldDayCodec`, `PlayerShaderState`, `WorldDayShaderChannel`, and `MultiPackDeliveryListener`**
+
+Exact encoding inside `WorldDayCodec.encode(...)`:
+```java
+int warpQ = Math.clamp(Math.round((warpAngle / 0.03141592f) * 255.0f), 0, 255);
+int glitchQ = (glitchTimer <= 1.0f)
+    ? Math.clamp(Math.round(Math.max(0f, glitchTimer) * 24.0f), 0, 24)
+    : 24 + Math.clamp(Math.round(((Math.min(4.0f, glitchTimer) - 1.0f) / 3.0f) * 7.0f), 0, 7);
+return (warpQ & 0xFF)
+    | ((glitchQ & 0x1F) << 8)
+    | ((overlayState & 0x07) << 13)
+    | ((lightState & 0x03) << 16)
+    | ((flashlightOn ? 1 : 0) << 18)
+    | ((isCutscene ? 1 : 0) << 19)
+    | ((levelId & 0x07) << 20);
+```
+In `WorldDayShaderChannel`:
+- Overworld (`levelId == 0`): call `player.resetPlayerTime()` so vanilla Overworld daylight works 100% normally!
+- Any `theback:*` world (`levelId ∈ 1..6`): `timeOfDay = (levelId == 4) ? Math.floorMod(Math.round(poolroomsTimeOfDay * 24000f), 24000) : 6000; player.setPlayerTime(WorldDayCodec.toPlayerTimeTicks(encodedDay, timeOfDay), false);`.
+- In `MultiPackDeliveryListener`: map protocol version (`>= 773` `1.21.9+` → `v1_21_9_plus`, `769..772` `1.21.4..1.21.8` → `v1_21_4_to_8`, `<= 768` `1.21.0..1.21.3` → `Legacy` + BetterModel legacy pack if configured) and send via `player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(list).replace(false).required(config.requirePack()).build())`.
+
+- [ ] **Step 3: Run `WorldDayCodecTest` and verify PASS**
+
+Run: `cd theback-plugin; ./gradlew test --tests com.theback.shader.WorldDayCodecTest`
+Expected: PASS.
+
+- [ ] **Step 4: Commit**
+
+```powershell
+git add theback-plugin/src/main/java/com/theback/shader/ theback-plugin/src/main/java/com/theback/compat/MultiPackDeliveryListener.java theback-plugin/src/test/java/com/theback/shader/
+git commit -m "feat: implement 23-bit worldDay shader channel with /time guard and stacked multi-pack push"
+```
+
+**Task Test:** `./gradlew test --tests com.theback.shader.WorldDayCodecTest` exits `0`.
+
+**Task Review Checklist:**
+- [ ] `worldDay` never exceeds 23 bits (`<= 8,388,607`).
+- [ ] Overworld players call `resetPlayerTime()` (never trapped on fake time in Overworld!).
+- [ ] `/time` commands in any `theback:*` world are blocked AND a 20-tick heartbeat re-asserts `setPlayerTime`.
+- [ ] `MultiPackDeliveryListener` uses `replace(false)` with distinct fixed UUIDs per pack.
+
+---
+
+### Task 3.2: Crash & Dupe-Safe Binary `SessionStore` + `/gimmmiemyinventoryback`
+
+**Files:**
+- Create: `theback-plugin/src/main/java/com/theback/session/SessionState.java` (`enum { ENTERING_FALL, ACTIVE, ESCAPED }`)
+- Create: `theback-plugin/src/main/java/com/theback/session/InventorySnapshot.java` (`byte[]` binary serialization via Paper `ItemStack.serializeAsBytes()` / `deserializeBytes()` for `main[36]`, `armor[4]`, `offhand[1]`, `extraContents`, `level`, `exp`, `health`, `foodLevel`, `saturation`)
+- Create: `theback-plugin/src/main/java/com/theback/session/PlayerSession.java`
+- Create: `theback-plugin/src/main/java/com/theback/session/SessionStore.java` (atomic file save `sessions/<uuid>.bin.tmp` → `Files.move(..., ATOMIC_MOVE, REPLACE_EXISTING)`, in-memory map hydrated on boot)
+- Create: `theback-plugin/src/main/java/com/theback/command/GimmeMyInventoryBackCommand.java` (fixes upstream's early-`return` bug so ALL targets in selector receive their saved inventory!)
+- Test: `theback-plugin/src/test/java/com/theback/session/SessionStoreTest.java`
+
+**Interfaces:**
+- Consumes: Plugin data folder (`plugins/TheBack/sessions/`).
+- Produces:
+  - `boolean stashIfAbsent(UUID, InventorySnapshot, SessionState)` (idempotent — NEVER overwrites an existing Overworld backup if player re-enters or restarts!)
+  - `Optional<PlayerSession> get(UUID)`
+  - `void markState(UUID, SessionState)`
+  - `Optional<InventorySnapshot> consumeAndRemove(UUID)` (called ONLY *after* confirmed Overworld teleport!)
+
+**Upstream References:** `PlayerComponent.java:365-390` (upstream armor/offhand overwrite bug), `GimmeMyInventoryBack.java:28-36`, `project.md` §7.3, §12.
+
+- [ ] **Step 1: Write failing test `SessionStoreTest.java`**
+
+Assert (using temp dir, pure binary payloads without needing full CraftBukkit server):
+1. Round-trip preserves `main`, `armor`, AND `offhand` separately (explicit regression test for upstream's armor-overwrites-offhand bug!).
+2. Calling `stashIfAbsent` a second time for an already `ACTIVE` UUID does NOT overwrite the original Overworld backup (prevents wiping saved items on L0 re-entry / `stuck_in_the_backrooms`!).
+3. Reloading a fresh `SessionStore` instance from the same directory restores all `ACTIVE` and `ENTERING_FALL` sessions identically (simulating server crash/restart!).
+4. `consumeAndRemove(uuid)` returns the snapshot once and deletes the backing `.bin` file atomically; a second call returns `Optional.empty()` (zero duplication!).
+
+- [ ] **Step 2: Implement `SessionState`, `InventorySnapshot`, `PlayerSession`, `SessionStore`, and `GimmeMyInventoryBackCommand`**
+
+Critical lifecycle rules:
+- **Quit in Backrooms:** Do NOT restore inventory or delete session! Leave session `ACTIVE` on disk; on rejoin in a `theback:*` world, player resumes seamlessly.
+- **Quit during `ENTERING_FALL`:** On rejoin, cleanly complete placement at Level 0 `(1.5, 22, 1.5)`, `SURVIVAL`, grant `flashlight_off`, transition session to `ACTIVE`.
+- **Server shutdown (`onDisable`):** Flush all dirty sessions atomically; NEVER dump Overworld items onto players still inside Backrooms.
+- **Escape (`InfGrass → Overworld` or `/spb leave`):** Check `stuck_in_the_backrooms` FIRST; if false, teleport to Overworld FIRST, verify `player.getWorld().getEnvironment() == NORMAL`, THEN call `consumeAndRemove(uuid)` and restore `main`, `armor`, `offhand`, `exp`, `health`, `food`!
+
+- [ ] **Step 3: Run `SessionStoreTest` and verify PASS**
+
+Run: `cd theback-plugin; ./gradlew test --tests com.theback.session.SessionStoreTest`
+Expected: PASS.
+
+- [ ] **Step 4: Commit**
+
+```powershell
+git add theback-plugin/src/main/java/com/theback/session/ theback-plugin/src/main/java/com/theback/command/GimmeMyInventoryBackCommand.java theback-plugin/src/test/java/com/theback/session/
+git commit -m "feat: implement atomic binary SessionStore and multi-target /gimmmiemyinventoryback"
+```
+
+**Task Test:** `./gradlew test --tests com.theback.session.SessionStoreTest` exits `0`.
+
+**Task Review Checklist:**
+- [ ] `armor` and `offhand` are serialized under distinct fields (never overwritten).
+- [ ] Atomic rename (`.tmp` → `.bin`) prevents partial writes on crash.
+- [ ] `/gimmmiemyinventoryback` loops over ALL target players (does not `return 1` on the first player).
+
+---
+
+### Task 3.3: 4-Phase Level 0 Fall Cutscene (`cameraRotZ`-as-Yaw) & `/casttothebackrooms`
+
+**Files:**
+- Create: `theback-plugin/src/main/java/com/theback/cutscene/CutsceneEasing.java` (`easeInSine(t) = 1 - cos(t * PI / 2)`, `easeInOutSine(t) = -(cos(PI * t) - 1) / 2`, `easeInOutQuad(t)`, `sampleFrame(int tick)` exact math!)
+- Create: `theback-plugin/src/main/java/com/theback/cutscene/CutsceneManager.java` (suffocation detector in Overworld + 4-phase server spectator camera rail + vanilla Unicode blackScreen Title fallback + Iris `worldDay` `isCutscene`/`overlayState` sync!)
+- Create: `theback-plugin/src/main/java/com/theback/command/CastToTheBackroomsCommand.java`
+- Test: `theback-plugin/src/test/java/com/theback/cutscene/CutsceneTimelineTest.java`
+
+**Interfaces:**
+- Consumes: `SessionStore`, `WorldDayShaderChannel`, `LevelManager`, `BackroomsItems` (or flashlight factory).
+- Produces: `CutsceneManager.isInCutscene(UUID)`, `CutsceneManager.startFallCutscene(Player)`, `CutsceneManager.triggerCastToBackrooms(Player)`.
+
+**Upstream References:** `PlayerComponent.java:537-568`, `CutsceneManager.java:56-277`, `GameRendererMixin.java:70-74`, `TitleText.java:16-50`, `CastToTheBackroomsCommand.java:32-55`, `project.md` §10.1.
+
+- [ ] **Step 1: Write failing test `CutsceneTimelineTest.java`**
+
+Assert exact camera frames sampled from `CutsceneEasing`:
+1. Fall tick `0`: pos `(0.5, 220.0, 0.5)`, pitch `80.0`, `rotY = 0.0`, `cameraRotZ = 20.0` → **effective yaw `20.0°`**.
+2. Fall tick `70` (midpoint): pitch `60.0`, `rotY = 60.0`, `cameraRotZ = -20.0` → **effective yaw `40.0°`**.
+3. Fall tick `140` (end): pos `(0.5, 27.0, 0.5)`, pitch `110.0`, `rotY = 120.0`, `cameraRotZ = 0.0` → **effective yaw `120.0°`**.
+4. Phase 3 (`BackroomsBySP`) camera: pos `(3.0, 21.0, 1.5)`, pitch `83.0`, **effective yaw `5.0 + 100.0 = 105.0°`**!
+
+- [ ] **Step 2: Implement `CutsceneEasing`, `CutsceneManager`, and `CastToTheBackroomsCommand`**
+
+Exact tick-by-tick sequence in `CutsceneManager`:
+- **Suffocation detector (Overworld only, `!isInCutscene(uuid)`):**
+  - Check if player eye block is solid occluding (`player.getEyeLocation().getBlock().getType().isOccluding()` — same as MC `isInsideWall()`).
+  - Increment `suffocationTicks`:
+    - `== 1`: play personal `theback:glitch` (`vol=1.0f, pitch=1.0f`).
+    - `== 40`: stash Overworld inventory into `SessionStore(ENTERING_FALL)`, clear inventory, reset `suffocationTicks = 0`, call `startFallCutscene(player)`.
+  - If player leaves wall before `40`: send `player.stopSound(SoundStop.named(Key.key("theback:glitch")))` and reset `suffocationTicks = 0`.
+- **`startFallCutscene(player)` (server-tick driven, zero unmanaged `ScheduledExecutorService` threads!):**
+  - Teleport player to `theback:level0` `(1.5, 22.0, 1.5)`, velocity `0`, spawn invisible `ItemDisplay` camera rail (`persistent=false, teleportDuration=1`), set player `GameMode.SPECTATOR` + `player.setSpectatorTarget(cameraRail)`. Cancel `PlayerStopSpectatingEntityEvent` & `PlayerStartSpectatingEntityEvent` while `isInCutscene(uuid)`.
+  - Set `worldDay` `isCutscene = true, overlayState = 1 (blackScreen)` + send vanilla Unicode black-screen Title (`\uE000`, font `theback:overlays`).
+  - **Tick `0..57` (`2900ms` Phase 1 pause):** Black screen (`60t` = `3000ms`), stop all sounds.
+  - **Tick `58` (Phase 2 start — `Fall`, `140t` = `7000ms`):** Clear black screen (`overlayState = 0`), play `theback:falling` (`vol=1.0f, pitch=1.0f`), place camera rail at `(1.5, 300.0, 1.5, yaw=0, pitch=90)`.
+  - **Ticks `59..198` (`i = 0..139`):** Teleport camera rail each tick to `(0.5, y(i), 0.5)` with `yaw = rotY(i) + cameraRotZ(i)` and `pitch = rotX(i)` (Paper `teleport_duration = 1` smoothly interpolates 20Hz → client frame rate!).
+  - **Tick `199` (Phase 2 end → Phase 3 impact black screen, `50t` = `2500ms`):** Set `overlayState = 1` + vanilla `\uE000` black screen, stop sounds, snap camera rail to `(3.0, 21.0, 1.5, yaw=15f, pitch=90f)`.
+  - **Tick `249` (Phase 3 title card, `100t` = `5000ms`):** Clear black screen, snap camera rail to `(3.0, 21.0, 1.5, yaw=105f, pitch=83f)` (`5° + 100°`!), send Adventure Title: main `"The Backrooms"` (`NamedTextColor.WHITE`), subtitle `"A Mod By "` (`WHITE`) + `"SpacePotato"` (`GOLD`), times `(fadeIn=0ms, stay=5000ms, fadeOut=0ms)`.
+  - **Tick `349` (Phase 4 reset, `40t` = `2000ms`):** Set `overlayState = 1` + vanilla `\uE000` black screen; remove camera rail, set `GameMode.SURVIVAL`, teleport to `(1.5, 22.0, 1.5)`, grant `flashlight_off` in slot 0, mark `SessionStore` `ACTIVE`.
+  - **Tick `389`:** Clear `isCutscene = false, overlayState = 0`, remove cutscene lock.
+- **`/casttothebackrooms <targets>`:** Using Paper's Bukkit scheduler (NOT raw threads!), at `200t` (`10,000ms`): enable noclip (`SPECTATOR` / no-gravity visual shake) + play `theback:noescape` (`1.0, 1.0`); at `206t` (`10,300ms`): trigger `startFallCutscene(target)`!
+
+- [ ] **Step 3: Run `CutsceneTimelineTest` and verify PASS**
+
+Run: `cd theback-plugin; ./gradlew test --tests com.theback.cutscene.CutsceneTimelineTest`
+Expected: PASS.
+
+- [ ] **Step 4: Commit**
+
+```powershell
+git add theback-plugin/src/main/java/com/theback/cutscene/ theback-plugin/src/main/java/com/theback/command/CastToTheBackroomsCommand.java theback-plugin/src/test/java/com/theback/cutscene/
+git commit -m "feat: implement exact 4-phase Level 0 Fall Cutscene and /casttothebackrooms"
+```
+
+**Task Test:** `./gradlew test --tests com.theback.cutscene.CutsceneTimelineTest` exits `0`.
+
+**Task Review Checklist:**
+- [ ] `cameraRotZ` is added to **YAW** (never roll/pitch!), yielding `105°` yaw in Phase 3 (`BackroomsBySP`).
+- [ ] Spectator dismount/target-switch events are cancelled during cutscene.
+- [ ] Zero raw `Executors.newSingleThreadScheduledExecutor()` threads used (all scheduled on Paper main tick loop!).
+
+---
+
+### Task 3.4: NaN-Free 3D DDA `FlashlightManager`
+
+**Files:**
+- Create: `theback-plugin/src/main/java/com/theback/flashlight/FlashlightDda.java` (pure math 3D Amanatides-Woo DDA raycaster: takes `(eyeX, eyeY, eyeZ)`, `(dirX, dirY, dirZ)`, `maxDist = 25.0`, `Predicate<BlockPos> isOpaque`, `Predicate<BlockPos> isChunkLoaded` → returns list of 1–3 air positions along beam & hit-adjacent block for `LightLeaseRegistry`)
+- Create: `theback-plugin/src/main/java/com/theback/flashlight/FlashlightItemFactory.java` (creates `flashlight_off` on `CARROT_ON_A_STICK` with `item_model = theback:flashlight_off` + CMD `1001`, and `flashlight_on` on `WARPED_FUNGUS_ON_A_STICK` with `item_model = theback:flashlight_on` + CMD `1002`, tagged PDC `theback:flashlight = 1`)
+- Create: `theback-plugin/src/main/java/com/theback/flashlight/FlashlightManager.java` (Right-Click + `F` `PlayerSwapHandItemsEvent` toggle, ALWAYS plays `theback:flashlight_click` `0.5f, 1.0f`, wet check in Poolrooms/InfField, `LightLeaseRegistry` updates every 2 ticks, `WorldDayShaderChannel` bit `18` sync, `forceOff(Player)` / `forceAllOffInWorld(World)` API for SkinWalker reveal & blackouts!)
+- Test: `theback-plugin/src/test/java/com/theback/flashlight/FlashlightDdaTest.java`
+
+**Interfaces:**
+- Consumes: `LightLeaseRegistry`, `WorldDayShaderChannel`, `CutsceneManager`, `BackroomsLevelId`, `TheBackConfig`.
+- Produces: `FlashlightManager.isOn(UUID)`, `forceOff(Player)`, `forceAllOff(World)`, `giveFlashlightOff(Player)` (used by Cutscene, Smiler stare dispel in Phase 5, and SkinWalker reveal/release!).
+
+**Upstream References:** `ClientWrapper.java:218-250`, `FlashlightRenderer.java:25-93`, `lang/en_us.json:169-170`, `project.md` §4.2, §8.4, §10.2.
+
+- [ ] **Step 1: Write failing test `FlashlightDdaTest.java`**
+
+Assert:
+1. Exact axis-aligned rays `(1, 0, 0)`, `(0, -1, 0)`, `(0, 0, 1)` produce ZERO `NaN`/`Infinity` coordinates and stop cleanly at the face before an opaque wall at `x = 10`.
+2. Exact integer eye coordinates `(5.0, 22.0, 5.0)` looking `-X` (`(-1, 0, 0)`) do NOT stall or step backwards!
+3. Crossing into an unloaded chunk (`isChunkLoaded == false`) terminates cleanly without touching unloaded blocks.
+4. Zero-length direction `(0, 0, 0)` returns empty without throwing.
+5. `maxDist = 25.0` never returns positions beyond 25 blocks.
+
+- [ ] **Step 2: Implement `FlashlightDda`, `FlashlightItemFactory`, and `FlashlightManager`**
+
+Exact NaN-free DDA initialization:
+```java
+double stepDistX = (Math.abs(dx) < 1e-7) ? Double.POSITIVE_INFINITY : Math.abs(1.0 / dx);
+int stepX = (dx >= 0.0) ? 1 : -1;
+double tMaxX = (Math.abs(dx) < 1e-7) ? Double.POSITIVE_INFINITY
+    : ((dx > 0.0) ? ((bx + 1.0 - eyeX) * stepDistX) : ((eyeX - bx) * stepDistX));
+```
+(Identical for Y and Z; advance whichever axis has minimum `tMax` using `<=` tie-breaking!)
+Place 2 leased lights per lit player: one near-beam light (`level=12` at ~4m or hit-1) and one impact light (`level=15` at the last air block before solid hit, or `level=11` at `12m` in open space), owned by `"flashlight:" + uuid`. Release all leases immediately on toggle OFF, quit, death, or level change.
+
+- [ ] **Step 3: Run `FlashlightDdaTest` and verify PASS**
+
+Run: `cd theback-plugin; ./gradlew test --tests com.theback.flashlight.FlashlightDdaTest`
+Expected: PASS.
+
+- [ ] **Step 4: Commit**
+
+```powershell
+git add theback-plugin/src/main/java/com/theback/flashlight/ theback-plugin/src/test/java/com/theback/flashlight/
+git commit -m "feat: implement NaN-free 3D DDA FlashlightManager with F-key swap toggle and wet refusal"
+```
+
+**Task Test:** `./gradlew test --tests com.theback.flashlight.FlashlightDdaTest` exits `0`.
+
+**Task Review Checklist:**
+- [ ] `flashlight_off` uses `CARROT_ON_A_STICK` and `flashlight_on` uses `WARPED_FUNGUS_ON_A_STICK` (distinct base IDs for Iris `heldItemId`!).
+- [ ] `theback:flashlight_click` (`0.5, 1.0`) ALWAYS plays on toggle attempt, **even in Poolrooms & Infinite Field**!
+- [ ] Wet ActionBar text matches upstream verbatim: `"Your flashlight got wet. "` + `RED("It no longer works")`.
+- [ ] Zero `NaN` on axis-aligned rays or integer coordinates.
+
+---
+
+### Task 3.5: Chunk-Section `FixtureIndex` & `FlickerEngine`
+
+**Files:**
+- Create: `theback-plugin/src/main/java/com/theback/flicker/LightState.java` (`enum { ON(0), FLICKER(1), OFF(2), BLACKOUT(3) }`)
+- Create: `theback-plugin/src/main/java/com/theback/flicker/FixtureType.java` (`FLUORESCENT`, `THIN_FLUORESCENT`, `TINY_FLUORESCENT`, `EMERGENCY_LIGHT`)
+- Create: `theback-plugin/src/main/java/com/theback/flicker/FixtureIndex.java` (indexes light fixture positions per loaded `(world, chunkX, chunkZ)` from chunk scan / `ChunkPropsStore`, computes upstream copy-chain leaders: `fluorescent` checks `north/west`, `thin` checks `north/west/down`, `tiny` no copy-chain!)
+- Create: `theback-plugin/src/main/java/com/theback/flicker/FlickerEngine.java` (per-level `LightState`, scoped tick loop only over chunks within `config` active radius of online players, `worldDay` bits `16..17`, `LIGHT_BLINK` sound on leader transition `prevOn != on` within `20m` vol `0.1f` / `15m` vol `0.2f` pitch `0.9..1.1`, `emergency_light` 4-tick redstone OFF delay!)
+- Test: `theback-plugin/src/test/java/com/theback/flicker/FlickerEngineTest.java`
+
+**Interfaces:**
+- Consumes: `CarrierRegistry`, `LightLeaseRegistry`, `WorldDayShaderChannel`, `DisplayChunkIndex`, `TheBackConfig`.
+- Produces: `FlickerEngine.setLightState(BackroomsLevelId, LightState)`, `FlickerEngine.getLightState(BackroomsLevelId)`, `FlickerEngine.getNearestLitFixture(Location, FixtureType, double maxDist)` (consumed by Phase 4 `AmbienceScheduler` for `fluorescent_light` / `fluorescent_light2` / `emergency_light_alarm` hum!).
+
+**Upstream References:** `FluorescentLightBlockEntity.java:20-153`, `ThinFluorescentLightBlockEntity.java:21-146`, `TinyFluorescentLightBlockEntity.java:21-82`, `EmergencyLightBlock.java:75-94`, `project.md` §10.3, §12.
+
+- [ ] **Step 1: Write failing test `FlickerEngineTest.java`**
+
+Assert:
+1. **Per-fixture blackout semantics (exact upstream parity):**
+   - Setting Level 0 `BLACKOUT` → `ON` with `level0-permanent-blackout-latch = true`: `FLUORESCENT` latches `blackout=true` permanently (stays unlit after `ON`!), `THIN_FLUORESCENT` goes dark during `BLACKOUT` and **turns back ON** on `ON`, `TINY_FLUORESCENT` stays **ON** throughout!
+   - Setting `level0-permanent-blackout-latch = false`: `FLUORESCENT` turns back `ON` cleanly when `ON` is restored!
+2. **Flicker rates:** `FLUORESCENT` rolls `randInt ∈ [1..5]` (inclusive); `THIN_FLUORESCENT` rolls `randInt ∈ [1..7]` (inclusive); `TINY_FLUORESCENT` never flickers!
+3. **Copy chain:** A `FLUORESCENT` fixture whose north or west neighbor is also `FLUORESCENT` copies its state and does NOT double-emit `LIGHT_BLINK` sound or duplicate `LightLeaseRegistry` lights.
+4. **Emergency light redstone:** Powering ON sets `red_light = true` immediately (`0t`); removing redstone power schedules `red_light = false` after **4 ticks** (`EmergencyLightBlock.java:81`).
+5. **Performance test:** Ticking 2,000 indexed fixtures during a `BLACKOUT` state transition finishes in **`< 5 ms`**.
+
+- [ ] **Step 2: Implement `LightState`, `FixtureType`, `FixtureIndex`, and `FlickerEngine`**
+
+- When a `FLUORESCENT` block transitions `lit ↔ unlit`, swap its `note_block` carrier state between `fluorescent_light[lit]` (`mc_Entity=100`) and `fluorescent_light[unlit]` (`mc_Entity=101`) AND acquire/release its `LightLeaseRegistry` `minecraft:light[level=15]` at `pos.down()` (only for non-copy leaders!).
+- When a `THIN_FLUORESCENT` transitions `lit ↔ unlit`, swap its `ItemDisplay` model between `lit`/`unlit` AND acquire/release its `LightLeaseRegistry` `minecraft:light[level=14]` at its air-adjacent block!
+- `TINY_FLUORESCENT` keeps its `lit` model and `LightLeaseRegistry` `level=12` permanently.
+
+- [ ] **Step 3: Run `FlickerEngineTest` and verify PASS**
+
+Run: `cd theback-plugin; ./gradlew test --tests com.theback.flicker.FlickerEngineTest`
+Expected: PASS (including `< 5 ms` transition benchmark!).
+
+- [ ] **Step 4: Commit**
+
+```powershell
+git add theback-plugin/src/main/java/com/theback/flicker/ theback-plugin/src/test/java/com/theback/flicker/
+git commit -m "feat: implement chunk-section FixtureIndex and FlickerEngine with exact per-fixture blackout parity"
+```
+
+**Task Test:** `./gradlew test --tests com.theback.flicker.FlickerEngineTest` exits `0` (including `< 5 ms` 2,000-fixture blackout benchmark).
+
+**Task Review Checklist:**
+- [ ] `FLUORESCENT` latches `blackout=true` permanently in L0 when `level0-permanent-blackout-latch=true`; `THIN_FLUORESCENT` recovers; `TINY_FLUORESCENT` ignores blackout/flicker.
+- [ ] Copy-chain followers (`north/west` for fluorescent, `north/west/down` for thin) never double-emit blink sounds or duplicate light leases.
+- [ ] `EMERGENCY_LIGHT` turns ON immediately (`0t`) and schedules OFF after exactly `4` ticks.
+
+---
+
+## Phase 3 Test Gate
+
+1. `cd theback-plugin; ./gradlew test jar verifyJarBudget` → ALL tests PASS (`WorldDayCodecTest`, `SessionStoreTest`, `CutsceneTimelineTest`, `FlashlightDdaTest`, `FlickerEngineTest`), jar `< 5 MB`.
+2. **Real `1.21.11` Vanilla Client Verification:**
+   - Suffocate in sand in Overworld → `theback:glitch` plays → at `40t` inventory stashes & clears → full 4-phase Fall Cutscene plays → Phase 3 camera faces exact `+105°` yaw with `"The Backrooms"` / `"A Mod By SpacePotato"` → wakes up at `(1.5, 22, 1.5)` holding `flashlight_off`.
+   - Press `F` and Right-Click → toggles `flashlight_off ↔ flashlight_on` with click sound and moving beam light.
+   - Quit mid-Backrooms, restart server, rejoin → still in Backrooms with Backrooms inventory; run `/spb leave` → returns to Overworld with full original main + armor + offhand inventory intact (zero duplication!).
+
+## Phase 3 Review Gate
+
+- [ ] `worldDay` bits `0..22` never drift on `/time set`, and Overworld calls `resetPlayerTime()`.
+- [ ] `SessionStore` never loses armor/offhand and never restores Overworld inventory while player is still in Backrooms.
+- [ ] Fall cutscene Phase 3 yaw is `105°` (`5° + 100°`).
+- [ ] `FlashlightDda` handles zero-axis and unloaded chunks with zero `NaN`.
+- [ ] `FlickerEngine` reproduces exact permanent L0 `fluorescent_light` latch vs temporary `thin_fluorescent_light` vs immune `tiny_fluorescent_light`, with `< 5 ms` blackout cost.

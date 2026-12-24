@@ -1,0 +1,128 @@
+# Phase 6F — Volumetrics, Shell-Raymarched 3D Grass & SSBO Boid Birds
+
+> **For agentic workers:** Load `docs/plans/PLAN.md`, `docs/phase-0-decisions.json`, `docs/plans/phase-6-shaders-index.md`, and THIS file only.
+
+**Goal:** Deliver Ingredients #7 & #10 of Found Footage: Poolrooms 150-step Bayer-dithered sun shafts (`cap 0.2`), Level 1 `Y=21.75` 100-step drifting 3D-noise ground mist (`super_noise.png`), Level 324 125-step **9 exact gas-station light cones** + ground haze + distance fog + `lightningBoltPosition.w > 0.5` raw flash bypass, flat-plane **shell-raymarched 3D windswept grass** (`InfField Y=31` green `H=1.0`, `L324 Y=65` rust `H=1.5`, zero `.gsh`!), and **SSBO boid bird flocks** (`bufferObject.1 = 131072`, fixed 32-byte `vec4` stride!).
+
+**Upstream References:** `shadows.glsl:55-68, 118-172`, `vhs/everything.fsh:10, 47-65, 171-221`, `vhs/light_cone.fsh:16-83`, `vhs/mixed.fsh:103-113`, `grass/compute/positions.comp:54-87`, `grass/grass.{vsh,fsh}`, `bird/compute/positions.comp:75-137`, `FlockManager.java:19-115`, `project.md` §11.1, §11.5 (C), §11.6 (Bugs #13, #14).
+
+---
+
+### Task 6F.1: Volumetrics (`volumetrics.glsl`: Poolrooms Sun Shafts, L1 Ground Mist, L324 9 Cones + Fog + Lightning Bypass)
+
+**Files:**
+- Create: `shaderpack/shaders/lib/volumetrics.glsl`
+- Modify: `shaderpack/shaders/deferred1.fsh` (add InfField white linear fog `(-10..90, vec3(0.8))` and L324 black linear fog `(-10..90, vec3(0.0))` skipping `depth >= 0.9999`, bypassed completely when `lightningBoltPosition.w > 0.5`!)
+
+**Interfaces:**
+- Consumes: `samplePoolroomsShadow`, `getPoolroomsLightColor`, `superNoiseTex`, `depthtex0`, `lightningBoltPosition` (`uniform vec4 lightningBoltPosition;`).
+- Produces: `vec3 applyVolumetrics(vec3 color, vec2 uv, vec3 viewPos, vec3 worldPos, int levelId, int matId, float sunsetTimer)`.
+
+- [ ] **Step 1: Implement all 3 exact volumetric raymarchers in `shaderpack/shaders/lib/volumetrics.glsl`**
+
+1. **Poolrooms 150-step Bayer sun shafts (`levelId == 4 && matId != 15 && (sunsetTimer < 0.35 || sunsetTimer > 0.60)`):**
+   - Exact 4×4 Bayer matrix `[[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]] / 16.0 - 0.5` at `uv * vec2(viewWidth, viewHeight) * 0.9`.
+   - `rayDir = normalize(playerSpacePos + ditherVal * 0.5)`.
+   - Loop `i = 0..150` (break if `dist > maxDist`): sample `shadowtex0` at `distortShadowPos(shadowProj * shadowMV * (rayDir * dist))` with `z -= 0.0001`; if lit: `brightness += 0.0002; dist += 0.01;`, else `dist += 0.2;`; cap `brightness = min(brightness, 0.2)`.
+   - Add `brightness * getPoolroomsLightColor(sunsetTimer)` in linear space (`pow(2.2)` → `pow(1/2.2)`).
+2. **Level 1 `Y=21.75` 100-step 3D-noise ground mist (`levelId == 2`):**
+   - `noise3D(p)`: `OFFSET = vec2(0.1965249, 0.6546237)`, `z1 = (floor(p.z) * OFFSET + p.xz) / 5.0`, `z2 = ((floor(p.z) + 1.0) * OFFSET + p.xz) / 5.0`, `mix(tex(superNoiseTex, z1 + getGameTime() * 100.0).r, tex(superNoiseTex, z2 + getGameTime() * 100.0).r, fract(p.z))`.
+   - Sphere-trace `d = p.y - 21.75` until inside (`d < 0.001`), then step `+0.1` accumulating `fog += 0.001 * noise3D(p)` until `travDist > worldDepth || travDist > 50.0 || fog >= 1.0 || p.y < 20.5`.
+   - Blend `mix(color, vec3(0.8), fog)`.
+3. **Level 324 125-step 9 Gas-Station Cones & Ground Haze (`levelId == 6 && cameraPosition.y > 40.0`):**
+   - Exact 9 cone apexes (`const vec3 CONES[9]`):
+     - Canopy (6): `(10.5, 71.5, 13.5)`, `(10.5, 71.5, 21.5)`, `(22.5, 71.5, 5.5)`, `(10.5, 71.5, 5.5)`, `(22.5, 71.5, 13.5)`, `(22.5, 71.5, 21.5)`
+     - Storefront (3): `(31.5, 70.5, 23.5)`, `(31.5, 70.5, 13.5)`, `(31.5, 70.5, 3.5)`
+   - Loop `i = 0..124` (`step = 0.2`, break if `travDist > depthDist || rayPos.y < 64.0`):
+     - For each of 9 cones: if `cone.y > ditherPos.y` and `r < R` where `r = length(cone.xz - ditherPos.xz)`, `R = (cone.y - ditherPos.y) * 0.5`: `acc += vec3(0.015) * pow(0.1, r / R)`.
+     - Ground haze: if `rayPos.y < 66.0 && length(rayPos.xz - vec2(13.0, 12.0)) < 20.0`: `acc += vec3(0.005) * ((66.0 - rayPos.y) * 0.5)`.
+   - Add `acc` to `color`.
+
+**Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` with `volumetrics.glsl` and `deferred1.fsh` passing `glslangValidator`.
+
+**Task Review Checklist:**
+- [ ] Poolrooms sun shafts cap at `0.2`, use exact 4×4 Bayer dither, and run only when `sunsetTimer < 0.35 || sunsetTimer > 0.60`.
+- [ ] L1 ground mist uses `OFFSET = vec2(0.1965249, 0.6546237)`, `getGameTime() * 100.0`, `Y = 21.75`, max `50m`.
+- [ ] L324 9 gas-station cones match exact upstream coordinates (6 canopy `Y=71.5`, 3 storefront `Y=70.5`) and `lightningBoltPosition.w > 0.5` bypasses distance fog cleanly.
+
+---
+
+### Task 6F.2: Shell-Raymarched 3D Grass (`grass_shells.glsl`), SSBO Boid Birds (`birds.glsl`, `composite2.csh`) & `composite2.fsh`
+
+**Files:**
+- Create: `shaderpack/shaders/lib/grass_shells.glsl` (zero `.gsh`! Works identically on GL 4.3 Cinema & GL 4.1 Compat!)
+- Create: `shaderpack/shaders/lib/birds.glsl` (fixed **32-byte `vec4` stride** `BirdData`, fixing Bug #13!)
+- Create: `shaderpack/shaders/composite2.csh` (GL 4.3 boid simulation on `bufferObject.1 = 131072`: 4096 birds across 4 flocks wrapped within 100m of player at `Y ∈ [50, 60]`, exact cohesion `1.0`, separation `-0.7`, alignment `1.0` using **neighbor's rotation** fixing upstream quirk, speed `0.01` InfField / `0.03` L324!)
+- Create: `shaderpack/shaders/composite2.{vsh,fsh}` (runs Volumetrics + Shell 3D Grass + Boid Bird projection!)
+
+**Interfaces:**
+- Consumes: `colortex0`, `depthtex0`, `colortex4.b` (`handMask`), `puddleNoiseTex`, `bufferObject.1` (`layout(std430, binding = 1)`), `WorldDayState`.
+- Produces: Complete volumetrics + dense 3D grass + swooping boid flocks in `colortex0`.
+
+- [ ] **Step 1: Implement `shaderpack/shaders/lib/grass_shells.glsl` (exact upstream wind, height & L324 mask, fixing Bug #14!)**
+
+- Active ONLY when `(levelId == 5 || levelId == 6) && handMask < 0.5`:
+  - `groundY = (levelId == 5) ? 31.0 : 65.0;`
+  - `grassH  = (levelId == 5) ? 1.0  : 1.5;`
+  - `windStr = (levelId == 5) ? 1.0  : 1.5;`
+- Intersect view ray `worldRayDir` from `cameraPosition` with horizontal slab `y ∈ [groundY, groundY + grassH]`. Skip if ray never enters slab, intersection is behind `depthDist`, or `length(hitXZ - cameraPosition.xz) >= 90.0` (exact single camera subtraction — fixing Bug #14b!).
+- Step top-down across `#define GRASS_SHELLS 32` (`32` Cinema / `16` High / `8` Medium/Compat):
+  - At slice `h ∈ (1.0 .. 0.0]`, compute exact `pXZ = cameraPosition.xz + worldRayDir.xz * tSlice`.
+  - **L324 road & gas-station exclusion (`levelId == 6`):** skip if `(mod(pXZ.x, 1000.0) < 8.0) || (pXZ.z > 0.0 && pXZ.z < 27.0 && pXZ.x > 8.0 && pXZ.x < 56.0)`.
+  - Exact upstream wind & height modulation (`puddleNoiseTex`):
+    - `wind = texture(puddleNoiseTex, pXZ * 0.03 + getGameTime() * 100.0).r - 0.3;`
+    - `pAdv = pXZ + 2.0 * h * h * (wind * windStr) * grassH;`
+    - `hMod = clamp(texture(puddleNoiseTex, pXZ * 0.1).r * texture(puddleNoiseTex, pXZ * 0.01).r, 0.0, 1.0);`
+    - `hMod = clamp(2.5 * (hMod - 0.5) + 0.5, 0.2, 1.0);`
+  - Evaluate dense Voronoi/grid blade mask (`cell = floor(pAdv * 7.0)`, tapered blade width `(1.0 - h) * 0.42`, per-blade height `0.35 + 0.65 * hash12(cell) * hMod`).
+  - First hit where `bladeHeight >= h`: shade with exact upstream vertical gradient + AO:
+    - InfField: `mix(vec3(0.0, 0.3, 0.0), vec3(0.48, 0.56, 0.0), h) * clamp(h, 0.2, 1.0)` + distance fog `linearFog(-10..90, vec3(0.8))`!
+    - L324: `mix(vec3(0.3, 0.2, 0.1), vec3(0.32, 0.16, 0.0), h) * clamp(h, 0.2, 1.0)` + distance fog `linearFog(-10..90, vec3(0.0))` (bypassed on lightning!).
+
+- [ ] **Step 2: Implement `composite2.csh` & `birds.glsl` (strictly 32-byte `vec4` stride!)**
+
+```glsl
+// FIXED Bug #13: strictly 32-byte std430 stride (2 x vec4, NEVER vec3!)
+struct BirdData {
+    vec4 posAndFlock; // xyz = world pos, w = flock index
+    vec4 rotAndSeed;  // xyz = normalized heading, w = seed
+};
+
+layout(std430, binding = 1) buffer BirdBuffer {
+    BirdData birds[4096];
+};
+```
+In `composite2.csh` (`layout(local_size_x = 64) in;`, dispatched `64 × 1 × 1` when `levelId == 5 || levelId == 6`): initialize uninitialized birds (`rotAndSeed.w == 0.0`) around 4 drifting flock centers at `Y ∈ [50..60]` within `100m` of `cameraPosition.xz`; evaluate neighbor cohesion (`1.0`), separation (`-0.7`), alignment (`1.0` using `other.rotAndSeed.xyz`!), flock pull (`* 0.01`), `mix(..., 0.6)`, advance `* 0.01` (`0.03` in L324).
+In `composite2.fsh`: project nearby visible flock birds (or procedural sky-flock silhouette on GL 4.1 Compat!) onto sky pixels (`depth >= 0.9999`) as crisp dark silhouettes (`vec3(0.0)` InfField / `vec3(0.3)` L324) before distance fog!
+
+- [ ] **Step 3: Compile check & live Iris `1.21.11` verification (`R` reload)**
+
+Run: `pwsh -File tools/glsl-matrix-check.ps1`
+Verify live across Poolrooms (sun shafts!), Level 1 (`Y=21.75` drifting white ground mist!), Infinite Field (lush green swaying 3D grass + white horizon fog + swooping birds!), and Level 324 (9 glowing gas-station cones + ground haze + rust 3D grass stopping cleanly at road & gas station + dramatic white lightning flash bypassing black fog!).
+
+- [ ] **Step 4: Commit**
+
+```powershell
+git add shaderpack/shaders/lib/volumetrics.glsl shaderpack/shaders/lib/grass_shells.glsl shaderpack/shaders/lib/birds.glsl shaderpack/shaders/composite2.* shaderpack/shaders/deferred1.fsh
+git commit -m "feat(shaders): implement Phase 6F volumetrics, 9 L324 cones, shell 3D grass, and 32B-aligned boid birds"
+```
+
+**Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` AND real Iris `1.21.11` live `R` reload confirms Poolrooms shafts, L1 mist, InfField grass+birds, and L324 9 cones + rust grass + lightning flash.
+
+**Task Review Checklist:**
+- [ ] `BirdData` uses `vec4` fields (32 bytes per bird, `4096 × 32 = 131,072` bytes matching `bufferObject.1 = 131072`, fixing Bug #13!).
+- [ ] Zero `.gsh` geometry shaders used anywhere.
+- [ ] Grass uses single `cameraPosition.xz` subtraction and `pi = 3.14159265` (fixing Bug #14!).
+- [ ] L324 rust grass excludes both road (`mod(x, 1000) < 8`) and gas station (`x ∈ (8, 56), z ∈ (0, 27)`).
+
+---
+
+## Phase 6F Test Gate
+
+1. `pwsh -File tools/glsl-matrix-check.ps1` → exits `0` (`0 errors, 0 warnings`).
+2. Live Iris `1.21.11` (`R` reload, `-Dshaders.debug.save=true`) across Poolrooms, L1, InfField, and L324 → zero log errors.
+
+## Phase 6F Review Gate
+
+- [ ] Real Iris `1.21.11` screenshots confirm Poolrooms sun shafts, L1 ground mist, InfField green 3D grass + swooping birds, and L324 9 gas-station cones + rust grass + lightning flash bypass.
+- [ ] Frame rate on Sodium + Iris stays smooth (`>= 60 FPS` on Cinema 32-shell grass).

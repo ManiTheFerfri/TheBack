@@ -1,0 +1,237 @@
+# TheBack Implementation Plan — Master Index
+
+> **For agentic workers:** Execute one phase file at a time (or one shader slice `6A–6H` at a time). Load **only** `docs/plans/PLAN.md`, `docs/phase-0-decisions.json` (once created in Phase 0), and the single active `docs/plans/phase-*.md` file so context stays focused and mistake-free. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Rebuild SpacePotatoee's *SP-Backrooms Revamped / Minecraft Backrooms Found Footage* (`spb-revamped` v1.1.8, Fabric 1.20.1) 1:1 as **TheBack** — a zero-client-mod **Paper** server plugin (Java 25), a multi-version **resource pack** (74 blocks, 333 states, LabPBR 1.3, 65 sound events / 143 `.ogg`s, BetterModel rigs), and an optional live-reloading **Iris 1.21.11 Core-Profile shader pack** (`Cinema GL4.3` + `Compat GL4.1`).
+
+**Architecture:** Clean, direct, idiomatic Java 25 (Paper plugin with zero DI frameworks or boilerplate abstractions), Node 24 build/validation scripts driven by a single `resourcepack/carrier-manifest.json` source of truth, a Caffeine-cached virtual `MacroCell` (`80×80`) worldgen engine, server-authoritative gameplay/IK/audio/entity systems, and a modular Core-Profile GLSL Iris shader pack driven by a 23-bit `worldDay` channel.
+
+**Tech Stack:** Java 25.0.2 LTS, Gradle (Kotlin DSL), Paper (`26.3/26.4` or `1.21.11` — locked in Phase 0), Caffeine, JOML, JUnit 5, Node v24.22.1, BetterModel `3.7+`, ViaVersion `5.13.2+` / ViaBackwards `v5.x`, Iris + Sodium (`1.21.11` OpenGL 4.3 / 4.1), Khronos `glslangValidator` (`.tools/glslangValidator.exe`), optional Simple Voice Chat API.
+
+**Spec:** [`project.md`](../../project.md) (v2.0, audited against `upstream/` @ `0c46c8301fc512c318ac93e23b669355b7d4b180` and Iris `1.21.11` source).
+
+---
+
+## Global Constraints (Apply to EVERY Task & Phase)
+
+1. **Sole Upstream Truth:** Verify all formulas, NBT blockstates, VoxelShapes, entity AI, IK constants, audio clips, and GLSL math against `upstream/` (`SpacePotatoee/MinecraftFoundFootage` @ `0c46c83`). Zero code or assets from any prior rewrite (`LiteBedrock` / `LiteBackrooms`) may enter the repo.
+2. **Local Environment (Windows):**
+   - Workspace root: `c:\Users\Mani\Desktop\TheBack`
+   - Installed: **Java 25.0.2 LTS**, **Node v24.22.1**
+   - `glslangValidator`: installed to `.tools/glslangValidator.exe` in Phase 0 Task 0.1 (gitignored).
+   - Live test client: Prism Launcher / Modrinth App running Fabric `1.21.11` + Sodium + Iris launched with `-Dshaders.debug.save=true`.
+   - Proxy: if GitHub / Maven / download requests time out, pass `http://127.0.0.1:10808` (for `git`: `git -c http.proxy=http://127.0.0.1:10808 ...`; for PowerShell `Invoke-WebRequest`: `-Proxy http://127.0.0.1:10808`; for Gradle: `-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=10808`).
+3. **Git Commit Hygiene (STRICT):**
+   - Author & Committer MUST be strictly `Mani Keikhosravi <darkking7055@gmail.com>`.
+   - **Zero** AI co-author trailers (`Co-authored-by:`), zero AI attribution lines in commit messages.
+   - Commit at the end of every completed task once its Task Test and Task Review Checklist pass.
+4. **License & Attribution:** Comply with **`GPL-3.0`** (stricter of `upstream/LICENSE` `GPL-3.0` vs `fabric.mod.json` `LGPL-3.0-only`). Credit **SpacePotato** (*SpacePotatoee*), **Herr Chaos**, and **MetaOne** in `LICENSE`, `plugin.yml`, `pack.mcmeta`, `shaders.properties`, and `README.md`.
+5. **Code Simplicity:** Keep the codebase clean, direct, and NOT overengineered — no DI frameworks (no Guice/Spring), no unnecessary interface-for-one-impl layers, no speculative abstractions.
+6. **Artifact Size Budgets (1:1 Fidelity First):**
+   - Plugin jar (`theback-plugin`): **`< 5 MB`** (bundles ONLY `data/spb-revamped/structures/` `2.57 MiB` + `crate_loot_table.json` + `carrier-manifest.json` + `sound-durations.json` + datapack JSONs).
+   - Each Core RP zip (`v1_21_9_plus`, `v1_21_4_to_8`, `Legacy`): **`<= 150 MB`** (vanilla cap `250 MB`; aggressive compression is strictly post-Phase 8).
+   - Each Shader zip (`Cinema-GL43`, `Compat-GL41`): **`< 15 MB`**.
+7. **Zero Overworld Pollution:** Never hijack common Overworld vanilla blocks (`barrel`, `diorite_stairs`, `iron_bars`, `sea_lantern`, `white_concrete`, `red_carpet`, `green_carpet`, etc.). Allocate `note_block` carriers **ONLY** from the **`1,150` states common to `1.21.x` and `26.x`** (23 instruments × 25 notes × 2 powered) — **NEVER** use the `26.1+` copper instruments (`trumpet`, `trumpet_exposed`, `trumpet_weathered`, `trumpet_oxidized`).
+8. **RNG Precision Rule:** Never conflate:
+   - Minecraft `Random.nextBetween(min, max)` → **BOTH endpoints inclusive** (`min + rng.nextInt(max - min + 1)`).
+   - Java `java.util.Random.nextInt(origin, bound)` → **origin inclusive, bound EXCLUSIVE** (`origin + rng.nextInt(bound - origin)`).
+9. **Inverted Maze Compass Rule:** In all 3 maze generators (`Level0`, `Level1`, `Poolrooms`), **`North (bit 3, 0b1000) = +Z`**, **`West (bit 2, 0b0100) = +X`**, **`South (bit 1, 0b0010) = -Z`**, **`East (bit 0, 0b0001) = -X`**. Never "fix" this to standard Minecraft compass directions!
+10. **LabPBR 1.3 Channel Rule:** Height/POM goes ONLY in **`_n.png` alpha** (`0..255`). Emissive goes ONLY in **`_s.png` alpha** (`0..254` emissive strength; **`255` = NO emission**).
+11. **Iris Core-Profile GLSL Rule:**
+    - Cinema pack: `#version 430 core` on EVERY `.vsh`/`.fsh`/`.csh`.
+    - Compat pack: `#version 410 core` on EVERY `.vsh`/`.fsh` (ZERO `.csh`, ZERO SSBOs, ZERO `image3D`, ZERO `.gsh`).
+    - ZERO legacy attributes/builtins (`gl_Vertex`, `gl_ModelViewMatrix`, `gl_MultiTexCoord0`, `ftransform()`, `gl_FragColor`).
+    - ZERO invented effects: **NO** CRT scanlines, **NO** VHS tracking bars, **NO** dark vignette, **NO** idle pixelation (optional shader settings for those must default `OFF`).
+    - Every shader pass must compile with **zero errors and zero warnings** in `.tools/glslangValidator.exe` AND load cleanly in real Iris `1.21.11` (`-Dshaders.debug.save=true`).
+12. **Fail Closed:** Reject unknown NBT blockstates, duplicate carriers, missing sound keys, missing parity reference snapshots, or shader compiler warnings at build/test time.
+
+---
+
+## Phase Dependency Graph & Plan File Map
+
+```mermaid
+flowchart TD
+    P0["Phase 0: Feasibility Spikes & Decisions"] --> P1["Phase 1: Scaffold, Datapack, Manifest & RP"]
+    P1 --> P2["Phase 2: Virtual MacroCell Worldgen & Parity"]
+    P2 --> P3["Phase 3: Sessions, Cutscene, Flashlight & Flicker"]
+    P3 --> P4["Phase 4: Mechanics, Audio, Events & Transitions"]
+    P4 --> P5["Phase 5: Entities, FABRIK IK & Optional SVC"]
+    P1 --> P6A["Phase 6A: Shader Skeleton & worldDay"]
+    P3 --> P6C["Phase 6C: Voxelization, SSBO & Deferred Lights"]
+    P6A --> P6B["Phase 6B: Multi-Block PBR & 75-Step POM"]
+    P6B --> P6C
+    P6C --> P6D["Phase 6D: Poolrooms Sky, Shadows & Water"]
+    P6D --> P6E["Phase 6E: Puddles (20x HDR), Glossy SSR & SSAO"]
+    P6E --> P6F["Phase 6F: Volumetrics, 3D Grass & Boid Birds"]
+    P6F --> P6G["Phase 6G: Bloom, Motion Blur, VHS, Warp & Glitch"]
+    P6G --> P6H["Phase 6H: Compat GL4.1 & Visual QA Matrix"]
+    P5 --> P7["Phase 7: Cross-Version & Multi-Player Hardening"]
+    P6H --> P7
+    P7 --> P8["Phase 8: Release Packaging & Documentation"]
+```
+
+| Phase | Plan File | Primary Deliverable |
+|---|---|---|
+| **0** | [`phase-0-feasibility-spikes.md`](phase-0-feasibility-spikes.md) | `.tools/glslangValidator.exe`, live spikes, locked `docs/phase-0-decisions.json` + proof screenshots |
+| **1** | [`phase-1-scaffold-datapack-resourcepack.md`](phase-1-scaffold-datapack-resourcepack.md) | Gradle scaffold, `datapack/`, `carrier-manifest.json` (74 blocks / 333 states), LabPBR 1.3, 3 RP zips, `.bbmodel` rigs, `sounds.json` + `sound-durations.json` |
+| **2** | [`phase-2-worldgen-dimensions-parity.md`](phase-2-worldgen-dimensions-parity.md) | `TheBackConfig`, `CarrierRegistry`, NBT translator, Caffeine `MacroCell` engine, all 6 generators, `LightLeaseRegistry`, headless `SelfTest`, 120-fixture parity gate |
+| **3** | [`phase-3-sessions-cutscene-flashlight-flicker.md`](phase-3-sessions-cutscene-flashlight-flicker.md) | Binary `SessionStore`, 4-phase Fall Cutscene (`cameraRotZ`=yaw), NaN-free DDA `FlashlightManager`, chunk-section `FlickerEngine` |
+| **4** | [`phase-4-mechanics-audio-events-transitions.md`](phase-4-mechanics-audio-events-transitions.md) | Stamina + `ContinuedSprintFix`, no-jump, footsteps, virtual `wooden_crate`, `AmbienceScheduler`, all 12 events, all 9 transitions + L324 wool + death/`youCantEscape` |
+| **5** | [`phase-5-entities-ik-svc.md`](phase-5-entities-ik-svc.md) | Server-side FABRIK (`TargetReaching`/`BendReaching`), SkinWalker (NPC + BetterModel + 6 goals + jumpscare/taunts), Smiler (`Billboard.VERTICAL` + 30t/20t frames), Walker (26-ray + 6-leg 9-ray IK), optional SVC (`0.8×` PCM pitch-down) |
+| **6 Index** | [`phase-6-shaders-index.md`](phase-6-shaders-index.md) | Shared GLSL/framebuffer/uniform contract across slices 6A–6H |
+| **6A** | [`phase-6a-shader-skeleton.md`](phase-6a-shader-skeleton.md) | Core-profile skeleton, `dimension.properties`, `worldDay` decoder, `gbuffers_*`, clean `final.fsh` |
+| **6B** | [`phase-6b-shader-pbr-pom.md`](phase-6b-shader-pbr-pom.md) | Multi-block world-space PBR (`mod(worldPos, Zoom)/Zoom` + `mc_midTexCoord` + `textureGrad`), 75-step POM, LabPBR 1.3 |
+| **6C** | [`phase-6c-shader-voxel-deferred-lighting.md`](phase-6c-shader-voxel-deferred-lighting.md) | `shadow.vsh` `128×64×128` 3D voxelization, `bufferObject.0` SSBO emitters, `shadowcomp.csh`, `deferred1.fsh` Point/Area + 3D DDA + dual-cone flashlight |
+| **6D** | [`phase-6d-shader-poolrooms-sky-water.md`](phase-6d-shader-poolrooms-sky-water.md) | Poolrooms `2048×2048` distorted shadowmap + 7×7 rotated PCF, 6-phase sky + clouds/sun/stars, water refraction/175-step SSR/caustics |
+| **6E** | [`phase-6e-shader-puddles-reflections-ssao.md`](phase-6e-shader-puddles-reflections-ssao.md) | L1 `Y=21` & L324 `Y=1`/`Y=65` wet puddles (`20×` HDR boost), glossy block/prop SSR, normalized bilateral SSAO |
+| **6F** | [`phase-6f-shader-volumetrics-grass-birds.md`](phase-6f-shader-volumetrics-grass-birds.md) | Poolrooms 150-step sun shafts, L1 `Y=21.75` mist, L324 9 gas-station cones + haze + lightning bypass, shell-raymarched 3D grass, SSBO boid birds |
+| **6G** | [`phase-6g-shader-post-vhs-warp-glitch.md`](phase-6g-shader-post-vhs-warp-glitch.md) | 5-octave full-weight HDR bloom + diagonal CA, `1.4286×` barrel, 51-tap motion blur, YUV VHS grain/specks/chroma, L2 Z-twist warp, Smiler glitch, overlays, entity `StaticTimer` |
+| **6H** | [`phase-6h-shader-compat-gl41.md`](phase-6h-shader-compat-gl41.md) | Compat GL 4.1 pack (`#version 410 core`, zero compute/SSBO/image3D), `tools/glsl-matrix-check.sh`, dual-zip build, signed-off Visual QA Matrix |
+| **7** | [`phase-7-cross-version-hardening.md`](phase-7-cross-version-hardening.md) | ViaVersion/ViaBackwards verification (`1.21.1`, `1.21.4`, `1.21.11`, `26.x`), 20-player stress/load tests, pack-reject & restart hardening |
+| **8** | [`phase-8-release-packaging.md`](phase-8-release-packaging.md) | Reproducible `build.ps1` / `build.sh`, GPL-3.0 compliance audit, `README.md`, player & operator guides, clean-deploy gate |
+
+---
+
+## Phase 0 Decision Switches (`docs/phase-0-decisions.json`)
+
+Phase 0 empirically resolves **6 architectural switches** and writes them to `docs/phase-0-decisions.json`. Every downstream phase checks this file instead of guessing:
+
+```json
+{
+  "paperTarget": "26.4 | 26.3 | 1.21.11",
+  "datapackFormat": [129, 0],
+  "paperLightPropagation": "API_SET_BLOCK_DATA | PAPER_NMS_ENGINE",
+  "worldDayCrossVersion": "NATIVE_WORLDDAY | FALLBACK_WORLDTIME_NON_SUNLIT",
+  "irisCustomTextureMode": "CUSTOM_TEXTURE_NAMED | TEXTURE_STAGE_COLORTEX",
+  "upstreamNormalHandedness": "OPENGL_PLUS_Y | DIRECTX_MINUS_Y",
+  "betterModelLegacySupport": "NATIVE_BETTERMODEL | GENERATED_LEGACY_OVERLAY",
+  "thinColliderBlock": "BARRIER | WAXED_COPPER_GRATE",
+  "poleColliderBlock": "BARRIER | END_ROD | LIGHTNING_ROD",
+  "decalTripwireThresholdPerChunk": 64
+}
+```
+
+### Switch Semantics
+1. **`paperTarget` (`26.3`/`26.4` vs `1.21.11`, BOTH on Java 25):**
+   - Pick **`26.4`** (or `26.3`) ONLY IF Phase 0 Spike 1 proves a real **`1.21.11` Iris client connecting via ViaBackwards `v5.x`** preserves: (a) Iris `dimension.properties` OR clean `worldDay` `levelId` fallback, (b) exact 23-bit `worldDay` values with `worldTime = 6000` locked, and (c) BetterModel `3.7+` entity displays.
+   - Otherwise pick **`1.21.11`** (Paper `1.21.11` running on Java 25) so primary `1.21.11` Iris clients connect 100% natively with zero protocol translation, while `26.x` clients connect via ViaVersion `5.13.2+`.
+2. **`irisCustomTextureMode` (`CUSTOM_TEXTURE_NAMED` vs `TEXTURE_STAGE_COLORTEX`):**
+   - Prefer `customTexture.<stage>.<sampler> = textures/<file>.png` so `colortex8..15` stay completely unused; fall back to `texture.<stage>.colortexN = textures/<file>.png` ONLY if Spike 2 finds an Iris `1.21.11` quirk with `customTexture` in `deferred`/`composite`/`final`.
+3. **`betterModelLegacySupport` (`NATIVE_BETTERMODEL` vs `GENERATED_LEGACY_OVERLAY`):**
+   - If BetterModel `3.7+` emits a working `1.21.0–1.21.3` legacy resource pack natively, serve it directly for legacy clients; otherwise Task 1.6's `resourcepack/build-bettermodel-legacy.mjs` converts BetterModel's `1.21.4+` `assets/theback_models/items/*.json` into a `pack_format: 34` `BetterModel-Legacy.zip`.
+4. **`upstreamNormalHandedness` (`OPENGL_PLUS_Y` vs `DIRECTX_MINUS_Y`):**
+   - Verified in Phase 0 by inspecting `bricks_normal.png` & `crate_normal.png` channel gradients. If DirectX (`-Y`), Task 1.4 (`pack-pbr.mjs`) inverts the `G` channel (`255 - g`) during LabPBR `_n.png` packing so OpenGL Iris receives exact `+Y` normals.
+5. **`paperLightPropagation` (`API_SET_BLOCK_DATA` vs `PAPER_NMS_ENGINE`):**
+   - Verified by measuring real `block.getLightFromBlocks()` after placing/removing `minecraft:light[level=15]` via `setBlockData(data, true)`. Use plain Paper API if light propagates cleanly; use direct Moonrise/NMS light engine check only if API leaves stale light.
+6. **`worldDayCrossVersion` (`NATIVE_WORLDDAY` vs `FALLBACK_WORLDTIME_NON_SUNLIT`):**
+   - Verified empirically across ViaVersion `5.13.2+` and ViaBackwards `v5.x`. If any hop strips `dayTime / 24000`, enable the non-sunlit `worldTime` fallback encoder for cross-version clients in Phase 3/6A.
+
+---
+
+## Shared Cross-Phase Contracts
+
+### A. `worldDay` 23-Bit Per-Player Shader Channel (Exact Bit Layout)
+Driven by `player.setPlayerTime(encodedDay * 24000L + timeOfDay, false)` on worlds with `has_fixed_time: false` and `doDaylightCycle = false`:
+- `worldTime` (`0..23999`): pinned to `6000` on L0, L1, L2, InfField, L324; smoothly encodes `sunsetTimer ∈ [0.0, 1.0) → 0..23999` on Poolrooms.
+- `worldDay` (`0 .. 8,388,607`, 23 bits):
+
+| Bits | Mask / Shift | Range | Field | Encoding |
+|---|---|---|---|---|
+| `0..7` | `(worldDay) & 255` | `0..255` | `warpAngle` | `round((warpAngle / 0.03141592) * 255.0)`; `0` when not warping |
+| `8..12` | `(worldDay >> 8) & 31` | `0..31` | `glitchTimer` | `round(clamp(glitchTimer / 4.0, 0, 1) * 31)` when L324 green wool (scale flag or `0..1.0` mapped `0..24` = `0.0..1.0`, `25..31` = `1.0..4.0` — exact piecewise decode in `worldday_decode.glsl`!) |
+| `13..15` | `(worldDay >> 13) & 7` | `0..7` | `overlayState` | `0=none`, `1=blackScreen`, `2=youCantEscape`, `3=jumpscareBlack`, `4=creepyFace1`, `5=creepyFace2`, `6=respawnEntityStatic`, `7=reserved` |
+| `16..17` | `(worldDay >> 16) & 3` | `0..3` | `lightState` | `0=ON`, `1=FLICKER`, `2=OFF`, `3=BLACKOUT` |
+| `18` | `(worldDay >> 18) & 1` | `0..1` | `flashlightOn` | `1` when player's flashlight is ON |
+| `19` | `(worldDay >> 19) & 1` | `0..1` | `isCutscene` | `1` during Level 0 Fall Cutscene |
+| `20..22` | `(worldDay >> 20) & 7` | `0..7` | `levelId` | `0=Overworld`, `1=L0`, `2=L1`, `3=L2`, `4=Poolrooms`, `5=InfField`, `6=L324`, `7=reserved` |
+
+- **Exact `glitchTimer` 5-bit encoding (preserves fine `0..1` Smiler/L2 precision AND L324 green-wool `0..4` ramp):**
+  - Encode: if `glitch <= 1.0`: `q = round(clamp(glitch, 0, 1) * 24.0)` (`0..24`, step `0.0417`); else `q = 24 + round(clamp((glitch - 1.0) / 3.0, 0, 1) * 7.0)` (`25..31`, covering `1.0..4.0`).
+  - Decode (GLSL): `float glitchTime = (q <= 24) ? (float(q) / 24.0) : (1.0 + float(q - 24) * (3.0 / 7.0));`
+- **`/time set` Guard:** Intercept and cancel `/time` commands targeting any `theback:*` world + re-assert `setPlayerTime` on every state transition, world change, and a 20-tick heartbeat!
+
+### B. `block.properties` / `mc_Entity` Material ID Allocation (Zero Collisions!)
+Resolves upstream Bug #12 (where `ceiling_light`, grass, birds, and sky all shared ID `15`) and cleanly encodes PBR zoom/depth + emitter types:
+
+| `mc_Entity` ID | Blocks / Carriers | Shader Behavior |
+|---:|---|---|
+| `15` | `pool_sky` (`tinted_glass`) | Poolrooms procedural sky (`sky.fsh`), excluded from SSAO & voxel blockers |
+| `16` | `ceiling_light` (ON) | Dedicated `ceiling_light` AreaLight emitter (does NOT collide with sky!) |
+| `18` | `pool_tiles` | Poolrooms block SSR (`Mat 18`) |
+| `19` | `emergency_light` (`red_light=true`) | Fullbright unlit + red rotating 2×Area + 1×Point emitter (`400°/s`) |
+| `20` | `emergency_light` (`red_light=false`) | White static PointLight emitter (`r=15`) |
+| `22` | `plastic` | Glossy reflection (`strength=1`, `Mat 22`) |
+| `26` | `floor_tiling` | Multi-block PBR (`zoom=8.0, depth=0.37, height=true`) + glossy SSR |
+| `100` | `fluorescent_light` (`on=true, blackout=false`) | Fullbright emissive white + L0 warm yellow PointLight emitter (`r=13`) |
+| `101` | `fluorescent_light` (`on=false` or `blackout=true`) | Non-emitting opaque ceiling fixture |
+| `102` | `minecraft:light` (voxelized via `voxelizeLightBlocks=true`) | Dynamic PointLight emitter (leased thin/tiny fluorescent fixtures & other players' flashlights) |
+| `200` | `carpet_block` | PBR `enableHeight=false, zoom=1.25` |
+| `201` | `ceiling_tile` | PBR `enableHeight=false, zoom=1.0` |
+| `202` | `concrete11` | PBR `enableHeight=true, depth=0.40, zoom=8.0` |
+| `203` | `bricks` | PBR `enableHeight=true, depth=0.45, zoom=5.0` |
+| `204` | `wooden_crate` | PBR `enableHeight=true, depth=0.90, zoom=1.0` |
+| `205` | `road` | PBR `enableHeight=true, depth=0.37, zoom=8.0` |
+| `206` | `pavement` | PBR `enableHeight=true, depth=0.37, zoom=8.0` |
+| `207` | `water` (`minecraft:water`) | Poolrooms water refraction/SSR/caustics (`gbuffers_water`) |
+
+*(Complex non-full props rendered as `ItemDisplay` — `pillar`, `red_metal_casing`, `window`, `chain_fence`, `power_pole`, `thin_fluorescent_light`, `tiny_fluorescent_light`, `ghost_ceiling_tile` — carry their glossy roughness/F0/emissive directly in LabPBR `_s.png` read by `gbuffers_entities.fsh`, and thin/tiny lights emit via leased `minecraft:light` blocks (`mc_Entity = 102`)!)*
+
+### C. Canonical `theback-plugin` `config.yml` Keys
+All keys validated at startup in `TheBackConfig.java` (immutable record; `/spb reload` applies hot-reloadable keys only and logs a restart notice for boot-only keys):
+
+```yaml
+# Boot-only (requires server restart)
+world:
+  exit-spawn-radius: 300               # Default 300 (upstream server.properties backrooms-exit-spawn-radius)
+  rng-mode: parallel-deterministic     # parallel-deterministic | source-replay
+  macro-cache-max-size: 256
+  macro-cache-expire-minutes: 10
+  level324:
+    fix-road-alignment: true           # true = floorMod(x,1000)<8 matching poles & grass; false = upstream bug
+    enable-level1-entrance: false      # true restores commented-out stairwell324_1 in Level 1
+
+# Hot-reloadable via /spb reload
+resource-pack:
+  enabled: true
+  require-pack: true
+  core-v1-21-9-plus-url: ""
+  core-v1-21-9-plus-sha1: ""
+  core-v1-21-4-to-8-url: ""
+  core-v1-21-4-to-8-sha1: ""
+  core-legacy-url: ""
+  core-legacy-sha1: ""
+  bettermodel-url: ""
+  bettermodel-sha1: ""
+  bettermodel-legacy-url: ""
+  bettermodel-legacy-sha1: ""
+
+transitions:
+  party-mode: false                    # false = solo default; true = fixed multi-player party transfer
+  enable-level1-to-level324: false     # upstream route is commented out; opt-in here
+  level324-green-wool-ramp: false      # false = instant y-64 (upstream server); true = glitch-ramp y-65
+
+events:
+  initial-delay-ticks: 1800
+  level0-permanent-blackout-latch: true  # true = 1:1 upstream permanent L0 fluorescent latch; false = 600t timed + lights_on
+
+mechanics:
+  stamina-backrooms-only: true         # false = upstream global stamina
+  flashlight-swap-offhand-toggle: true # F key toggles flashlight when held in either hand
+  death-auto-respawn-ticks: 80         # 4.0s matching upstream DeathScreenMixin
+
+entities:
+  skinwalker:
+    capture-without-svc: true          # random fallback when Simple Voice Chat is not installed
+    require-min-players: 2             # upstream: players.size() > 1
+
+diagnostics:
+  self-test-on-startup: false          # set true in CI headless Paper self-test runs
+```
+
+---
+
+## Execution Protocol for Smaller Models (DeepSeek / Similar)
+
+1. **Before starting any task:** Read ONLY `PLAN.md`, `docs/phase-0-decisions.json` (Phase 1+), and the active phase file. Never load all 17 plan files at once.
+2. **Follow TDD strictly:** Write the task's exact test FIRST, run it to verify it fails, write the minimal clean implementation, run the test to verify it passes, run every item on the **Task Review Checklist**, then commit with `git commit -m "<type>: <summary>"` (no co-author trailers!).
+3. **Never skip Phase Gates:** A phase is NOT complete until every command in **Phase Test Gate** exits `0` and every box in **Phase Review Gate** is verified with concrete command output or real client screenshots.

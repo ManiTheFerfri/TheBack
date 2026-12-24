@@ -1,0 +1,336 @@
+# Phase 0 — Feasibility Spikes & Architecture Lock
+
+> **For agentic workers:** Load `docs/plans/PLAN.md` and THIS file only. Phase 0 builds throwaway proofs under `spikes/` (deleted or kept outside `theback-plugin/` after locking `docs/phase-0-decisions.json`) so Phases 1–8 hit **zero** surprises.
+
+**Goal:** Install `.tools/glslangValidator.exe`, empirically resolve all 6 architectural decision switches on real Paper + BetterModel `3.7+` + Iris `1.21.11` (`-Dshaders.debug.save=true`), and write `docs/phase-0-decisions.json` and `docs/phase-0-spike-report.md` backed by real screenshots.
+
+**Architecture:** Three isolated spikes (Paper/Dimensions/`worldDay`, Iris Core-Profile GLSL, BetterModel `3.7+`/Carriers) plus toolchain verification.
+
+**Tech Stack:** PowerShell (`pwsh`), Java 25.0.2 LTS, Node v24.22.1, Paper (`26.4`/`26.3` & `1.21.11`), ViaVersion `5.13.2+` / ViaBackwards `v5.x`, BetterModel `3.7+`, Fabric `1.21.11` + Sodium + Iris, Khronos `glslangValidator`.
+
+**Spec:** [`project.md`](../../project.md) §1.2, §4, §5, §8.1, §8.3, §11.2, §11.3, §14 (Phase 0).
+
+---
+
+### Task 0.1: Local Toolchain Setup (`.tools/glslangValidator.exe` & Environment Check)
+
+**Files:**
+- Create: `.tools/glslangValidator.exe` (gitignored via `.gitignore` `/.tools/`)
+- Create: `tools/check-env.ps1`
+- Test: `pwsh -File tools/check-env.ps1`
+
+**Interfaces:**
+- Consumes: Pre-installed Java 25.0.2 LTS and Node v24.22.1; local proxy `http://127.0.0.1:10808` if GitHub times out.
+- Produces: `.tools/glslangValidator.exe` usable by `tools/glsl-matrix-check.sh` in Phase 6, and `tools/check-env.ps1` verifying Java 25, Node 24, `glslangValidator`, and `upstream/` commit `0c46c83`.
+
+**Upstream References:** None (toolchain setup; `upstream/` must be at `0c46c8301fc512c318ac93e23b669355b7d4b180`).
+
+- [ ] **Step 1: Write `tools/check-env.ps1` (failing test before `.tools/glslangValidator.exe` exists)**
+
+```powershell
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+$javaVer = (& java -version 2>&1 | Select-Object -First 1)
+if ($javaVer -notmatch 'version "25\.') { throw "Expected Java 25, got: $javaVer" }
+
+$nodeVer = (& node -v)
+if ($nodeVer -notmatch '^v24\.') { throw "Expected Node v24.x, got: $nodeVer" }
+
+$glslang = Join-Path $PSScriptRoot "..\.tools\glslangValidator.exe"
+if (-not (Test-Path $glslang)) { throw "Missing $glslang" }
+$glslVer = (& $glslang --version 2>&1 | Select-Object -First 1)
+if ([string]::IsNullOrWhiteSpace($glslVer)) { throw "glslangValidator --version returned empty output" }
+
+$upstreamHead = (& git -C (Join-Path $PSScriptRoot "..\upstream") rev-parse HEAD).Trim()
+if ($upstreamHead -ne "0c46c8301fc512c318ac93e23b669355b7d4b180") {
+    throw "Unexpected upstream HEAD: $upstreamHead"
+}
+
+Write-Host "ENV_OK: $javaVer | Node $nodeVer | $glslVer | upstream=$upstreamHead"
+```
+
+- [ ] **Step 2: Run `tools/check-env.ps1` and verify it fails on missing `.tools/glslangValidator.exe`**
+
+Run: `pwsh -File tools/check-env.ps1`
+Expected: FAIL with `Missing ...\tools\..\.tools\glslangValidator.exe`
+
+- [ ] **Step 3: Download Khronos `glslang` Windows binary into `.tools/`**
+
+Run (PowerShell; automatically tries direct then `http://127.0.0.1:10808` proxy):
+```powershell
+New-Item -ItemType Directory -Force .tools | Out-Null
+$url = "https://github.com/KhronosGroup/glslang/releases/latest/download/glslang-main-windows-Release.zip"
+$zip = ".tools/glslang.zip"
+try {
+    Invoke-WebRequest -Uri $url -OutFile $zip -TimeoutSec 20
+} catch {
+    Invoke-WebRequest -Uri $url -OutFile $zip -Proxy "http://127.0.0.1:10808" -TimeoutSec 60
+}
+Expand-Archive -Path $zip -DestinationPath ".tools/glslang-extract" -Force
+$exe = Get-ChildItem -Path ".tools/glslang-extract" -Filter "glslangValidator.exe" -Recurse | Select-Object -First 1
+if (-not $exe) { throw "glslangValidator.exe not found inside archive" }
+Copy-Item $exe.FullName ".tools/glslangValidator.exe" -Force
+Remove-Item -Recurse -Force ".tools/glslang-extract", $zip
+```
+
+- [ ] **Step 4: Run `tools/check-env.ps1` and verify PASS**
+
+Run: `pwsh -File tools/check-env.ps1`
+Expected: `ENV_OK: java version "25.0.2" ... | Node v24.22.1 | Glslang Version: ... | upstream=0c46c8301fc512c318ac93e23b669355b7d4b180`
+
+- [ ] **Step 5: Commit `tools/check-env.ps1` (NEVER commit `.tools/`)**
+
+```powershell
+git status --short
+git add tools/check-env.ps1
+git commit -m "chore: add environment verification script for Java 25, Node 24, and glslangValidator"
+```
+
+**Task Test:** `pwsh -File tools/check-env.ps1` exits `0` and prints `ENV_OK:`.
+
+**Task Review Checklist:**
+- [ ] `.tools/glslangValidator.exe` is NOT tracked by git (`git status --ignored` confirms `.tools/` ignored).
+- [ ] `glslangValidator.exe --version` succeeds on Windows without missing DLLs.
+- [ ] Commit author/committer is strictly `Mani Keikhosravi <darkking7055@gmail.com>` with zero co-author trailers.
+
+---
+
+### Task 0.2: Spike 1 — Paper Platform (`26.3/26.4` vs `1.21.11`), Custom Dimension Codec, Light Propagation & `worldDay` Cross-Version Proof
+
+**Files:**
+- Create (throwaway under gitignored `run/spike1/`):
+  - `run/spike1/datapack/pack.mcmeta`
+  - `run/spike1/datapack/data/theback/dimension_type/enclosed_type.json`
+  - `run/spike1/datapack/data/theback/worldgen/biome/level0_biome.json`
+  - `run/spike1/datapack/data/theback/dimension/level0.json`
+  - `run/spike1/spike-plugin/` (minimal single-file `Spike1Plugin.java` + `build.gradle.kts`)
+- Output evidence: `docs/phase-0-spike-report.md` (Spike 1 section)
+
+**Interfaces:**
+- Consumes: Paper `26.4` (or latest `26.3`/`26.4`) AND Paper `1.21.11` server jars, ViaVersion `5.13.2+`, ViaBackwards `v5.x`, real `1.21.11` Iris client + `26.x` client.
+- Produces: Verified answers for `paperTarget`, `datapackFormat`, `paperLightPropagation`, and `worldDayCrossVersion`.
+
+**Upstream References:**
+- `upstream/src/main/resources/data/spb-revamped/dimension_type/level0_type.json:1-26`
+- `upstream/src/main/resources/data/spb-revamped/worldgen/biome/base_backrooms_biome.json:1-42`
+- `project.md` §5.1, §5.2, §11.2, §14 (Phase 0 Spike 1).
+
+- [ ] **Step 1: Prepare the `1.21.11` (DP `94.1`) AND `26.x` (DP `121.0`/`129.0`) candidate `dimension_type` + `biome` JSONs**
+
+Inspect the exact `minecraft` default `overworld` `dimension_type` and `plains` `biome` codec inside the downloaded Paper jar (`javap` / extracting `data/minecraft/dimension_type/overworld.json` from the server jar via `jar tf` + `unzip`) so you NEVER guess field names!
+Write `enclosed_type.json` with:
+- `has_skylight: false`, `min_y: 0`, `height: 384`, `logical_height: 384`, `ambient_light: 0.0`, `coordinate_scale: 1.0`, `has_ceiling: false`, `has_raids: false`, `natural: false`, `piglin_safe: false`, `respawn_anchor_works: false`, `infiniburn: "#minecraft:infiniburn_end"`, `monster_spawn_block_light_limit: 0`, `monster_spawn_light_level: {"type":"minecraft:uniform","value":{"min_inclusive":0,"max_inclusive":0}}`
+- **`has_fixed_time: false`** (CRITICAL — never set `true` or `worldTime` locks to `0` in Iris!)
+- `skybox: "none"`, `cardinal_light: "default"` (plus `attributes` / `timelines` / `default_clock` matching the exact schema extracted from the Paper jar).
+Write `level0_biome.json` with `fog_color: 0`, `sky_color: 0`, `has_precipitation: false`, `downfall: 0.0`, `temperature: 0.8`, `water_color: 4159204`, `water_fog_color: 329011`, and silent `mood_sound` (`theback:silence` or empty ambient sounds per the jar's biome schema).
+
+- [ ] **Step 2: Write minimal `Spike1Plugin.java` testing 4 runtime behaviors**
+
+In `run/spike1/spike-plugin/src/main/java/com/theback/spike/Spike1Plugin.java`:
+1. Bind a stub `ChunkGenerator` (flat `GOLD_BLOCK` floor at `y=19`, `GLASS` ceiling at `y=25`) to `theback:level0` via `WorldCreator.ofKey(NamespacedKey.fromString("theback:level0"))` (or `PluginBootstrap` + `bukkit.yml` generator if Paper loads datapack stems prior to `onEnable` — record the exact binding mechanism that works cleanly!).
+2. On `/spike1 light`: place `minecraft:light[level=15]` at `(0, 21, 0)` with `block.setBlockData(lightData, true)`, read `world.getBlockAt(3, 21, 0).getLightFromBlocks()` on next tick (expect `12`!). Then restore `AIR`, read on next tick (expect `0`!). Log `LIGHT_API_RESULT=<onLight>,<offLight>`.
+3. On `/spike1 worldday <value>`: compute `long day = Integer.parseInt(args[1]); player.setPlayerTime(day * 24000L + 6000L, false);` and schedule a 20-tick repeating task re-asserting `setPlayerTime`. Also register a `PlayerCommandPreprocessEvent` listener cancelling `/time` in `theback:level0`.
+4. Test `/spike1 worldday 1310725` (`levelId=1, lightState=0, overlayState=0, glitchTimer=0, warpAngle=5` — bits `20..22 = 1`, `18 = 0`, `0..7 = 5`, `0x100005 = 1048581`; also test bit 18 set `0x140005 = 1310725` and max 23-bit `8388607`).
+
+- [ ] **Step 3: Boot Paper `26.4` (or `26.3`) with Java 25 + ViaBackwards `v5.x` + Spike 1**
+
+1. Verify zero datapack codec errors in `logs/latest.log`.
+2. Verify `theback:level0` generates our stub `ChunkGenerator` blocks (`GOLD_BLOCK` at `y=19`) AND has `has_skylight = false` (`skyLight == 0` under open air).
+3. Run `/spike1 light` and verify `LIGHT_API_RESULT=12,0`.
+4. Connect a real **`1.21.11` Fabric + Sodium + Iris** client (with Task 0.3's minimal `worldDay` debug shader active!) through ViaBackwards `v5.x` to the `26.x` server:
+   - Teleport to `theback:level0`.
+   - Verify whether Iris's `dimension.properties` matches `theback:level0` OR falls back to `*` (`world_fallback/`).
+   - Run `/spike1 worldday 1310725` and `/spike1 worldday 8388607` — verify visually on the Iris debug bar that `worldDay` matches **every single bit** and `worldTime == 6000` (does NOT drift or reset to 0).
+   - Run `/time set 0` as op — verify cancellation + heartbeat preserves `worldDay`.
+
+- [ ] **Step 4: Repeat Steps 3.1–3.4 on Paper `1.21.11` running on Java 25 + ViaVersion `5.13.2+`**
+
+1. Confirm Paper `1.21.11` boots cleanly on Java 25.0.2 LTS (no JVM crash/ASM failure).
+2. Connect native `1.21.11` Iris client directly AND connect a `26.x` client via ViaVersion `5.13.2+`.
+3. Compare results against Step 3 and decide `paperTarget`:
+   - If Paper `26.x` + ViaBackwards passed 100% of checks (zero dimension/worldDay/BetterModel breakage for `1.21.11` Iris clients), choose `26.4` (or `26.3`).
+   - If ViaBackwards broke ANY of `worldDay`, `dimension.properties` + fallback, or BetterModel packets for `1.21.11` Iris clients, choose `1.21.11` (Java 25).
+
+**Task Test:** Server log shows zero datapack errors, `LIGHT_API_RESULT=12,0`, and real `1.21.11` Iris client screenshot shows exact decoded `worldDay` bits (`0x140005` and `0x7FFFFF`) + `worldTime == 6000`.
+
+**Task Review Checklist:**
+- [ ] `has_fixed_time` is `false` (NEVER `true`).
+- [ ] `theback:level0` has `skyLight == 0` and plays ZERO vanilla cave-ambience sounds.
+- [ ] `ChunkGenerator` actually runs for `theback:level0` (not overwritten by flat placeholder).
+- [ ] Light propagation was measured via `getLightFromBlocks()` on a neighbor block (`12 → 0`), not assumed.
+
+---
+
+### Task 0.3: Spike 2 — Iris `1.21.11` Core-Profile (`#version 430 core` & `#version 410 core`) Proof Pack
+
+**Files:**
+- Create (throwaway under `run/spike2/TheBack-Spike2-GL43/` and `run/spike2/TheBack-Spike2-GL41/`):
+  - `shaders/shaders.properties`
+  - `shaders/dimension.properties`
+  - `shaders/block.properties`
+  - `shaders/shadow.vsh`, `shaders/shadow.fsh`, `shaders/shadowcomp.csh`
+  - `shaders/gbuffers_terrain.vsh`, `shaders/gbuffers_terrain.fsh`
+  - `shaders/deferred.vsh`, `shaders/deferred.fsh`
+  - `shaders/composite.vsh`, `shaders/composite.fsh`
+  - `shaders/final.vsh`, `shaders/final.fsh`
+- Output evidence: Real Iris `1.21.11` screenshots + clean `shaderpacks/debug/` dump check.
+
+**Interfaces:**
+- Consumes: `.tools/glslangValidator.exe`, Prism/Modrinth Fabric `1.21.11` + Sodium + Iris (`-Dshaders.debug.save=true`), Spike 1 server.
+- Produces: Verified answers for `irisCustomTextureMode` (`CUSTOM_TEXTURE_NAMED` vs `TEXTURE_STAGE_COLORTEX`), confirmed working `image.voxelImg` + `bufferObject.0` + `at_midBlock` + `mc_midTexCoord` + `textureGrad` + `lightningBoltPosition.w` + shell-raymarched grass FPS + GL 4.1 load.
+
+**Upstream References:** `project.md` §11.2, §11.3, §11.4, §11.5 (A & C).
+
+- [ ] **Step 1: Create the minimal GL 4.3 `shaders.properties` testing all required Iris features**
+
+```properties
+iris.features.required = CUSTOM_IMAGES SSBO COMPUTE_SHADERS REVERSED_CULLING BLOCK_EMISSION_ATTRIBUTE
+shadow.culling = reversed
+voxelizeLightBlocks = true
+oldHandLight = false
+oldLighting = false
+separateAo = true
+
+image.voxelImg = voxelSampler RED_INTEGER r16ui unsigned_short true false 128 64 128
+bufferObject.0 = 16384
+
+# Test customTexture syntax first; if Iris rejects, record TEXTURE_STAGE_COLORTEX in decisions.json
+customTexture.final.vhsNoiseTex = textures/vhs_noise.png
+```
+Copy `upstream/src/main/resources/assets/spb-revamped/textures/shaders/vhs_noise.png` into `shaders/textures/vhs_noise.png`.
+
+- [ ] **Step 2: Write minimal `#version 430 core` shaders proving all 7 Iris primitives**
+
+1. **`shadow.vsh`**: on `gl_VertexID % 4 == 0`, compute `vec3 worldPos = vaPosition + chunkOffset + cameraPosition;` (with `at_midBlock.xyz / 64.0` to get exact block center), map to `ivec3 vPos = ivec3(floor(blockCenter)) - ivec3(floor(cameraPosition)) + ivec3(64, 32, 64);`, call `imageStore(voxelImg, vPos, uvec4(1u))` for solid blocks, and when `int(mc_Entity.x + 0.5) == 100 || int(mc_Entity.x + 0.5) == 102`, call `uint prev = imageAtomicOr(voxelImg, vPos, 0x8000u); if ((prev & 0x8000u) == 0u) { uint idx = atomicAdd(emitterCount, 1u); if (idx < 256u) emitters[idx].pos = vec4(blockCenter, mc_Entity.x); }`.
+2. **`shadowcomp.csh`** (`layout(local_size_x = 1) in;`): clamp `emitterCount = min(emitterCount, 256u);` (verify `shadowcomp.csh` runs after `shadow.vsh` and BEFORE `deferred.fsh`, and reset `emitterCount = 0u` at end of `final` or in a `begin.csh` — verify exact Iris stage order in `-Dshaders.debug.save=true`!).
+   - *Note:* In Iris, `begin.csh` runs BEFORE `shadow` pass! Put `emitterCount = 0u;` in **`begin.csh`** (`layout(local_size_x = 1) in;`) so SSBO 0 resets cleanly every single frame before `shadow.vsh` harvests!
+3. **`gbuffers_terrain.{vsh,fsh}`**: compute `vSpriteMin` / `vSpriteSize` from `vaUV0` and `mc_midTexCoord`; on a test block (`gold_block` mapped to `202` in `block.properties`), sample `mod(worldPos, 8.0) / 8.0` via `textureGrad(gtexture, vSpriteMin + clamp(faceUV, 0.001, 0.999) * vSpriteSize, dFdx(faceUV) * vSpriteSize, dFdy(faceUV) * vSpriteSize)` — verify visually zero tiling seams and zero mipmap fringe lines!
+4. **`deferred.fsh`**: read `voxelSampler` (`usampler3D`) and `emitters[]` from SSBO 0; draw a subtle debug tint on blocks near harvested emitters + a small top-left HUD bar rendering the 23 bits of `worldDay` (`green` = 1, `red` = 0) + `worldTime == 6000` check + `lightningBoltPosition.w > 0.5` flash check.
+5. **`composite.fsh`**: run a 32-shell flat-plane grass raymarch test over `y ∈ [20.0, 21.0]` within 90m and record FPS on Sodium + Iris.
+6. **`final.fsh`**: sample `vhsNoiseTex` (verifying `customTexture.final.vhsNoiseTex`) and pass through cleanly.
+7. **`dimension.properties`**: map `dimension.level0 = theback:level0`, `dimension.overworld = minecraft:overworld`, `dimension.world_fallback = *`. Verify Overworld shows ZERO debug tint while `theback:level0` shows the full spike output.
+
+- [ ] **Step 3: Create the minimal `#version 410 core` Compat pack (`TheBack-Spike2-GL41/`)**
+
+Zero `.csh`, zero `bufferObject.*`, zero `image.*`, zero `CUSTOM_IMAGES`/`SSBO`/`COMPUTE_SHADERS` flags. Verify it compiles with `.tools/glslangValidator.exe` and loads in Iris `1.21.11` with live `R` reload and zero log errors.
+
+- [ ] **Step 4: Run live Iris `1.21.11` test (`-Dshaders.debug.save=true`) & inspect logs**
+
+1. Load `TheBack-Spike2-GL43` in Iris on the Spike 1 server.
+2. Check `logs/latest.log` for zero `ERROR` / `WARN` lines from `Iris`.
+3. Press `R` (Iris Reload Shaders) 3 times in a row — verify zero crash, zero stale SSBO count, zero resource leak.
+4. Capture proof screenshots in Overworld and `theback:level0`.
+5. Switch to `TheBack-Spike2-GL41`, press `R`, verify zero log errors.
+
+**Task Test:** Zero `Iris` errors in `logs/latest.log` for both GL 4.3 and GL 4.1 packs; screenshots prove `voxelImg` writes, SSBO `emitterCount > 0` for `minecraft:light`, `worldDay` 23-bit decode, seamless `8×8` atlas tiling with `textureGrad`, and `>= 60 FPS` shell grass.
+
+**Task Review Checklist:**
+- [ ] Zero legacy `gl_*` attributes anywhere in Spike 2 shaders.
+- [ ] `begin.csh` resets `emitterCount = 0u` cleanly every frame (no runaway accumulation!).
+- [ ] Both `customTexture` and `colortex` tested if `customTexture` had any issue; result recorded verbatim.
+- [ ] `-Dshaders.debug.save=true` output inspected in `shaderpacks/debug/`.
+
+---
+
+### Task 0.4: Spike 3 — BetterModel `3.7+` (Java 25), Multi-Pack Stacking, Normal Handedness & Carrier Benchmark
+
+**Files:**
+- Create (throwaway under `run/spike3/`):
+  - `tools/check-normal-handedness.mjs` (Node script inspecting upstream `bricks_normal.png` & `crate_normal.png` mortar/bevel G-channel gradients)
+  - Minimal `Spike3Plugin.java` pushing 2 stacked packs (`Core` + `BetterModel`, `replace = false`) via Adventure `ResourcePackRequest`
+  - Test `.bbmodel` exports for SkinWalker true-form (4 textures) & Walker (52 bones)
+
+**Interfaces:**
+- Consumes: BetterModel `3.7+` jar (Java 25), `upstream/src/main/resources/assets/spb-revamped/textures/block/pbr/{bricks,crate}/*_normal.png`, `upstream/src/main/resources/assets/spb-revamped/geo/entity/{skin_walker_final_default,walker}.geo.json`.
+- Produces: Verified answers for `upstreamNormalHandedness`, `betterModelLegacySupport`, `thinColliderBlock`, `poleColliderBlock`, and `decalTripwireThresholdPerChunk`.
+
+**Upstream References:** `project.md` §4.2, §8.1, §8.3, §9.1, §9.3, §14 (Phase 0 Spike 3).
+
+- [ ] **Step 1: Verify upstream normal-map Y-handedness (`tools/check-normal-handedness.mjs`)**
+
+Write a small Node script (using `pngjs` installed in `resourcepack/` or `tools/` via `npm install pngjs`) that compares `bricks_height.png` vertical finite difference `dh/dy = h(x, y+1) - h(x, y-1)` against `bricks_normal.png`'s green channel `(G - 128)` across all interior pixels (`corr = sum(dh_dy * (G - 128))`):
+- Note image coordinates increase **downward** (`+y` is down).
+- On a downward-facing slope (`height` drops as `y` increases, `dh/dy < 0`, normal points downward = `-Y_world`):
+  - **OpenGL `+Y` up**: downward normal has `G < 128`, so `corr(dh/dy, G - 128) > 0` (positive correlation).
+  - **DirectX `-Y` up**: downward normal has `G > 128`, so `corr(dh/dy, G - 128) < 0` (negative correlation).
+Run against `bricks`, `crate`, `concrete`, `road`, `pavement`, `floor_tiling`. Record `OPENGL_PLUS_Y` or `DIRECTX_MINUS_Y` in `docs/phase-0-decisions.json`!
+
+- [ ] **Step 2: Verify BetterModel `3.7+` on Java 25 + Adventure Multi-Pack Stacking**
+
+1. Drop BetterModel `3.7+` into the locked `paperTarget` server (`plugins/`). Configure its namespace to `theback_models`.
+2. Import `skin_walker_final_default.geo.json` (split cleanly across its 4 texture sheets so 512×512 head UVs are valid!) and `walker.geo.json` (52 bones) into `.bbmodel`, place in `plugins/BetterModel/models/`, run `/bm reload`.
+3. Verify BetterModel generates its pack with zero errors AND check whether BetterModel `3.7+` generates a legacy (`<= 1.21.3`) pack option or ONLY `1.21.4+` `items/*.json`. Record `betterModelLegacySupport`.
+4. Send `[CoreTestPack, BetterModelPack]` with `ResourcePackRequest.resourcePackRequest().packs(coreInfo, bmInfo).replace(false).required(true).build()` on `PlayerJoinEvent`. Verify on real `1.21.11` client that BOTH custom `note_block` textures AND BetterModel entity rigs render simultaneously with zero override conflict!
+5. Drive 16 bones (SkinWalker) and 34 bones (Walker) at 20 TPS for 60 seconds; record server MSPT (`< 2ms` delta) and client FPS.
+
+- [ ] **Step 3: Benchmark `note_block` client prediction, thin colliders & `ItemDisplay` chunk density**
+
+1. Place a `note_block[instrument=harp,note=1,powered=false]` (valid in `1.21.x` AND `26.x`). Cancel `NotePlayEvent`, `BlockPhysicsEvent`, and right-click `PlayerInteractEvent` + call `player.sendBlockChange(loc, data)`. Verify right-clicking or placing adjacent blocks produces ZERO sound, ZERO note particle, and ZERO visual revert.
+2. Place 64 and 128 `ItemDisplay` decals in a single `16×16` chunk; measure FPS in vanilla `1.21.11` and Sodium + Iris `1.21.11`. Set `decalTripwireThresholdPerChunk` (e.g. `64`) for when `generate.mjs` / `CarrierRegistry` prefers `minecraft:tripwire` over `ItemDisplay`.
+3. Test `BARRIER` vs `WAXED_COPPER_GRATE` (for thin colliding props) and `END_ROD` / `LIGHTNING_ROD` (for 4–6px poles) with custom empty transparent block models — verify clean hitbox & zero unwanted lighting/particle glitches. Record `thinColliderBlock` and `poleColliderBlock`.
+
+**Task Test:** `node tools/check-normal-handedness.mjs` prints unambiguous correlation sign across all 6 height-enabled PBR sets; BetterModel `3.7+` renders both test rigs alongside stacked Core pack on `1.21.11` client with zero console errors.
+
+**Task Review Checklist:**
+- [ ] BetterModel namespace is `theback_models` (never `minecraft` or `theback`).
+- [ ] Tested ONLY `note_block` instruments common to `1.21.x` and `26.x` (zero `trumpet*`).
+- [ ] Normal-map handedness verified mathematically, not eyeballed.
+
+---
+
+### Task 0.5: Lock `docs/phase-0-decisions.json` & `docs/phase-0-spike-report.md`
+
+**Files:**
+- Create: `docs/phase-0-decisions.json`
+- Create: `docs/phase-0-spike-report.md`
+- Create: `docs/screenshots/phase-0/` (proof screenshots from Spikes 1–3)
+- Delete: throwaway `run/spike1/`, `run/spike2/`, `run/spike3/` (already gitignored, clean up disk)
+
+**Interfaces:**
+- Consumes: Empirical outputs from Tasks 0.1–0.4.
+- Produces: Locked `docs/phase-0-decisions.json` consumed by Phases 1–8.
+
+- [ ] **Step 1: Write `docs/phase-0-decisions.json` with exact empirical values (all 10 keys populated, zero `"TBD"`)**
+- [ ] **Step 2: Write `docs/phase-0-spike-report.md` summarizing measured numbers (MSPT, FPS, light readings, `worldDay` bit verification, normal correlation, BetterModel version, exact Paper build number) and embedding proof screenshots from `docs/screenshots/phase-0/`**
+- [ ] **Step 3: Validate `docs/phase-0-decisions.json` schema with Node**
+
+Run:
+```powershell
+node -e "const d=JSON.parse(require('fs').readFileSync('docs/phase-0-decisions.json','utf8')); const req=['paperTarget','datapackFormat','paperLightPropagation','worldDayCrossVersion','irisCustomTextureMode','upstreamNormalHandedness','betterModelLegacySupport','thinColliderBlock','poleColliderBlock','decalTripwireThresholdPerChunk']; for(const k of req){ if(d[k]===undefined || String(d[k]).includes('|')) throw new Error('Unresolved decision: '+k); } console.log('DECISIONS_LOCKED_OK', d);"
+```
+Expected: `DECISIONS_LOCKED_OK { ... }`
+
+- [ ] **Step 4: Commit Phase 0 outputs**
+
+```powershell
+git add tools/check-normal-handedness.mjs docs/phase-0-decisions.json docs/phase-0-spike-report.md docs/screenshots/phase-0/
+git commit -m "docs: lock Phase 0 feasibility spike decisions and proof screenshots"
+```
+
+**Task Test:** Schema check command in Step 3 exits `0` and prints `DECISIONS_LOCKED_OK`; `git status --short` is clean and zero `run/spike*` files are staged.
+
+**Task Review Checklist:**
+- [ ] All 10 keys in `docs/phase-0-decisions.json` hold concrete resolved values (no `|` alternatives).
+- [ ] `docs/phase-0-spike-report.md` embeds measured light readings, MSPT/FPS numbers, normal correlation values, and proof screenshot links.
+- [ ] Throwaway `run/spike*` folders are deleted or excluded from git.
+
+---
+
+## Phase 0 Test Gate
+
+1. `pwsh -File tools/check-env.ps1` → exits `0`, prints `ENV_OK:`.
+2. `node -e "..."` (Step 3 schema check above) → exits `0`, prints `DECISIONS_LOCKED_OK`.
+3. `docs/screenshots/phase-0/` contains at least:
+   - `spike1-worldday-iris.png` (showing 23-bit `worldDay` decode + `worldTime == 6000` in `theback:level0`)
+   - `spike2-voxel-ssbo-pbr.png` (showing `voxelImg` + SSBO emitter + seamless `8×8` atlas tiling)
+   - `spike2-overworld-clean.png` (showing Overworld 100% untouched)
+   - `spike3-bettermodel-multipack.png` (showing stacked Core + BetterModel rigs simultaneously)
+
+## Phase 0 Review Gate
+
+- [ ] Every single one of the 10 keys in `docs/phase-0-decisions.json` is an exact resolved value (zero `|`, zero `TBD`).
+- [ ] `paperTarget` was selected by empirically testing `1.21.11` Iris client connectivity (not guessed).
+- [ ] `upstreamNormalHandedness` was verified quantitatively by `tools/check-normal-handedness.mjs`.
+- [ ] Zero throwaway spike source files were accidentally committed to `theback-plugin/` or `shaderpack/`.
+- [ ] All commits have strictly `Mani Keikhosravi <darkking7055@gmail.com>` with zero AI trailers.
