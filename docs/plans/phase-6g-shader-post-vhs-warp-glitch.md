@@ -13,8 +13,8 @@
 **Files:**
 - Create: `shaderpack/shaders/lib/bloom.glsl` (`weight2[9]` exact Gaussian weights `{0.0002, 0.0060, 0.0606, 0.2417, 0.3829, 0.2417, 0.0606, 0.0060, 0.0002}`; declares `#define BLOOM_FALLOFF_TUNE 0.0 // [0.0 1.0]` — default `0.0` = explicit full weight `1.0` for all 5 octaves, per Bug #9; **exact upstream `texelBlur` gain: each 1D pass uses `weight2[i] / 9.0` so the 2D kernel sums to `1/81`, then `× 25.0` → effective `25/81 ≈ 0.3086×` a normalized Gaussian, Bug #20**)
 - Create: `shaderpack/shaders/composite3.{vsh,fsh}` (exact upstream `highlights.fsh`: sum 5 octaves of `colortex0` at `uv = (texCoord - offset) * scale` with `scale = 2, 4, 8, 16, 32` and `offset = 0.0, 0.5, 0.75, 0.875, 0.9375` (out-of-range octave samples = `0`), threshold the **sum** `dot(sum, vec3(0.2126, 0.7152, 0.0722)) >= 1.0`, output `clamp(sum, 0, 1)` else `0` into `colortex5` — Bug #21!)
-- Create: `shaderpack/shaders/composite4.{vsh,fsh}` (**Pass 1 of separable blur: 9-tap HORIZONTAL Gaussian blur ONLY** over `colortex5` → `colortex5`, weights `weight2[i] / 9.0`, sampled with `texelFetch(colortex5, ivec2(gl_FragCoord.xy) + ivec2(i - 4, 0), 0)` — exact upstream `texelBlur` (`common.glsl:56-67`), NO octave-bound clamp so the kernel crosses octave boundaries exactly like upstream!)
-- Create: `shaderpack/shaders/composite5.{vsh,fsh}` (**Pass 2 of separable blur: 9-tap VERTICAL Gaussian blur ONLY** over `colortex5` → `colortex5`, weights `weight2[i] / 9.0`, `texelFetch(colortex5, ivec2(gl_FragCoord.xy) + ivec2(0, i - 4), 0)` — together `composite4` + `composite5` form an exact 2D 81-tap Gaussian in 18 taps, NEVER a `+` cross!)
+- Create: `shaderpack/shaders/composite4.{vsh,fsh}` (**Pass 1 of separable blur: 9-tap HORIZONTAL Gaussian blur ONLY** over `colortex5` → `colortex5`, weights `weight2[i] / 9.0`, sampled with `texelFetch(colortex5, clamp(ivec2(gl_FragCoord.xy) + ivec2(i - 4, 0), ivec2(0), ivec2(viewWidth - 1, viewHeight - 1)), 0)` — exact upstream `texelBlur` (`common.glsl:56-67`), NO octave-bound clamp so the kernel crosses octave boundaries exactly like upstream; the clamp only guards out-of-range edge taps, which are undefined in GLSL and never affect interior pixels!)
+- Create: `shaderpack/shaders/composite5.{vsh,fsh}` (**Pass 2 of separable blur: 9-tap VERTICAL Gaussian blur ONLY** over `colortex5` → `colortex5`, weights `weight2[i] / 9.0`, `texelFetch(colortex5, clamp(ivec2(gl_FragCoord.xy) + ivec2(0, i - 4), ivec2(0), ivec2(viewWidth - 1, viewHeight - 1)), 0)` — together `composite4` + `composite5` form an exact 2D 81-tap Gaussian in 18 taps, NEVER a `+` cross!)
 - Create: `shaderpack/shaders/composite6.{vsh,fsh}` (diagonal edge CA `chromAbb = 0.003 * abs(uv.x - 0.5)` on `colortex0` + sum all 5 octaves of `highlight_blur` at `(uv.x + offset * scale, uv.y) / scale` at explicit full weight `1.0` [Bug #9!], clamped to `[0, 1]` [LDR parity!] + call **`applyLevel324Cones(...)`** POST-BLOOM from `volumetrics.glsl`, matching `upstream/vhs.json:45-53`!)
 
 **Interfaces:**
@@ -141,7 +141,7 @@ outColor = vec4(combined, 1.0);
 
 **Files:**
 - Create: `shaderpack/shaders/lib/warp.glsl` (exact Level 2 Z-twist around world `(0.5, 21.5, 0.0)`!)
-- `gbuffers_entities.fsh` writes `colortex2.a = 4.0/255.0` (entity material 4) for all entities/props/player/Smiler/SkinWalker, and cutout terrain writes `matId = 1` (so the SSAO/puddle `transparentMat 4..7` and `matId == 1` clauses have a defined producer).
+- `gbuffers_entities.fsh` writes `colortex2.a = matId/255.0`: `22`/`23`/`25` for the `plastic`/`red_metal_casing`/`window` props (so Phase 6E's glossy reflection branches for `Mat 22/23/25` run), and `4.0/255.0` (entity material 4) for all other entities/props/player/Smiler/SkinWalker; cutout terrain writes `matId = 1` (so the SSAO/puddle `transparentMat 4..7` and `matId == 1` clauses have a defined producer). SSAO already skips `matId >= 12 && matId < 200` (covering 22/23/25); the puddle entity guard `!(transparentMat >= 4 && transparentMat <= 7)` excludes the 4..7 entities while `matId == 22` remains eligible for glossy reflections.
 - Modify: `shaderpack/shaders/gbuffers_terrain.vsh` & `gbuffers_entities.vsh` (apply `applyLevel2Warp` ONLY when **`levelId == 3 && !ws.isCutscene && ws.overlayState != 6 && ws.warpAngle > 0.00001`** so respawning during `Level2Warp` pauses vertex warp cleanly instead of twisting by `staticProgress`! — **CRITICAL:** in `gbuffers_entities.vsh`, convert entity-local `vaPosition` into feet/player space via `(gbufferModelViewInverse * (modelViewMatrix * vec4(vaPosition, 1.0))).xyz` FIRST, warp it, then re-project via `gbufferProjection * gbufferModelView`! — **AND add the exact upstream `distorted_entity.vsh:31` SkinWalker vertex jitter**: when `textureLod(specular, vaUV0, 0.0).b` is in `(0.992, 0.998)` (the LabPBR `_s.b` `254/255` sentinel), offset the entity-local position by `(fract(sin(vaPosition.x) * 100000.0) / 3.0) - 0.2` before projection!)
 - Modify: `shaderpack/shaders/gbuffers_entities.fsh` (apply one-shot `StaticTimer` RGB hash static ONLY on `entityId == 1001` [`minecraft:current_player` in `entity.properties`!] when `ws.overlayState == 6` using **`ws.staticProgress`** decoded cleanly by `worldday_decode.glsl` — works identically in both `NATIVE_WORLDDAY` and `FALLBACK_WORLDTIME_NON_SUNLIT` on non-sunlit levels; on sunlit levels (Poolrooms/Infinite Field) it is native-`worldDay`-only because the sky is visible and `worldTime` must stay a valid solar time (the fallback deliberately does not carry `overlayState == 6` there) — NEVER affects other players, NEVER fullscreen, NEVER corrupts `warpAngle`! — and apply SkinWalker `distorted_entity` shimmer ONLY where LabPBR `_s.png` porosity sentinel `specTex.b > 0.992 && specTex.b < 0.998` [`254/255`] — NEVER tag `minecraft:item_display` in `entity.properties`!)
 
@@ -167,7 +167,7 @@ vec3 applyLevel2Warp(vec3 playerPos, float warpAngle) {
 
 - [ ] **Step 2: Add local-player respawn `StaticTimer` (`entityId == 1001 && ws.overlayState == 6`) and `_s.b` SkinWalker head distortion in `gbuffers_entities.fsh`**
 
-In `gbuffers_entities.fsh`:
+In `gbuffers_entities.fsh` (`vaUV0` is a vertex attribute — pass it from `gbuffers_entities.vsh` as `out vec2 vUV0; vUV0 = vaUV0;` and declare `in vec2 vUV0;` in the fragment shader; the fragment shader cannot read `vaUV0` directly):
 ```glsl
 // SkinWalker true-form head distortion (tagged via LabPBR _s.png porosity = 254/255 ONLY on final_form_head_texture!)
 if (abs(specTex.b - 254.0 / 255.0) < 0.001) { // exact 254/255 sentinel; 253/255 = 0.992157 must NOT match
@@ -180,9 +180,9 @@ albedo.rgb = mix(overlayColor.rgb, albedo.rgb, overlayColor.a); // hurt overlay 
 if (entityId == 1001 && ws.overlayState == 6) {
     float gt = getGameTime();
     vec3 staticCol = vec3(
-        hash12(vaUV0 * 260.235 + gt * 70.0),
-        hash12(vaUV0 * 937.275 + gt * 70.0),
-        hash12(vaUV0 *  33.352 + gt * 70.0)
+        hash12(vUV0 * 260.235 + gt * 70.0),
+        hash12(vUV0 * 937.275 + gt * 70.0),
+        hash12(vUV0 *  33.352 + gt * 70.0)
     );
     albedo.rgb = mix(staticCol, albedo.rgb, ws.staticProgress);
 }
