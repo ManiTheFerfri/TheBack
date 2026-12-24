@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Phase 6 is half the project. **NEVER** try to implement multiple shader slices in one shot! Load `docs/plans/PLAN.md`, `docs/phase-0-decisions.json`, THIS index file, and **ONE** slice file (`phase-6a` through `phase-6h`) at a time. After EVERY slice, run `.tools/glslangValidator.exe` AND live-reload in Iris `1.21.11` (`R` key with `enableDebugOptions=true` in `config/iris.properties`) before advancing!
 
-**Goal:** Port SpacePotatoee's complete Veil deferred cinema pipeline (all 10 photorealistic ingredients + all 17 audited shader bug rulings from `project.md` §11.6) to an optional, live-reloading **Iris `1.21.11` Core-Profile** shader pack shipping two builds from one shared `/shaders/lib/` codebase:
+**Goal:** Port SpacePotatoee's complete Veil deferred cinema pipeline (all 10 photorealistic ingredients + all 46 audited shader bug rulings from `project.md` §11.6) to an optional, live-reloading **Iris `1.21.11` Core-Profile** shader pack shipping two builds from one shared `/shaders/lib/` codebase:
 1. **`TheBack-Shaders-Cinema-GL43.zip`** (`#version 430 core`, Windows/Linux OpenGL 4.3+)
 2. **`TheBack-Shaders-Compat-GL41.zip`** (`#version 410 core`, macOS / low-end / zero compute, zero SSBO, zero `image3D`, zero `.gsh`)
 
@@ -36,7 +36,7 @@ Declared via format comments in `shaders/lib/buffers.glsl`, **MANDATORILY `#incl
 const int colortex0Format = RGBA16F; // Main HDR scene color
 const int colortex1Format = RGBA16F; // View-space normal (xyz) + LabPBR smoothness (w)
 const int colortex2Format = RGBA8;   // Raw albedo (rgb) + matId / 255.0 (a)
-const int colortex3Format = RGBA16F; // LabPBR (R=F0, G=porosity/SSS, B=emissive, A=packed lmcoord)
+const int colortex3Format = RGBA16F; // LabPBR (R=F0, G=porosity/SSS, B=emissive, A=(blockLight*16+skyLight)/255 lightmap pack)
 const int colortex4Format = RGBA16F; // R=SSAO, B=handMask (written before deferred!), G/A=reserved
 const int colortex5Format = RGBA16F; // HDR bloom highlight & 2-pass separable H/V 5-octave pyramid
 const int colortex6Format = RGBA16F; // Translucent water color (rgb) + waterMask (a=1.0), written AFTER deferred1!

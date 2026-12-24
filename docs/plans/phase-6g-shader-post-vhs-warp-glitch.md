@@ -31,7 +31,7 @@ float scales[5]  = float[](2.0, 4.0, 8.0, 16.0, 32.0);
 float offsets[5] = float[](0.0, 0.5, 0.75, 0.875, 0.9375);
 for (int i = 0; i < 5; i++) {
     vec2 octUv = (uv - vec2(offsets[i], 0.0)) * scales[i];
-    if (all(greaterThanEqual(octUv, vec2(0.0))) && all(lessThanEqual(octUv, vec2(1.0)))) sum += texture(colortex0, octUv).rgb;
+    if (all(greaterThanEqual(octUv, vec2(0.0))) && all(lessThanEqual(octUv, vec2(1.0)))) sum += clamp(texture(colortex0, octUv).rgb, 0.0, 1.0); // upstream highlights samples clamped RGBA8 everything_prebloom
 }
 float bright = dot(sum, vec3(0.2126, 0.7152, 0.0722));
 outColor = vec4(bright >= 1.0 ? clamp(sum, 0.0, 1.0) : vec3(0.0), 1.0);
@@ -53,7 +53,8 @@ for (int i = 0; i < 5; i++) {
     bloomSum += texture(colortex5, octUv).rgb * w;
 }
 vec3 combined = clamp(baseCol + bloomSum, 0.0, 1.0);
-if (levelId == 6) combined = applyLevel324Cones(combined, uv, viewPos, worldPos);
+if (ws.overlayState == 1 || ws.overlayState == 3) combined = vec3(0.0); // upstream blackScreen in everything.fsh:249-251, before light_cone
+if (levelId == 6) combined = clamp(applyLevel324Cones(combined, uv, viewPos, worldPos), 0.0, 1.0);
 outColor = vec4(combined, 1.0);
 ```
 
@@ -123,7 +124,7 @@ outColor = vec4(combined, 1.0);
    color = clamp(yuv2rgb(yuv), 0.0, 1.0); // upstream swap is RGBA8 (clamps negatives to 0 and >1 to 1)
    ```
    *(Optional user toggles `#define OPTIONAL_SCANLINES 0 // [0 1]`, `#define OPTIONAL_VIGNETTE 0 // [0 1]` default strictly `0`!)*
-5. **Glitch Pass (`final.fsh` + `glitch.glsl`, skipped completely when `ws.glitchTime <= 0.0001`!):**
+5. **Glitch Pass (`final.fsh` + `glitch.glsl`, skipped completely when `ws.glitchTime <= 0.0` — upstream `glitch.fsh:30` `if (glitchTime > 0)`):**
    - Samples post-VHS `colortex0`! `float g = ws.glitchTime;` (unclamped — exact upstream `glitch.fsh:34-50`, Bug #34: L324 green wool can reach `4.0`, giving `pixelCount = mix(1000, 700, 4) = -200` → mirrored/pixelated output)
    - Octave + hash jitter (`uv2`, `off`), barrel warp `len = length(pos) / 2.0; pos += pos * len * len; off = mix(uv, 0.5*(pos+1), g);`, pixelation `pixelCount = mix(1000.0, 700.0, g)` (`ratio = vec2(pixelCount, pixelCount * (1080.0 / 1920.0))`), diagonal CA `chromAbb = 0.005 * g` applied as scalar `uv + chromAbb` / `uv - chromAbb` (adds to BOTH x and y — upstream `glitch.fsh:49-50`)!
 
@@ -140,6 +141,7 @@ outColor = vec4(combined, 1.0);
 
 **Files:**
 - Create: `shaderpack/shaders/lib/warp.glsl` (exact Level 2 Z-twist around world `(0.5, 21.5, 0.0)`!)
+- `gbuffers_entities.fsh` writes `colortex2.a = 4.0/255.0` (entity material 4) for all entities/props/player/Smiler/SkinWalker, and cutout terrain writes `matId = 1` (so the SSAO/puddle `transparentMat 4..7` and `matId == 1` clauses have a defined producer).
 - Modify: `shaderpack/shaders/gbuffers_terrain.vsh` & `gbuffers_entities.vsh` (apply `applyLevel2Warp` ONLY when **`levelId == 3 && !ws.isCutscene && ws.overlayState != 6 && ws.warpAngle > 0.00001`** so respawning during `Level2Warp` pauses vertex warp cleanly instead of twisting by `staticProgress`! — **CRITICAL:** in `gbuffers_entities.vsh`, convert entity-local `vaPosition` into feet/player space via `(gbufferModelViewInverse * (modelViewMatrix * vec4(vaPosition, 1.0))).xyz` FIRST, warp it, then re-project via `gbufferProjection * gbufferModelView`! — **AND add the exact upstream `distorted_entity.vsh:31` SkinWalker vertex jitter**: when `textureLod(specular, vaUV0, 0.0).b` is in `(0.992, 0.998)` (the LabPBR `_s.b` `254/255` sentinel), offset the entity-local position by `(fract(sin(vaPosition.x) * 100000.0) / 3.0) - 0.2` before projection!)
 - Modify: `shaderpack/shaders/gbuffers_entities.fsh` (apply one-shot `StaticTimer` RGB hash static ONLY on `entityId == 1001` [`minecraft:current_player` in `entity.properties`!] when `ws.overlayState == 6` using **`ws.staticProgress`** decoded cleanly by `worldday_decode.glsl` — works identically in both `NATIVE_WORLDDAY` and `FALLBACK_WORLDTIME_NON_SUNLIT` on non-sunlit levels; on sunlit levels (Poolrooms/Infinite Field) it is native-`worldDay`-only because the sky is visible and `worldTime` must stay a valid solar time (the fallback deliberately does not carry `overlayState == 6` there) — NEVER affects other players, NEVER fullscreen, NEVER corrupts `warpAngle`! — and apply SkinWalker `distorted_entity` shimmer ONLY where LabPBR `_s.png` porosity sentinel `specTex.b > 0.992 && specTex.b < 0.998` [`254/255`] — NEVER tag `minecraft:item_display` in `entity.properties`!)
 
@@ -171,14 +173,16 @@ In `gbuffers_entities.fsh`:
 if (specTex.b > 0.992 && specTex.b < 0.998) {
     // Exact upstream distorted_entity.fsh:27 (vertexDistance = fog distance; vertex jitter lives in gbuffers_entities.vsh)
     albedo.rgb += fract(sin(vVertexDistance) * 10000.0) / 20.0;
+    albedo *= vertexColor * ColorModulator; if (albedo.a < 0.1) discard; albedo.rgb = linear_fog(albedo.rgb, vVertexDistance, FogStart, FogEnd, FogColor);
 }
-// Exact upstream warp_player.fsh:31-35 (local current_player ONLY, exact one-shot 0->1 fade via ws.staticProgress!)
+// Exact upstream warp_player.fsh:28-35 (local current_player ONLY, exact one-shot 0->1 fade via ws.staticProgress!)
+albedo.rgb = mix(overlayColor.rgb, albedo.rgb, overlayColor.a); // hurt overlay (warp_player.fsh:29)
 if (entityId == 1001 && ws.overlayState == 6) {
     float gt = getGameTime();
     vec3 staticCol = vec3(
-        hash12(vUV * 260.235 + gt * 70.0),
-        hash12(vUV * 937.275 + gt * 70.0),
-        hash12(vUV *  33.352 + gt * 70.0)
+        hash12(vaUV0 * 260.235 + gt * 70.0),
+        hash12(vaUV0 * 937.275 + gt * 70.0),
+        hash12(vaUV0 *  33.352 + gt * 70.0)
     );
     albedo.rgb = mix(staticCol, albedo.rgb, ws.staticProgress);
 }

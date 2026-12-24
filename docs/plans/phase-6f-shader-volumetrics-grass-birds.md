@@ -12,10 +12,10 @@
 
 **Files:**
 - Create: `shaderpack/shaders/lib/volumetrics.glsl`
-- Modify: `shaderpack/shaders/deferred1.fsh` (add InfField white linear fog `(-10..90, vec3(0.8))` and L324 black linear fog `(-10..90, vec3(0.0))` applied to ALL pixels — upstream `mixed.fsh:103-109` has no sky skip, so sky pixels fog to solid `0.8` white / black — using `smoothstep(-10.0, 90.0, dist)` like Veil `linear_fog`; when `lightningBoltPosition.w > 0.5`, replace the WHOLE color with the raw vanilla-lit albedo (`colortex2.rgb * vanillaLightmapColor` from `colortex3.a`) and skip SSAO/getShadow/deferred lighting/fog — upstream `mixed.fsh:111-113` `color = texture(DiffuseSampler0, texCoord)`!)
+- Modify: `shaderpack/shaders/deferred1.fsh` (add InfField white linear fog `(-10..90, vec3(0.8))` and L324 black linear fog `(-10..90, vec3(0.0))` applied to ALL pixels — upstream `mixed.fsh:103-109` has no sky skip, so sky pixels fog to solid `0.8` white / black — using `smoothstep(-10.0, 90.0, dist)` like Veil `linear_fog`; when `lightningBoltPosition.w > 0.5`, output the deferred-lit scene color captured before SSAO/getShadow/fog (upstream `mixed.fsh:111-113` `color = texture(DiffuseSampler0, texCoord)` = the deferred-lit `minecraft:main`, not raw albedo × lightmap) — keep the deferred emitters/flashlight!)
 
 **Interfaces:**
-- Consumes: `samplePoolroomsShadow`, `getPoolroomsLightColor`, `superNoiseTex`, `depthtex0`, `lightningBoltPosition` (`uniform vec4 lightningBoltPosition;`).
+- Consumes: `samplePoolroomsShadow`, `getPoolroomsLightColor`, `superNoiseTex`, `depthtex1` (opaque depth for L1 fog `viewPos`/`worldDepth` and light cones), `depthtex0` (Poolrooms `transparentViewPos` = upstream `TransparentDepthSampler`), `lightningBoltPosition` (`uniform vec4 lightningBoltPosition;`).
 - Produces: `vec3 applyVolumetrics(vec3 color, vec2 uv, vec3 viewPos, vec3 worldPos, int levelId, int matId, float sunsetTimer)`.
 
 - [ ] **Step 1: Implement all 3 exact volumetric raymarchers in `shaderpack/shaders/lib/volumetrics.glsl`**
@@ -23,7 +23,7 @@
 1. **Poolrooms 150-step Bayer sun shafts (`levelId == 4 && matId != 15 && (sunsetTimer < 0.35 || sunsetTimer > 0.60)`):**
    - Guarded by `#if VOLUMETRIC_LIGHT == 1` (declare `#define VOLUMETRIC_LIGHT 1 // [0 1]`).
    - Exact 4×4 Bayer matrix from `shadows.glsl:55-68`: `const mat4 ditherMap = mat4(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);` (GLSL column-major — `ditherMap[int(mod(pos.x, 4))][int(mod(pos.y, 4))]`), `dither(uv, ScreenSize, spread) = ditherMap[x][y] / 16.0 - 0.5` at `uv * vec2(viewWidth, viewHeight) * 0.9`.
-   - `float maxDist = length(playerSpacePos); vec3 rayDir = normalize(playerSpacePos + ditherVal * 0.5);`
+   - `playerSpacePos = viewToPlayerSpace(viewPosFromDepth(texture(depthtex0, uv).r, uv))` (upstream `transparentViewPos` = `transparent_final:depth` → `depthtex0`); `float maxDist = length(playerSpacePos); vec3 rayDir = normalize(playerSpacePos + ditherVal * 0.5);`
    - Loop `i = 0..150` (break if `dist > maxDist`):
      ```glsl
      vec4 sc = shadowProjection * (shadowModelView * vec4(rayDir * dist, 1.0));
@@ -43,7 +43,7 @@
      - Canopy (6): `(10.5, 71.5, 13.5)`, `(10.5, 71.5, 21.5)`, `(22.5, 71.5, 5.5)`, `(10.5, 71.5, 5.5)`, `(22.5, 71.5, 13.5)`, `(22.5, 71.5, 21.5)`
      - Storefront (3): `(31.5, 70.5, 23.5)`, `(31.5, 70.5, 13.5)`, `(31.5, 70.5, 3.5)`
    - Exact upstream `light_cone.fsh:35-36`: `vec3 direction = worldRayDir; vec3 ditherDirection = worldRayDir + dither(uv, ScreenSize, 1.0) * 0.1;` (4×4 Bayer, **not normalized**, **not a hash**), `ditherPos = cameraPosition + ditherDirection * travDist` and `rayPos = cameraPosition + direction * travDist`!
-   - Loop `i = 0..124` (`step = 0.2`, `travDist = 0.2 * i`; `depthDist = length(depthPos - cameraPosition)` where `depth = min(handDepth, depthtex0)` — exact `light_cone.fsh:25`; break if `travDist > depthDist || rayPos.y < 64.0`):
+   - Loop `i = 0..124` (`step = 0.2`, `travDist = 0.2 * i`; `depthDist = length(depthPos - cameraPosition)` where `depth = min(handDepth, depthtex1)` — exact `light_cone.fsh:25`; break if `travDist > depthDist || rayPos.y < 64.0`):
      - For each of 9 cones: if `cone.y > ditherPos.y` and `r < R` where `r = length(cone.xz - ditherPos.xz)`, `R = (cone.y - ditherPos.y) * 0.5`: `acc += vec3(0.015) * pow(0.1, r / R)`.
      - Ground haze: if `rayPos.y < 66.0 && length(rayPos.xz - vec2(13.0, 12.0)) < 20.0`: `acc += vec3(0.005) * ((66.0 - rayPos.y) * 0.5)`.
    - Add `acc` to post-bloom `color` in `composite6.fsh` (Phase 6G)!
@@ -53,7 +53,8 @@
 **Task Review Checklist:**
 - [ ] Poolrooms sun shafts cap at `0.2`, use exact 4×4 Bayer dither, and run only when `sunsetTimer < 0.35 || sunsetTimer > 0.60`.
 - [ ] L1 ground mist uses `OFFSET = vec2(0.1965249, 0.6546237)`, `getGameTime() * 100.0`, `Y = 21.75`, max `50m`.
-- [ ] L324 9 gas-station cones match exact upstream coordinates (6 canopy `Y=71.5`, 3 storefront `Y=70.5`) and `lightningBoltPosition.w > 0.5` replaces the whole color with the raw vanilla-lit albedo (skipping SSAO/shadow/deferred/fog).
+- [ ] L324 9 gas-station cones match exact upstream coordinates (6 canopy `Y=71.5`, 3 storefront `Y=70.5`) and `lightningBoltPosition.w > 0.5` outputs the deferred-lit scene color captured before SSAO/shadow/fog.
+- [ ] **LDR clamp (matches upstream `everything_prebloom` RGBA8):** `outColor = vec4(clamp(color.rgb, 0.0, 1.0), 1.0);` at the end of `composite2.fsh` (and `handMask > 0.5` passthrough).
 
 ---
 
@@ -62,7 +63,7 @@
 **Files:**
 - Create: `shaderpack/shaders/lib/grass_shells.glsl` (zero `.gsh`! Works identically on GL 4.3 Cinema & GL 4.1 Compat!)
 - Create: `shaderpack/shaders/lib/birds.glsl` (fixed **32-byte `vec4` stride** `BirdData`, fixing Bug #13!)
-- Create: `shaderpack/shaders/composite2.csh` (GL 4.3 double-buffered ping-pong boid simulation on `bufferObject.1 = 262144`: `birds[2][4096]`, reading strictly from `birds[readBuf]` and writing strictly to `birds[writeBuf]` where `readBuf = birdParity & 1u`, `writeBuf = readBuf ^ 1u` driven by persistent `birdParity` toggled in `begin.csh` ONLY on Level 5 (Infinite Field — upstream `SPBRevampedClient.java:232-254,566-570` renders/ticks birds ONLY in Infinite Field; L324 bird colors/speed are dead code upstream) — 5000 birds across 4 flocks (`BirdQuality.MEDIUM(5000, 4)`; `bufferObject.1 = 262144` holds `2 × 4096 × 32 B`, so use `4096` on the 256 KB budget or raise `bufferObject.1` to `327680` for 5000) wrapped within 100m of player at `Y ∈ [50, 60]`, exact cohesion `1.0`, separation `-0.7`, alignment `1.0` using **neighbor's rotation** fixing upstream quirk, speed `0.01`, plus the exact upstream terms: 60 m respawn (`positions.comp:82,134`), 0.6 rotation inertia (`:126`), flock-center attraction `normalize(currentCenter - position) * (distance * 0.01)` (`:124`), neighbor radius 2.0 (`:93`), `getFixedDirection` jitter (`:50-56`), and `abs(smallestDistance - 2)` scaling (`:109-121`)!)
+- Create: `shaderpack/shaders/composite2.csh` (GL 4.3 double-buffered ping-pong boid simulation on `bufferObject.1 = 262144`: `birds[2][4096]`, reading strictly from `birds[readBuf]` and writing strictly to `birds[writeBuf]` where `readBuf = birdParity & 1u`, `writeBuf = readBuf ^ 1u` driven by persistent `birdParity` toggled in `begin.csh` ONLY on Level 5 (Infinite Field — upstream `SPBRevampedClient.java:232-254,566-570` renders/ticks birds ONLY in Infinite Field; L324 bird colors/speed are dead code upstream) — 4096 birds across 4 flocks (`bufferObject.1 = 262144` holds `2 × 4096 × 32 B`; TheBack caps at 4096 birds on the 256 KB budget, 18 % below upstream `BirdQuality.MEDIUM(5000, 4)` — documented in §11.7) wrapped within 100m of player at `Y ∈ [50, 60]`, exact cohesion `1.0`, separation `-0.7`, alignment `1.0` using **neighbor's rotation** fixing upstream quirk, speed `0.01`, plus the exact upstream terms: 60 m respawn (`positions.comp:82,134`), 0.6 rotation inertia (`:126`), flock-center attraction `normalize(currentCenter - position) * (distance * 0.01)` (`:124`), neighbor radius 2.0 (`:93`), `getFixedDirection` jitter (`:50-56`), and `abs(smallestDistance - 2)` scaling (`:109-121`)!)
 - Create: `shaderpack/shaders/composite2.{vsh,fsh}` (runs Volumetrics + Shell 3D Grass + Boid Bird projection!)
 
 **Interfaces:**
@@ -80,10 +81,10 @@
   - At slice `y`, compute exact `pXZ = cameraPosition.xz + worldRayDir.xz * tSlice`.
   - **L324 road & gas-station exclusion (`levelId == 6`):** skip if `(mod(pXZ.x, 1000.0) < 8.0) || (pXZ.z > 0.0 && pXZ.z < 27.0 && pXZ.x > 8.0 && pXZ.x < 56.0)`.
   - Exact upstream wind & height modulation (`puddleNoiseTex`, including the `(grassHeight + heightTexture)` sway amplitude from `grass.vsh:113-118`!):
-    - `hMod = clamp(texture(puddleNoiseTex, base * 0.1).r * texture(puddleNoiseTex, base * 0.01).r, 0.0, 1.0);`
+    - `vec2 WorldPosXZ = offset + floor(cameraPosition.xz);` (world base) and `vec2 worldPosXZ = WorldPosXZ + bladePos.xz;` (camera-relative); `hMod = clamp(texture(puddleNoiseTex, WorldPosXZ * 0.1).r * texture(puddleNoiseTex, WorldPosXZ * 0.01).r, 0.0, 1.0);`
     - `hMod = 2.5 * (hMod - 0.5) + 0.5;` (exact upstream `grass.vsh:116` — range `-0.75..1.75`, NOT clamped!)
     - Per-blade effective height `H_eff = grassH + hMod`, normalized height `h = (y - groundY) / H_eff` (blade exists only for `h ∈ [0, 1]`).
-    - `wind = texture(puddleNoiseTex, base * 0.03 + getGameTime() * 100.0 + hash12(floor(base)) * 0.1).r - 0.3;` (the `rand * 0.1` per-blade phase from `grass.vsh:113`)
+    - `wind = texture(puddleNoiseTex, worldPosXZ * 0.03 + getGameTime() * 100.0 + hash12(WorldPosXZ) * 0.1).r - 0.3;` (the `rand * 0.1` per-blade phase from `grass.vsh:113`; `rand = hash12(WorldPos.xz)` is NOT floored)
     - `pAdv = pXZ + 2.0 * h * h * (wind * windStr) * H_eff;`
   - Evaluate dense Voronoi/grid blade mask (`cell = floor(pAdv * 7.0)`, tapered blade width `(1.0 - h) * 0.42`, per-blade height `0.35 + 0.65 * hash12(cell) * hMod`).
   - First hit where `bladeHeight >= h`: shade with exact upstream vertical gradient + AO:

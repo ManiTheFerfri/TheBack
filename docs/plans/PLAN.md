@@ -180,7 +180,7 @@ Resolves upstream Bug #12 (where `ceiling_light`, grass, birds, and sky all shar
 | `100` | `fluorescent_light` (`on=true, blackout=false`) | Fullbright emissive white + L0 warm yellow PointLight emitter (`r=13`) |
 | `101` | `fluorescent_light` (`on=false` or `blackout=true`) | Non-emitting opaque ceiling fixture |
 | `102` | `minecraft:light:level=14 minecraft:light:level=12` | Leased `thin_fluorescent_light` (`14`) & `tiny_fluorescent_light` (`12`) PointLight emitters (`r=18`, per-level HDR color; ignores `level=15` L0 vanilla fill so L0 NEVER double-lights!) |
-| `103` | `minecraft:light:level=13` | Leased player flashlight impact point (rendered as white `r=15` light for OTHER players; `FlashlightManager` sends owner-aware client-only `LIGHT[level=11]` to the local player whenever ONLY that player leases `impactPos`, while sending `level=13` whenever a teammate also shares the block — zero proximity false-skips!) |
+| `103` | `minecraft:light:level=13` | Leased player flashlight impact point (rendered as a white `r=25` point light for OTHER players (approximates upstream's two 25 m AreaLights; documented in §11.7); `FlashlightManager` sends owner-aware client-only `LIGHT[level=11]` to the local player whenever ONLY that player leases `impactPos`, while sending `level=13` whenever a teammate also shares the block — zero proximity false-skips!) |
 | `200` | `carpet_block` | PBR `enableHeight=false, zoom=1.25` |
 | `201` | `ceiling_tile` | PBR `enableHeight=false, zoom=1.0` |
 | `202` | `concrete11` | PBR `enableHeight=true, depth=0.40, zoom=8.0` |
@@ -190,7 +190,7 @@ Resolves upstream Bug #12 (where `ceiling_light`, grass, birds, and sky all shar
 | `206` | `pavement` | PBR `enableHeight=true, depth=0.37, zoom=8.0` |
 | `207` | `water` (`minecraft:water`) | Poolrooms water refraction/SSR/caustics (`gbuffers_water`) |
 
-**Fixed non-carrier lines emitted by `build-shaders.mjs` alongside the manifest-derived carriers:** `block.102 = minecraft:light:level=14 minecraft:light:level=12`, `block.103 = minecraft:light:level=13`, `block.207 = minecraft:water`, and `layer.solid = minecraft:tinted_glass` (waxed-copper/tripwire model-only carriers stay unmapped — no `mc_Entity` ID).
+**Fixed non-carrier lines emitted by `build-shaders.mjs` alongside the manifest-derived carriers:** `block.102 = minecraft:light:level=14 minecraft:light:level=12`, `block.103 = minecraft:light:level=13`, `block.104 = minecraft:light:level=15 minecraft:light:level=11` (ignored by `shadow.vsh`/`shadow.fsh`), `block.207 = minecraft:water`, and `layer.solid = minecraft:tinted_glass` (waxed-copper/tripwire model-only carriers stay unmapped — no `mc_Entity` ID).
 
 *(Complex non-full props rendered as `ItemDisplay` — `pillar`, `red_metal_casing`, `window`, `chain_fence`, `power_pole`, `thin_fluorescent_light`, `tiny_fluorescent_light`, `ghost_ceiling_tile` — carry their glossy roughness/F0/emissive directly in LabPBR `_s.png` read by `gbuffers_entities.fsh`, and thin/tiny lights emit via leased `minecraft:light[level=14|12]` blocks (`mc_Entity = 102`)!)*
 

@@ -32,8 +32,8 @@ struct Emitter {
 layout(std430, binding = 0) buffer EmitterBuffer {
     uint emitterCount;
     uint birdParity;          // Persistent ping-pong parity toggled in begin.csh ONLY on Level 5 (Infinite Field)!
-    uint _pad1;
-    uint _pad2;
+    float emergencyAngle;     // monotonic 400 deg/s accumulator (begin.csh: += frameTime * 6.981317)
+    float _pad1;
     vec4 laggedFlashlightDir; // xyz = persistent exponential-slerped flashlight world dir, w = initialized flag (1.0)
     Emitter emitters[256];
 };
@@ -43,7 +43,7 @@ layout(std430, binding = 0) buffer EmitterBuffer {
 - [ ] **Step 2: Implement `begin.csh`, `shadow.vsh`, and `shadowcomp.csh`**
 
 1. **`begin.csh` (`layout(local_size_x = 1) in;` + MANDATORY `const ivec3 workGroups = ivec3(1, 1, 1);`!):**
-   - Resets `emitterCount = 0u;` every frame before `shadow.vsh` runs.
+   - Resets `emitterCount = 0u;` every frame before `shadow.vsh` runs and accumulates `emergencyAngle += frameTime * 6.981317;` (400°/s in radians, monotonic — never wraps like `frameTimeCounter`).
    - Toggles `birdParity` **ONLY when `levelId == 5`**: `if (levelId == 5) { birdParity ^= 1u; }` — upstream renders/ticks birds ONLY in Infinite Field (`SPBRevampedClient.java:232-254,566-570`; L324 bird colors/speed are dead code), and this guarantees Phase 6F's double-buffered `composite2.csh` ALWAYS reads the last-written bird buffer even after returning from an even/odd number of frames in another dimension!
    - Updates persistent `laggedFlashlightDir` cleanly using `vec3 camFwd = normalize((gbufferModelViewInverse * vec4(0.0, 0.0, -1.0, 0.0)).xyz);`:
      ```glsl
@@ -54,7 +54,8 @@ layout(std430, binding = 0) buffer EmitterBuffer {
          laggedFlashlightDir.xyz = normalize(mix(laggedFlashlightDir.xyz, camFwd, alpha));
      }
      ```
-2. **`shadow.vsh`** (includes `/lib/consts.glsl`; **`shadow.fsh`** declares **`const float voxelDistance = 64.0;`** — Iris scans only fragment sources for `const` directives — paired with `shadow.culling = reversed`, guarded by `#ifdef GL43_CINEMA`, **`if (gl_VertexID % 4 == 0 && (renderStage == MC_RENDER_STAGE_TERRAIN_SOLID || renderStage == MC_RENDER_STAGE_TERRAIN_CUTOUT || renderStage == MC_RENDER_STAGE_TERRAIN_CUTOUT_MIPPED))`** so entities/props NEVER voxelize solid blockers onto the player's own head!):
+   - **Hard dependency:** Iris only runs the shadow pass when `shadowDistance > 0` and `shadowTerrain = true` (`ShadowRenderer.java:381-383,503`). Because voxelization + emitter harvesting live in `shadow.vsh`, disabling shadows disables all deferred emitters. Guard: (a) document "Shadows must stay enabled (distance ≥ 1, shadowTerrain = true)" in the pack README/settings; (b) in `deferred1.fsh`, if `emitterCount == 0u` fall back to the GL 4.1 lightmap path so the scene is never black.
+2. **`shadow.vsh`** (includes `/lib/consts.glsl`; **`shadow.fsh`** declares **`const float voxelDistance = 64.0;`** — Iris scans only fragment sources for `const` directives — paired with `shadow.culling = reversed`, guarded by `#ifdef GL43_CINEMA`, **`if (gl_VertexID % 4 == 0 && (renderStage == MC_RENDER_STAGE_TERRAIN_SOLID — Iris sets only TERRAIN_SOLID for terrain in the shadow pass, ShadowRenderer.java:504))`** so entities/props NEVER voxelize solid blockers onto the player's own head!):
    - Compute exact **player-floor-relative** block coordinate:
      ```glsl
      vec3 feetPos     = vaPosition + chunkOffset;
@@ -64,7 +65,7 @@ layout(std430, binding = 0) buffer EmitterBuffer {
      ivec3 vPos       = ivec3(floor(relPos)) + ivec3(64, 32, 64);
      ```
    - Bounds check `all(greaterThanEqual(vPos, ivec3(0))) && all(lessThan(vPos, ivec3(128, 64, 128)))`:
-     - Solid opaque blocker (`id != 0 && id != 15 && id != 207 && id != 100 && id != 102 && id != 103 && id != 16 && id != 19 && id != 20 && !(id >= 27 && id <= 31)` — `id == 0` covers unmapped `minecraft:light[level=15]` vanilla-fill blocks, which must NEVER become solid blockers!): `imageAtomicOr(voxelImg, vPos, 1u);`
+     - Solid opaque blocker (`id != 104 && id != 15 && id != 207 && id != 100 && id != 102 && id != 103 && id != 16 && id != 19 && id != 20 && !(id >= 27 && id <= 31)` — `id == 104` is the ignored `minecraft:light[level=15|11]` lease; `id == 0` is every ordinary unmapped solid block [walls, floors, concrete, dirt, waxed-copper stairs/slabs] and MUST stay a solid blocker!): `imageAtomicOr(voxelImg, vPos, 1u);`
      - Active emitter (`id == 100 || id == 102 || id == 103 || id == 16 || id == 19 || id == 20 || (id >= 27 && id <= 31)`):
        `uint prev = imageAtomicOr(voxelImg, vPos, 0x8000u);`
        `if ((prev & 0x8000u) == 0u) { uint idx = atomicAdd(emitterCount, 1u); if (idx < 256u) { ... } }`
@@ -75,14 +76,14 @@ layout(std430, binding = 0) buffer EmitterBuffer {
        - `levelId == 4` (Poolrooms): `(0.6125, 0.6125, 0.8925)`
        - Else (L1/L324): `(0.612, 0.612, 0.612)`
      - `id == 103` (leased `minecraft:light[level=13]` for OTHER players' flashlights): pos `relPos`, RGB `(1.0, 1.0, 1.0)`, radius `25.0` (upstream `FlashlightRenderer.java:43-57` gives every player two AreaLights at distance `25`; the lease carries no direction, so the plan approximates a teammate's beam with a `25 m` point light — documented in §11.7), type `3` (RemoteFlashlight — Phase 3's `FlashlightManager` performs owner-aware per-player filtering by sending client-only `LIGHT[level=11]` when ONLY the local player owns `impactPos` and `level=13` whenever a teammate also shares that block, so EVERY harvested `type == 3` emitter is guaranteed to belong to another player and is rendered unconditionally in `deferred1.fsh`!).
-     - `id == 16` (`ceiling_light`): pos `relPos + vec3(-0.5, -0.06, 0)`, RGB `(2.58, 2.58, 2.58)`, radius `15.0`, type `1` (AreaDown `dir=(0,-1,0)`, `angle=1.0542`).
+     - `id == 16` (`ceiling_light`): pos `relPos + vec3(-0.5, -0.06, 0)`, RGB `(2.58, 2.58, 2.58)`, radius `15.0`, type `1` (AreaDown `dir=(0,-1,0)`, `angle=0.87966` — effective upstream value: configured `toRadians(60.4)` × `0.83443`).
      - `id == 20` (`emergency_light` white): pos `relPos + vec3(0, -0.15625, 0)`, RGB `(1.0, 1.0, 1.0)`, radius `15.0`, type `0` (Point).
-     - `id == 19 / 27 / 28 / 29 / 30 / 31` (`emergency_light` red, one ID per mount so the shader can reproduce upstream `ClientWrapper.java:372-488` exactly): `19` WALL EAST → offset `(-0.28125, 0, 0)` + mount quat `rotateZ(90°)`; `27` WALL WEST → `(+0.28125, 0, 0)` + `rotateZ(90°)`; `28` WALL NORTH → `(0, 0, +0.28125)` + `rotateX(90°)`; `29` WALL SOUTH → `(0, 0, -0.28125)` + `rotateX(90°)`; `30` FLOOR → `(0, -0.28125, 0)` + identity; `31` CEILING → `(0, +0.28125, 0)` + identity. pos `relPos + offset`, RGB `(1.0, 0.0, 0.0)`, radius `15.0`, type `2` (2× rotating `50°` `0.8727 rad` Area brightness `1.0` + 1× Point brightness `0.5` red; cone 1 orientation = mount quat then `rotateLocalY(randomOffset + emergencyAngle)`, cone 2 = `+180°`; per-block phase `hash12(blockCenter.xz) * 3.14159265` — upstream `Random.create().nextFloat() * 180°` ∈ `[0, π)` — plus the monotonic persistent `emergencyAngle += frameTime * 6.981317` (`400°/s`, accumulated in SSBO 0 by `begin.csh` so it never wraps like `frameTimeCounter` does at 1200 s!).
+     - `id == 19 / 27 / 28 / 29 / 30 / 31` (`emergency_light` red, one ID per mount so the shader can reproduce upstream `ClientWrapper.java:372-488` exactly): `19` WALL EAST → offset `(-0.28125, 0, 0)` + mount quat `rotateZ(90°)`; `27` WALL WEST → `(+0.28125, 0, 0)` + `rotateZ(90°)`; `28` WALL NORTH → `(0, 0, +0.28125)` + `rotateX(90°)`; `29` WALL SOUTH → `(0, 0, -0.28125)` + `rotateX(90°)`; `30` FLOOR → `(0, -0.28125, 0)` + identity; `31` CEILING → `(0, +0.28125, 0)` + identity. pos `relPos + offset`, RGB `(1.0, 0.0, 0.0)`, radius `15.0`, type `2` (2× rotating `50°` configured → effective `0.72824 rad` (`41.72°`) Area brightness `1.0` + 1× Point brightness `0.5` red; cone 1 orientation = mount quat then `rotateLocalY(randomOffset + emergencyAngle)`, cone 2 = `+180°`; per-block phase `hash12(blockCenter.xz) * 3.14159265` (deterministic approximation of upstream `EmergencyLightBlockEntity.java:28` `Random.create().nextFloat() * 180°` ∈ `[0, π)`) — plus the monotonic persistent `emergencyAngle += frameTime * 6.981317` (`400°/s`, accumulated in SSBO 0 by `begin.csh` so it never wraps like `frameTimeCounter` does at 1200 s!).
 3. **`shadowcomp.csh` (`layout(local_size_x = 1) in;` + MANDATORY `const ivec3 workGroups = ivec3(1, 1, 1);`!):** clamps `emitterCount = min(emitterCount, 256u);` and precomputes emergency rotation vectors.
 
 - [ ] **Step 3: Add non-blocking `discard;` in `shadow.fsh` & compile check**
 
-In `shadow.fsh`, discard transparent/non-occluding blocks (`if (vBlockId == 0 || vBlockId == 15 || vBlockId == 207 || vBlockId == 102 || vBlockId == 103) discard;` — `vBlockId == 0` covers unmapped `minecraft:light[level=15]` vanilla-fill blocks) so `pool_sky` glass roofs, water, and `minecraft:light` voxels NEVER cast solid sun shadows!
+In `shadow.fsh`, discard transparent/non-occluding blocks (`if (vBlockId == 104 || vBlockId == 15 || vBlockId == 207 || vBlockId == 102 || vBlockId == 103 || (vBlockId >= 19 && vBlockId <= 31)) discard;` — `vBlockId == 104` covers the ignored `minecraft:light[level=15|11]` leases; `vBlockId == 0` is ordinary unmapped terrain and must NOT be discarded) so `pool_sky` glass roofs, water, and `minecraft:light` voxels NEVER cast solid sun shadows!
 Run: `pwsh -File tools/glsl-matrix-check.ps1`
 Expected: PASS (0 errors, 0 warnings).
 
@@ -100,7 +101,7 @@ Expected: PASS (0 errors, 0 warnings).
 
 **Files:**
 - Create: `shaderpack/shaders/lib/dda_voxel.glsl` (fixed positive `rayLengths` + `<=` tie-break 3D DDA through `voxelSampler`, 20 steps (upstream `common.glsl:118`) + tiny blue-noise penumbra jitter!)
-- Create: `shaderpack/shaders/lib/flashlight.glsl` (exact dual-cone `d=25` Half-Lambert AreaLight: wide `0.7854 rad` + tight core `0.25 rad`, persistent exponential-slerped inertia from SSBO 0 `laggedFlashlightDir.xyz` on GL 4.3 [or `transpose(mat3(gbufferPreviousModelView)) * vec3(0,0,-1)` fallback on GL 4.1 — **NEVER** declare nonexistent `gbufferPreviousModelViewInverse`!], LabPBR GGX specular, 16-step screen-space contact shadow!)
+- Create: `shaderpack/shaders/lib/flashlight.glsl` (exact dual-cone `d=25` Half-Lambert AreaLight: wide `0.65536 rad` + tight core `0.20861 rad` (effective upstream values = configured `0.7854`/`0.25` × `0.83443`), persistent exponential-slerped inertia from SSBO 0 `laggedFlashlightDir.xyz` on GL 4.3 [or `transpose(mat3(gbufferPreviousModelView)) * vec3(0,0,-1)` fallback on GL 4.1 — **NEVER** declare nonexistent `gbufferPreviousModelViewInverse`!], LabPBR GGX specular, 16-step screen-space contact shadow!)
 - Create: `shaderpack/shaders/deferred1.{vsh,fsh}`
 
 **Interfaces:**
@@ -110,8 +111,13 @@ Expected: PASS (0 errors, 0 warnings).
 - [ ] **Step 1: Write exact fixed 3D DDA (`shaderpack/shaders/lib/dda_voxel.glsl`, fixes Bug #4 & #5!)**
 
 ```glsl
+// Upstream gating: point DDA only L0 & !cutscene (LightRendererMixin.java:30-37, point.fsh:64);
+// area DDA only pos.y in [20.5, 40.6] (area.fsh:111). The plan applies 3D DDA on all levels
+// (documented upgrade, Bug #5 ruling) — keep the same 20 steps and 0.009/0.01 normal bias.
+// Upstream hit semantics: color = vec4(0,0,0,1) (zeroes the pixel); the plan scales the light
+// contribution to 0 (visually equivalent for one light pass, preserves the 10% albedo floor).
 bool ddaVoxelOccluded(vec3 originRelFloorCam, vec3 targetRelFloorCam, vec3 worldNormal) {
-    vec3 origin = originRelFloorCam + worldNormal * 0.009; // upstream point.fsh:73 uses 0.009 (area.fsh:110 uses 0.01)
+    vec3 origin = originRelFloorCam + worldNormal * 0.009; // upstream point.fsh:73 uses 0.009 (area.fsh:110 uses 0.01 for area lights; add the upstream tangent-space hash jitter (hash22(uv * 453.346) * 2.0 - 1.0) * 0.01 for point lights)
     vec3 delta = targetRelFloorCam - origin;
     float maxDist = length(delta);
     vec3 rayDir = delta / maxDist;
@@ -200,12 +206,14 @@ vec3 evalAreaLight(vec3 albedo, vec3 normalVS, vec3 lightDirVS, float dist, floa
     return albedo * dc * 0.9 + dc * 0.1;
 }
 ```
-- **Area-light geometry (exact upstream `area.fsh:36-76`):** each area emitter carries its plane matrix (`pos` + `dir` orientation) and `size` (`ceiling_light` `(0.9, 0)`, `flashlight` `(0, 0)`, `emergency_light` `(0, 0)`); evaluate `closestPointOnPlaneAndAngle(worldPos, planeMatrix, invPlaneMatrix, size)` to get the clamped light position and `angleToAxis` (via `sacos`), then `offset = lightPos - worldPos`, `dist = length(offset)`, `lightDirVS = normalize((gbufferModelView * vec4(offset, 0.0)).xyz)`.
+- **Effective AreaLight cone angles (upstream `AreaLightMixin.java:42` + `area.vsh:19`):** upstream writes `angle * 65535/(2π)` as a float and `area.vsh:19` multiplies by `0.00008`, so every upstream AreaLight cone is `angle × 0.83443`: `ceiling_light` `1.0542 → 0.87966`, `emergency_light` red `0.8727 → 0.72824`, flashlight wide `0.7854 → 0.65536`, tight `0.25 → 0.20861`. Use the effective values above.
+- **Area-light geometry (exact upstream `area.fsh:36-76`):** each area emitter carries its plane matrix (`pos` + `dir` orientation) and `size` derived per type in `deferred1.fsh` (`type == 1` → `vec2(0.9, 0.0)`, else `vec2(0.0)` — the `Emitter` struct has no size field); evaluate `closestPointOnPlaneAndAngle(worldPos, planeMatrix, invPlaneMatrix, size)` to get the clamped light position and `angleToAxis` (via `sacos`), then `offset = lightPos - worldPos`, `dist = length(offset)`, `lightDirVS = normalize((gbufferModelView * vec4(offset, 0.0)).xyz)`.
 - **Dual-cone slerped flashlight (`flashlight.glsl`):**
   - Active when `ws.flashlightOn && !ws.isCutscene && (levelId != 4 && levelId != 5)`.
   - On Cinema GL 4.3: read persistent `laggedFlashlightDir.xyz` directly from SSBO 0 (updated once/frame in `begin.csh` — authentic multi-frame inertia!). On Compat GL 4.1: blend current camera forward with `normalize(transpose(mat3(gbufferPreviousModelView)) * vec3(0.0, 0.0, -1.0))` (NEVER use nonexistent `gbufferPreviousModelViewInverse`!).
-  - Evaluate wide cone (`maxAngle = 0.7854` = Veil default `45°`, `dist = 25.0`, `color = vec3(1.0)`) + tight core (`maxAngle = 0.25`, `dist = 25.0`, `color = vec3(1.0)`), multiplied by 16-step screen-space contact shadow so the beam never leaks through thin walls! Slerp alpha is `clamp(0.7 * frameTime * 20.0, 0.0, 1.0)` (upstream `0.7f * getLastFrameDuration()` ticks).
+  - Evaluate wide cone (`maxAngle = 0.65536` — effective upstream value of Veil default `45°` = `0.7854 × 0.83443`, `dist = 25.0`, `color = vec3(1.0)`) + tight core (`maxAngle = 0.20861` — effective `0.25 × 0.83443`, `dist = 25.0`, `color = vec3(1.0)`), multiplied by 16-step screen-space contact shadow so the beam never leaks through thin walls! Slerp alpha is `clamp(0.7 * frameTime * 20.0, 0.0, 1.0)` (upstream `0.7f * getLastFrameDuration()` ticks).
   - For `type == 3` (`id == 103` RemoteFlashlight) emitters: render ALL harvested `type == 3` emitters unconditionally (NO proximity skip heuristic!) — Phase 3's owner-aware `FlashlightManager` packet filter ensures your own unshared beam impact is sent to you as `level=11` (ignored by `block.properties`) while nearby or overlapping teammate leases ALWAYS arrive as `level=13` (`id == 103`)!
+- **LDR clamp (matches upstream `mixed` RGBA8):** `outColor = vec4(clamp(color.rgb, 0.0, 1.0), 1.0);` at the end of `deferred1.fsh` (and `if (handMask > 0.5) { outColor = vec4(texture(colortex0, uv).rgb, 1.0); return; }` passthrough for hand pixels).
 - **Emissive blocks (`colortex3.b > 0.0` or `matId == 100` or `matId == 19` or `(matId >= 27 && matId <= 31)`):** Output `vec4(1.0)` (upstream `fluorescent_light.fsh:14` `fragColor = vec4(1,1,1,1)`; RGBA8 clamps to `1.0` and Phase 6G's 5-octave sum threshold `>= 1.0` still blooms — no `>= 1.5` HDR needed!).
 - **Vanilla lighting rule:** Enable vanilla sky/block base ambient ONLY in Poolrooms (`levelId == 4`) and Infinite Field (`levelId == 5`); in L0/L1/L2/L324 (`hasVanillaLighting == false`), start from `0.0` ambient (upstream `lightRenderer.disableVanillaLight()` leaves no ambient; `BLACKOUT` is pure dark) so ALL light comes cleanly from deferred emitters + flashlight!
 

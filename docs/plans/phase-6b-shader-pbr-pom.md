@@ -67,11 +67,11 @@ vec2 getAccurateUV(vec3 worldPos, vec3 worldNormal) {
 }
 
 // Continuous (non-fract!) face-plane projection for seamless textureGrad derivatives on ALL 6 faces!
-vec2 getContinuousFaceUV(vec3 worldPosDivZoom, vec3 worldNormal) {
-    vec3 an = abs(worldNormal);
-    if (an.y >= an.x && an.y >= an.z) return worldPosDivZoom.xz;
-    if (an.x >= an.y && an.x >= an.z) return worldPosDivZoom.zy;
-    return worldPosDivZoom.xy;
+vec2 getContinuousFaceUV(vec3 p, vec3 n) {
+    vec3 an = abs(n);
+    if (an.y >= an.x && an.y >= an.z) return n.y >= 0.0 ? vec2(p.x, -p.z) : vec2(-p.x, -p.z);
+    if (an.x >= an.y && an.x >= an.z) return n.x >= 0.0 ? vec2(-p.z, p.y) : vec2(-p.z, -p.y);
+    return n.z >= 0.0 ? vec2(p.x, p.y) : vec2(p.x, -p.y);
 }
 
 vec2 toAtlasUV(vec2 faceUV, vec2 spriteMin, vec2 spriteSize) {
@@ -100,17 +100,17 @@ Exact multi-block PBR & POM (`#define POM_STEPS 75 // [0 32 75]`):
     - If `dist >= heightMapDepth`: sample albedo, normal (`normalize(vec3(n.xy * 2.0 - 1.0, sqrt(max(1e-4, 1.0 - dot(n.xy*2-1, n.xy*2-1)))))`), specular, break!
     - `dist += 0.001;`
 - **PBR alpha cutout threshold:** PBR materials discard only `color.a < 0.1` (exact upstream `pbr.fsh:80-82`); the `< 0.4` threshold applies to non-PBR terrain only (`warp_solid.fsh:143-145`).
-- **Wooden crate crevice clamp (fixes dark discard):** if loop reaches `POM_STEPS` without hitting (can happen on `wooden_crate` `depth=0.90` at grazing angles), fall back cleanly to the last sampled `atlasUV` instead of discarding holes into the crate!
+- **Wooden crate max-step behavior (upstream parity):** upstream `pbr.fsh:80-82` discards when `color.a < 0.1` (the loop leaves `color = vec4(0)` on a max-step miss); for strict 1:1 parity keep the discard: after the loop, `if (color.a < 0.1) discard;` — if the fallback is wanted, gate it behind `#define CRATE_FALLBACK 0 // [0 1]` default `0`.
 - Apply exact upstream self-shadowing: `albedo.rgb *= (1.0 - dist * 5.0);`.
 - Decode LabPBR 1.3 `_s.png`:
   - `float smoothness = specTex.r;`
   - `float f0 = specTex.g;`
   - `float porosity = specTex.b;`
-  - **`float emissive = (specTex.a < 0.995) ? specTex.a : 0.0;`** (STRICT LabPBR 1.3: `255/255 = 1.0` means ZERO emission!).
+  - **`float emissive = (specTex.a < 0.999) ? specTex.a : 0.0;`** (STRICT LabPBR 1.3: `255/255 = 1.0` means ZERO emission; `254/255 = 0.996` is the max emissive and must NOT be dropped!).
 
 - [ ] **Step 3: Support LabPBR `_n`/`_s` + remaining 2 PBR `ItemDisplay`s (`chain_fence` & `ghost_ceiling_tile`) inside `gbuffers_entities.fsh`**
 
-Ensure `ItemDisplay` custom blocks (`chain_fence` [PBR texture set `chain_fence`, `zoom=2.8` baked into its prop UVs + LabPBR `_n`/`_s`], `ghost_ceiling_tile` [reuses the `ceiling_tile` + `ceiling_tile_glitched` texture sets via model `block/ceiling_tile`, normal-only LabPBR `_n`/`_s`], `pillar`, `red_metal_casing`, `window`, `thin_fluorescent_light`, `tiny_fluorescent_light`) decode LabPBR `normals` & `specular` (`smoothness`, `f0`, `porosity`, `emissive`) into `colortex1` and `colortex3` with **`blend.gbuffers_entities.colortex{1,2,3} = off`** in `shaders.properties` so normals/albedo/`matId`/LabPBR are NEVER corrupted by GL alpha blending!
+Ensure `ItemDisplay` custom blocks (`chain_fence` [PBR texture set `chain_fence`, `enableHeight=true`, `depth=0.21`, `zoom=2.8` (`SPBRevampedClient.java:188`) — run the same POM loop as `gbuffers_terrain.fsh` in `gbuffers_entities.fsh` for this prop, or document the omission], `ghost_ceiling_tile` [reuses the `ceiling_tile` + `ceiling_tile_glitched` texture sets via model `block/ceiling_tile`, normal-only LabPBR `_n`/`_s`], `pillar`, `red_metal_casing`, `window`, `thin_fluorescent_light`, `tiny_fluorescent_light`) decode LabPBR `normals` & `specular` (`smoothness`, `f0`, `porosity`, `emissive`) into `colortex1` and `colortex3` with **`blend.gbuffers_entities.colortex{1,2,3} = off`** in `shaders.properties` so normals/albedo/`matId`/LabPBR are NEVER corrupted by GL alpha blending!
 
 - [ ] **Step 4: Compile check & live Iris `1.21.11` verification**
 
@@ -119,7 +119,7 @@ Then press `R` in Iris `1.21.11` and inspect:
 - Level 0 `carpet_block` (`1.25×` seamless normal-mapped carpet, NO POM artifacts) and `bricks` (`5×5` deep parallax bricks with zero 1×1 grid repeat!).
 - Level 1 `concrete11` (`8×8` huge continuous seamless concrete slabs!).
 - Level 324 `road` & `pavement` (`8×8` continuous seamless asphalt/pavement!).
-- `wooden_crate`: deep wood bevels with zero hole discards at grazing angles!
+- `wooden_crate`: deep wood bevels with upstream's `color.a < 0.1` discard on max-step miss (or `CRATE_FALLBACK=1` to fill holes).
 
 - [ ] **Step 5: Commit**
 
@@ -134,9 +134,9 @@ git commit --no-verify -m "feat(shaders): implement Phase 6B multi-block world-s
 
 **Task Review Checklist:**
 - [ ] Height/POM reads from **`normals.a`** (NEVER `specular.a`!).
-- [ ] Non-emissive `specular.a >= 0.995` (`255`) decodes to `emissive = 0.0`.
+- [ ] Non-emissive `specular.a >= 0.999` (`255`) decodes to `emissive = 0.0` (and `254/255` decodes to `0.996`).
 - [ ] `carpet_block` (`200`) and `ceiling_tile` (`201`) have `enableHeight == false`.
-- [ ] `wooden_crate` (`204`, `depth=0.90`) falls back cleanly on max-step miss without discarding holes.
+- [ ] `wooden_crate` (`204`, `depth=0.90`) discards on max-step miss (`color.a < 0.1`, upstream `pbr.fsh:80-82`) unless `CRATE_FALLBACK=1`.
 
 ---
 

@@ -15,7 +15,7 @@
 - Modify: `shaderpack/shaders/deferred1.fsh` (apply **normalized** 14-tap cross blur to `colortex4.r` before lighting!)
 
 **Interfaces:**
-- Consumes: `colortex1` (view normal), `colortex2` (`matId`), `colortex4.b` (`handMask`), `depthtex0`, `rnoiseDirTex` (`rnoisedir.png`).
+- Consumes: `colortex1` (view normal), `colortex2` (`matId`), `colortex4.b` (`handMask`), `depthtex0` (`depthSample` = `minecraft:main:depth` equivalent), `depthtex1` (opaque depth = `opaque_final:depth` equivalent for `depth`/`viewPos`/`sampleDepth`), `rnoiseDirTex` (`rnoisedir.png`).
 - Produces: Smooth occlusion factor `colortex4.r ∈ [0..1]` applied to diffuse lighting in `deferred1.fsh`.
 
 - [ ] **Step 1: Implement `shaderpack/shaders/deferred.fsh` (fixing Bug #8 sample count!)**
@@ -23,7 +23,7 @@
 - Expose `#define SSAO_SAMPLES 10 // [0 10 16 25]` (default `10` = exact upstream `QUALITY = 10` at `ssao.fsh:31`; Cinema `25` / High `16` are documented quality upgrades; Performance `0`; pre-generate the matching 50-entry hemisphere kernel array in GLSL with exact upstream radius `0.5`, length `rand(0..0.5) * min((i/50)*3, 1) * 0.5` = `0..0.25` across 50 samples and `0..0.135` for the first 10 — exact `SSAOSamples.java:30-40` — looping `i = 0 .. SSAO_SAMPLES - 1` so zero uploaded samples are wasted!).
 - Skip when `SSAO_SAMPLES == 0 || depth >= 0.9999 || (matId >= 12 && matId < 200) || matId == 1 || (transparentMat >= 4 && transparentMat <= 7) || handMask > 0.5` → output `1.0` (exact upstream `ssao.fsh:38`: `!(material >= 12) && material != 1 && !isEntity(material2)`; PBR `200..207` are material `0` upstream so they still receive SSAO).
 - Build random tangent basis from `texture(rnoiseDirTex, uv * 100.0).xyz * 2.0 - 1.0`.
-- Per sample: skip when the sampled pixel's material is `15`, `1`, or `2` (exact upstream `SSAOMaterial == 15 || SSAOMaterial == 1 || SSAOMaterial == 2`; in the plan's matId space `1` = cutout terrain, `2` is unused [kept for exact parity], and `transparentMat 4..7` = translucent entity materials written by `gbuffers_entities`); `sampleDepth = texture(depthtex0, proj.xy).r + 0.0001`; if `proj.z > sampleDepth`, accumulate `1.5 * smoothstep(0.0, 1.0, 1.0 / max(length(viewPos - sampleViewPos), 1e-4))`.
+- Per sample: skip when the sampled pixel's material is `15`, `1`, or `2` (exact upstream `SSAOMaterial == 15 || SSAOMaterial == 1 || SSAOMaterial == 2`; in the plan's matId space `1` = cutout terrain, `2` is unused [kept for exact parity], and `transparentMat 4..7` = translucent entity materials written by `gbuffers_entities`); `sampleDepth = texture(depthtex1, proj.xy).r + 0.0001` (`viewPos`/`depth` from `depthtex1`; the skip test `depthSample` from `depthtex0`); if `proj.z > sampleDepth`, accumulate `1.5 * smoothstep(0.0, 1.0, 1.0 / max(length(viewPos - sampleViewPos), 1e-4))`.
 - **CRITICAL (`colortex4.gba` preservation):** Explicitly read `vec4 prevC4 = texture(colortex4, uv);` and output `outColortex4 = vec4(clamp(1.0 - (occlusion / float(SSAO_SAMPLES)) * 1.5, 0.0, 1.0), prevC4.gba);` so `handMask` (`colortex4.b`) is NEVER wiped!
 
 - [ ] **Step 2: Apply exact unit-sum (`1.0`) 14-tap blur in `deferred1.fsh` (fixing Bug #8 `8/7` lift!)**
@@ -58,7 +58,7 @@ float blurSsao(vec2 uv) {
 - Create: `shaderpack/shaders/composite1.{vsh,fsh}`
 
 **Interfaces:**
-- Consumes: `colortex0` (lit HDR scene), `colortex1` (view normal + LabPBR smoothness), `colortex2` (`matId`), `colortex3` (LabPBR `F0`, `emissive`), `colortex4.b` (`handMask`), `colortex6.a` (`waterMask`), `depthtex0`, `puddleNoiseTex`, `puddleNoise2Tex`.
+- Consumes: `colortex0` (lit HDR scene), `colortex1` (view normal + LabPBR smoothness), `colortex2` (`matId`), `colortex3` (LabPBR `F0`, `emissive`), `colortex4.b` (`handMask`), `colortex6.a` (`waterMask`), `depthtex1` (opaque depth for `viewPos`/`worldPos`/puddle height), `puddleNoiseTex`, `puddleNoise2Tex`.
 - Produces: Reflective wet puddles + glossy block/prop reflections + preserved emissive fixtures in `colortex0`.
 
 - [ ] **Step 1: Implement `shaderpack/shaders/lib/puddles.glsl` with exact upstream parameters**
@@ -66,14 +66,14 @@ float blurSsao(vec2 uv) {
 - Guard the whole puddle pass behind `#define PUDDLES 1 // [0 1]` (declared in `composite1.fsh`; `PUDDLES == 0` skips puddle SSR entirely — referenced by Phase 6H's Iris profiles).
 
 Exact puddle SSR + **`20.0×` HDR boost** + **`REFLECTIVITY = 0.6` & `-ReflectionMultiplier`** (`puddles.glsl:5-163`):
-- `vec3 hash(vec3 p) { return fract(sin(p) * 43758.5453123); }` (exact `puddles.glsl:12-18`, used for `jitter = (hash(worldSpace) * 2.0 - 1.0) * jitterMult`), `rayStep = 0.1`, `maxSteps = 100`, `binSteps = 10`, thickness reject `> 0.0008`, `dCoords = smoothstep(0.4, 0.5, abs(0.5 - proj.xy))`, `screenEdgeFactor = clamp(1.0 - (dCoords.x + dCoords.y), 0.0, 1.0)`, **`float reflMult = clamp(-(screenEdgeFactor * reflected.z), 0.0, 1.0);`** (preserving negative `-Z` view-space sign!).
+- `vec3 hash(vec3 p) { return fract(sin(p) * 43758.5453123); }` (exact `puddles.glsl:12-18`, used for `jitter = (hash(worldSpace) * 2.0 - 1.0) * jitterMult`), `rayStep = 0.1`, `maxSteps = 100`, `binSteps = 10`, thickness `> 0.0008 → continue` (skip this step, keep marching; out-of-screen → break and return the last `projectedCoords.xy`, no `-1` sentinel), ray origin/direction `rayMarch(jitter + reflected * max(rayStep, -viewPos.z), viewPos, DepthSampler)` with the 10-step binary search (`dir *= 0.5; if (dDepth > 0) Pos -= dir; else Pos += dir;`), `cameraBobOffset = vec3(0.0)` (defined in `common.glsl`), `dCoords = smoothstep(0.4, 0.5, abs(0.5 - proj.xy))`, `screenEdgeFactor = clamp(1.0 - (dCoords.x + dCoords.y), 0.0, 1.0)`, **`float rm = screenEdgeFactor * reflected.z; float reflMult = clamp(-rm, 0.0, 1.0);`** (preserving negative `-Z` view-space sign; the inner mix factor is the UNCLAMPED `-rm`!).
 - When SSR hits:
   ```glsl
   vec3 refl = texture(colortex0, hitUV).rgb;
-  if (dot(refl, vec3(0.2126, 0.7152, 0.0722)) >= 1.0) {
+  if (dot(refl, vec3(0.2, 0.7, 0.1)) >= 1.0) { // exact Veil luminance() = dot(c, vec3(0.2, 0.7, 0.1))
       refl *= 20.0; // Signature Found Footage razor-bright fluorescent tube puddle reflection!
   }
-  refl = mix(baseColor, mix(baseColor, refl * reflMult, reflMult), 0.6); // REFLECTIVITY = 0.6!
+  refl = mix(baseColor, mix(baseColor, refl * reflMult, -rm), 0.6); // REFLECTIVITY = 0.6! inner mix factor is unclamped -rm
   ```
 - Noise formula (`SCALE = 0.8`):
   ```glsl
@@ -83,22 +83,23 @@ Exact puddle SSR + **`20.0×` HDR boost** + **`REFLECTIVITY = 0.6` & `-Reflectio
   ```
 - Exact 16 L324 lower puddle centers (`Y = 1.0`, `maxDist = 10.0`):
   `(±300, 0), (0, ±300), (±150, ±150), (±100, ±200), (±200, ±100)`.
-  - For `Y = 1.0`: `d = min_i(min(length(worldPos.xz - center[i]), 10.0)); noise *= d / 10.0; if (d < 10.0 && noise < 0.4) color *= (noise * 3.0) * (d / 10.0);`
+  - For `Y = 1.0`: `d = min_i(min(length(worldPos.xz - center[i]), 10.0)); noise *= d / 10.0; if (d < 10.0 && noise.r < 0.4) color.rgb *= (noise.r * 3.0) * (d / 10.0);`
 - Smoothstep final mask `noise = clamp(smoothstep(0.3, 0.7, noise), 0.0, 1.0);`
-- Exact calls in `composite1.fsh` (when `(abs(worldPos.y - targetY) <= 0.001 || matId == 22) && length(viewPos) <= 150.0 && waterMask < 0.5 && handMask < 0.5` — upstream `everything.fsh:105` `(worldSpace.y <= height + .001 && >= height - .001) || OpaqueMat == 22`):
+- Exact calls in `composite1.fsh` (when `(abs(worldPos.y - targetY) <= 0.001 || matId == 22) && length(viewPos) <= 150.0 && waterMask < 0.5 && handMask < 0.5 && !(transparentMat >= 4 && transparentMat <= 7)` — upstream `everything.fsh:105` `(!(compat.a > 0.0) && !(compat2.a > 0.0) && !isEntity(TransparentMat)) || OpaqueMat == 22`):
   - **Level 1 (`levelId == 2`):** `Y = 21.0`, `full = 0.5, dithered = 0.8, wet = 0.85`, 0 centers.
   - **Level 324 lower (`levelId == 6`):** `Y = 1.0`, `full = 0.4, dithered = 0.7, wet = 0.75`, 16 centers.
   - **Level 324 upper (`levelId == 6`):** `Y = 65.0`, `full = 0.4, dithered = 0.9, wet = 0.95`, 0 centers, **excluded** inside gas station `!(worldPos.z > 0.0 && worldPos.z < 27.0 && worldPos.x > 33.0 && worldPos.x < 56.0)`.
 - Reflection tiers:
-  - `noise < full`: SSR (`jitter = 0.02`), `color = mix(refl, color, noise) - noise * 0.02 - (1.0 - noise) * 0.1`.
+  - `noise.r < full`: SSR (`jitter = 0.02`), `color = mix(refl, mainTexture, noise) - noise * 0.02; color -= (1.0 - noise) * 0.1;` with `mainTexture = texture(colortex0, uv)` sampled at entry to `composite1` (pre-puddle color) and `vec4 noise` (per-channel) for the mix, `noise.r` for gates.
   - `noise < dithered`: SSR (`jitter = 0.4`), same mix/darken.
   - `noise < wet`: `color -= 0.015`.
 
-- [ ] **Step 2: Glossy blocks (`Mat 22/23/25/26`) & LabPBR glossy `ItemDisplay` props (fixing Bug #11!)**
+- [ ] **Step 2: Glossy blocks (`Mat 22/23/25/26`) & LabPBR glossy `ItemDisplay` props (fixing Bug #11!)** — **run BEFORE Step 1 puddles** in `composite1.fsh` (upstream `everything.fsh:86-102` glossy → `:104-171` puddles).
 
-- Exact upstream `everything.fsh:84-101` + `puddles.glsl:90-102`: `Mat 22` (`plastic`) → `getReflection(color, vec4(worldToViewSpaceDirection(vec3(0.0, 1.0, 0.0)), 1.0), viewPos, cameraBobOffset, 0.02, colortex0, depthtex0) / 1.0`; `Mat 23` (`red_metal_casing` — an `ItemDisplay` prop: `gbuffers_entities` writes `matId = 23` for the `red_metal_casing` prop, and `22`/`25` for the `plastic`/`window` props, so this branch is live; other glossy props use the LabPBR `_s` path) → same `/ 10.0`; `Mat 26` (`floor_tiling`) → same `/ 20.0`; then `color = mix(color, mainTexture, 0.9) - (0.9 * 0.02); color -= (1.0 - 0.7) * 0.1;` — note the fixed **up-facing view normal** `worldToViewSpaceDirection((0,1,0))` (not the surface normal) and the `/ strength` division. `Mat 25` window is dead upstream (Bug #11) — optional LabPBR `_s` glossy `ItemDisplay` extension (`colortex1.w >= 0.70`, Fresnel `F0 = colortex3.r`) is an intentional TheBack addition.
-- **Exact `Mat 19` emergency override (`everything.fsh:230-239`):** `testColor = texture(colortex2, uv)` (raw albedo); if `testColor.r + testColor.g + testColor.b >= 3.0` → `color = testColor`; else if `testColor.r >= 1.0 && testColor.g + testColor.b <= 0.0` → `color = vec4(1.0, 0.0, 0.0, 1.0)`.
-- Preserve emissive light pixels (`colortex3.b > 0.0 || matId == 100 || matId == 19`) from puddle darkening so Phase 6G bloom gets full HDR intensity!
+- Exact upstream `everything.fsh:84-101` + `puddles.glsl:90-102`: `Mat 22` (`plastic`) → `getReflection7(color, uv, vec4(worldToViewSpaceDirection(vec3(0.0, 1.0, 0.0)), 1.0), cameraBobOffset, colortex0, depthtex0, 1)` where `getReflection7` recomputes `float depth = texture(depthtex0, uv).r; vec3 viewSpace = viewPosFromDepth(depth, uv);` (upstream `TransparentDepthSampler = veil:transparent_final:depth` = Iris `depthtex0`) and then calls the 6-arg `getReflection(color, normal, viewSpace, cameraBobOffset, 0.02, colortex0, depthtex0) / strength`, followed by `mix(color, mainTexture, 0.9) - 0.018; color -= 0.03;` with `mainTexture = texture(colortex0, uv)` sampled before modification; `Mat 23` (`red_metal_casing` — an `ItemDisplay` prop: `gbuffers_entities` writes `matId = 23` for the `red_metal_casing` prop, and `22`/`25` for the `plastic`/`window` props, so this branch is live; other glossy props use the LabPBR `_s` path) → same `/ 10.0`; `Mat 26` (`floor_tiling`) → same `/ 20.0`; then `color = mix(color, mainTexture, 0.9) - (0.9 * 0.02); color -= (1.0 - 0.7) * 0.1;` — note the fixed **up-facing view normal** `worldToViewSpaceDirection((0,1,0))` (not the surface normal) and the `/ strength` division. `Mat 25` window is dead upstream (Bug #11) — optional LabPBR `_s` glossy `ItemDisplay` extension (`colortex1.w >= 0.70`, Fresnel `F0 = colortex3.r`) is an intentional TheBack addition.
+- **Exact `Mat 19` emergency override (`everything.fsh:230-239`) — applied AFTER `composite2` fog/volumetrics** (upstream order: glossy → puddles → L1 fog → water → volumetric → emergency → hand): `testColor = texture(colortex2, uv)` (raw albedo); if `testColor.r + testColor.g + testColor.b >= 3.0` → `color = testColor`; else if `testColor.r >= 1.0 && testColor.g + testColor.b <= 0.0` → `color = vec4(1.0, 0.0, 0.0, 1.0)`.
+- Preserve emissive light pixels (`colortex3.b > 0.0 || matId == 100 || matId == 19 || (matId >= 27 && matId <= 31)`) from puddle darkening so Phase 6G bloom gets full HDR intensity!
+- **LDR clamp (matches upstream `everything_prebloom` RGBA8):** `outColor = vec4(clamp(color.rgb, 0.0, 1.0), 1.0);` at the end of `composite1.fsh`.
 
 - [ ] **Step 3: Compile check & live Iris `1.21.11` verification (`R` reload)**
 

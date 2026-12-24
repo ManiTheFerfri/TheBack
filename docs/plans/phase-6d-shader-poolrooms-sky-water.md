@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Load `docs/plans/PLAN.md`, `docs/phase-0-decisions.json`, `docs/plans/phase-6-shaders-index.md`, and THIS file only.
 
-**Goal:** Deliver the complete photorealistic **Poolrooms** look: `2048×2048` distorted (`0.95`) sun shadowmap + 7×7 rotated PCF (`SHADOW_STRENGTH = 0.5`), fixed 6-phase sunset sky (`PoolroomsDayCycle` sky-color branches; Bug #7's `getSunAngle()` divisor is moot because the sun is replaced by Iris `sunPosition` — Bug #30) + scrolling dual-layer clouds + sun disc/halo + stars, and Poolrooms water (`water_ssr.glsl`: refraction `0.02`, 3-tap scrolling normals, 176-iteration SSR with Bug #10 fixed, cyan sunset glow, clamped sun specular, triplanar `caustics3.png`, `Mat 18` `pool_tiles` SSR, and L324 dark `* 0.2` water).
+**Goal:** Deliver the complete photorealistic **Poolrooms** look: `2048×2048` distorted (`0.95`) sun shadowmap + 7×7 rotated PCF (`SHADOW_STRENGTH = 0.5`), fixed 6-phase sunset sky (`PoolroomsDayCycle` sky-color branches; Bug #7's `getSunAngle()` divisor is moot because the sun is replaced by Iris `sunPosition` — Bug #30) + scrolling dual-layer clouds + sun disc/halo + stars, and Poolrooms water (`water_ssr.glsl`: refraction `0.02`, 3-tap scrolling normals, 176-iteration SSR with Bug #10a/#10c fixed (Bug #10b doubling preserved per Bug #22), cyan sunset glow, clamped sun specular, triplanar `caustics3.png`, `Mat 18` `pool_tiles` SSR, and L324 dark `* 0.2` water).
 
 **Upstream References:** `PoolroomsDayCycle.java:11-115`, `include/sky.glsl:4-73`, `program/sky.fsh:15-30`, `include/shadows.glsl:4-116`, `program/vhs/water.fsh:6-243`, `project.md` §11.5, §11.6 (Bugs #7, #10, #12, #15).
 
@@ -13,8 +13,8 @@
 **Files:**
 - Create: `shaderpack/shaders/lib/sky.glsl` (exact 6-phase `PoolroomsDayCycle` angle/lightColor/skyColor/cloudTint, scrolling dual-layer `puddle_noise` × `clouds2`, sun disc `smoothstep(0.998, 1.0)`, sun halo `smoothstep(0.7, 1.0) * 0.6`, `stars.png` `* clamp(sin(sunsetTimer * 3.5), 0, 1)`!)
 - Create: `shaderpack/shaders/lib/shadows.glsl` (`distortShadowPos(0.95)`, `49`-tap 7×7 rotated PCF with `SHADOW_STRENGTH = 0.5`, N·L wrap `clamp(lightDir * 0.5 + 0.5, 0.2, 1.0)`)
-- Modify: `shaderpack/shaders/shadow.fsh` (add `const int shadowMapResolution = 2048; const float shadowDistance = 160.0;` — Iris scans only fragment sources for `const` directives; `shadow.vsh` may include the same constants from `/lib/consts.glsl` but its own copy is ignored) and `shaderpack/shaders/shadow.vsh` (apply `distortShadowPos(0.95)` when `levelId == 4`!)
-- Modify: `shaderpack/shaders/gbuffers_skybasic.fsh` & `gbuffers_terrain.fsh` (`matId == 15` `pool_sky` writes `sky.glsl` color + `matId = 15`; **requires `layer.solid = minecraft:tinted_glass` in `block.properties` (Phase 6A) because vanilla `tinted_glass` is a translucent-layer block and would otherwise render in `gbuffers_water`!**)
+- Modify: `shaderpack/shaders/shadow.fsh` (add `const int shadowMapResolution = 2048; const float shadowDistance = 160.0;` — Iris scans only fragment sources for `const` directives; `shadow.vsh` may include the same constants from `/lib/consts.glsl` but its own copy is ignored) and `shaderpack/shaders/shadow.vsh shaderpack/shaders/shadow.fsh` (apply `distortShadowPos(0.95)` when `levelId == 4`!)
+- Modify: `shaderpack/shaders/gbuffers_skybasic.fsh` & `gbuffers_terrain.fsh` (`matId == 15` `pool_sky` writes `sky.glsl` color + `matId = 15` **ONLY when `levelId == 4`** — in InfField/L324 (`skybox: overworld`) the vanilla sky must write `matId = 0` so the sun disc/halo/stars never draw there, matching upstream `Mat2 != 15`; **requires `layer.solid = minecraft:tinted_glass` in `block.properties` (Phase 6A) because vanilla `tinted_glass` is a translucent-layer block and would otherwise render in `gbuffers_water`!**)
 - Modify: `shaderpack/shaders/deferred1.fsh` (apply Poolrooms 7×7 rotated PCF shadow + skylight tint `getPoolroomsLightColor(sunsetTimer)` + sun/stars on `matId == 15`!)
 
 **Interfaces:**
@@ -41,7 +41,7 @@ Exact 6-phase formulas (`t = fract(float(worldTime) / 24000.0 - 0.25)`), ported 
       return mix(orange, white, (t - 0.75) / 0.25);
   }
   ```
-- Clouds (`getGameTime() = frameTimeCounter / 1200.0`):
+- Clouds (`getGameTime() = mod(frameTimeCounter, 1200.0) / 1200.0`):
   `uv  = (rd.xz * 0.5) / rd.y + getGameTime() * 10.0 + cameraPosition.xz * 0.005;`
   `uv2 = (rd.xz * 0.7) / rd.y - getGameTime() * 10.0 + cameraPosition.xz * 0.005;`
   `noise = texture(puddleNoiseTex, uv); noise2 = texture(clouds2Tex, uv2); clouds = rd.y > 0.0 ? noise * noise2 : vec4(0.0);`
@@ -54,8 +54,8 @@ Exact 6-phase formulas (`t = fract(float(worldTime) / 24000.0 - 0.25)`), ported 
   - `t <= 0.75`: `timer = (t - 0.65) / 0.1; rd.z = -rd.z; color = sunsetToNightColor(timer, rd); clouds.rgb *= mix(vec3(0.2, 0.2, 0.3), vec3(1.0), timer);`
   - `t <= 1.0`: `timer = (1.0 - t) * 4.0; rd.z = -rd.z; color = noonToSunsetColor(timer, rd);`
   - Final: `color = mix(color.rgb, clouds.rgb, min(clouds.a, 1.0) / max(1.0, cloudFog * 0.5));`
-- **Sun disc / halo / stars (exact `mixed.fsh:86-94`):** `sunDir = normalize(mat3(gbufferModelViewInverse) * sunPosition)` (Iris's vanilla celestial sun/moon direction — aligned with `shadowtex0` via Phase 3's `+6000` tick offset; upstream's custom `PoolroomsDayCycle.getSunAngle()` north-south rotation cannot be injected into Iris's shadow pass, see `project.md` §11.6 Bug #30): `color.rgb += smoothstep(0.998, 1.0, dot(rd, sunDir)); if (t < 0.35 || t > 0.65) color.rgb += smoothstep(0.7, 1.0, dot(rd, sunDir)) * 0.6; color.rgb += texture(starsTex, rd.xz * 0.9).rgb * clamp(sin(t * 3.5), 0.0, 1.0);`
-- Sun disc + halo + stars render ONLY where `matId == 15` (`pool_sky` or open Poolrooms sky — NEVER on `ceiling_light` `16`, grass, or birds, fixing Bug #12!). `gbuffers_skybasic.fsh` writes `fragLightMap = vec4(10.0)` (fullbright, `sky.fsh:29`).
+- **Sun disc / halo / stars (exact `mixed.fsh:86-94`):** `lightDir = normalize(mat3(gbufferModelViewInverse) * shadowLightPosition)` (Iris `shadowLightPosition` = sun by day / moon at night — matching upstream `getLightAngle(IShadowViewMatrix)`, aligned with `shadowtex0` via Phase 3's `+6000` tick offset; upstream's custom `PoolroomsDayCycle.getSunAngle()` north-south rotation cannot be injected into Iris's shadow pass, see `project.md` §11.6 Bug #30): `color.rgb += smoothstep(0.998, 1.0, dot(rd, lightDir)); if (t < 0.35 || t > 0.65) color.rgb += smoothstep(0.7, 1.0, dot(rd, lightDir)) * 0.6; color.rgb += texture(starsTex, rd.xz * 0.9).rgb * clamp(sin(t * 3.5), 0.0, 1.0);`
+- Sun disc + halo + stars render ONLY where `matId == 15` (`pool_sky` or open Poolrooms sky, `levelId == 4` only — NEVER on `ceiling_light` `16`, grass, birds, or the InfField/L324 vanilla sky, fixing Bug #12!). `gbuffers_skybasic.fsh` writes `fragLightMap = vec4(10.0)` (fullbright, `sky.fsh:29`).
 
 - [ ] **Step 2: Write `shaderpack/shaders/lib/shadows.glsl` and wire into `shadow.vsh` & `deferred1.fsh`**
 
@@ -96,7 +96,7 @@ Exact fixed equations:
    float gt = getGameTime();
    vec2 refOff = (texture(waterNoiseTex, worldPos.xz * 0.05 + vec2(gt * 50.0)).rg - 0.5)
                + (texture(waterNoiseTex, worldPos.xz * 0.05 - vec2(0.0, gt * 50.0)).rg - 0.5);
-   vec2 refractedUV = clamp(uv + refOff * 0.02, 0.001, 0.999);
+   vec2 refractedUV = uv + refOff * 0.02; // upstream water.fsh:197 has no clamp (sampler wrap/clamp)
    ```
 2. **3-tap scrolling water normals (FIXED Bug #10a — keep BOTH vectors strictly in world space, then transform once to view space!):**
    ```glsl
@@ -113,7 +113,7 @@ Exact fixed equations:
    float sunsetWave = abs(abs((abs(sunsetTimer - 0.5) * 2.0) - 0.5) - 0.5) * 2.0; // peaks at 0.25 & 0.75
    vec3 base = texture(colortex0, refractedUV).rgb * vec3(0.0, 1.2, 1.2);
    vec3 refl = getReflection(base, waterViewN, ...) * vec3(0.0, 1.2, 1.2); // REFLECTIVITY = 0.6
-   vec3 waterColor = refl * 2.0 + sunsetWave * vec3(0.0, 0.3, 0.1); // upstream :204 fragColor += mix(fragColor, fragColor + (0,0.3,0.1), sunsetWave) = 2*fragColor + sunsetWave*(0,0.3,0.1), where refl = T*(0,1.44,1.44)*(1-0.6m) + R*(0,1.2,1.2)*(0.6m)
+   vec3 waterColor = refl * 2.0 + sunsetWave * vec3(0.0, 0.3, 0.1); // upstream :204 fragColor += mix(fragColor, fragColor + (0,0.3,0.1), sunsetWave) = 2*fragColor + sunsetWave*(0,0.3,0.1), where refl = T*(0,1.44,1.44)*(1-0.6m) + R*(0,1.2,1.2)*(0.6*m*m) for m = clamp(-ReflectionMultiplier, 0, 1)
    ```
 5. **Sun specular (FIXED Bug #10c/#23 — `max(dot, 0.0)` before `pow(..., 100.0)` and both vectors in view space!)** + **Triplanar `caustics3.png` (with EXACT `mult = 0.1`, `brightness(underWater)`, and `clamp(..., 0.0, 1.0) * 2.0` so underwater tiles NEVER blow out to 12.0 HDR white!):**
    ```glsl
@@ -125,12 +125,14 @@ Exact fixed equations:
                   + texture(causticsTex, opaqueWorldPos.yz * 0.1 - vec2(gt * 40.0, -gt * 10.0) + refOff * 0.02).rgb * nW.x
                   + texture(causticsTex, opaqueWorldPos.xz * 0.1 - vec2(gt * 40.0, -gt * 10.0) + refOff * 0.02).rgb * nW.y
                   + texture(causticsTex, opaqueWorldPos.xy * 0.1 - vec2(gt * 40.0, -gt * 10.0) + refOff * 0.02).rgb * nW.z) * mult;
-   float uwBright = (underWaterCol.r + underWaterCol.g + underWaterCol.b) / 3.0; // brightness of the lightmap (upstream veil:opaque_light = colortex3.a lightmap pack)
+   float uwBright = (underWaterCol.r + underWaterCol.g + underWaterCol.b) / 3.0; // brightness of the LIT opaque color at uv (upstream UnderWaterBuffer = veil:opaque_light, RGB16F lit color = colortex0 before water blend)
    caustics = clamp(caustics * uwBright * 2.0, 0.0, 1.0) * 2.0; // gated by shadow >= 1.0 (lit) & sunsetTimer <= 0.27 || (0.46..0.67) || >= 0.70!
    ```
-   Sun specular: `reflectedView = reflect(viewDirFromUv(uv), normalize(waterViewN)); lightView = normalize(mat3(gbufferModelView) * sunDir); specular = pow(max(dot(reflectedView, lightView), 0.0), 100.0) * 5.0;` (upstream mixes view-space `reflectedView` with world-space `getLightAngle(IShadowViewMatrix)` — Bug #23 fixed by transforming the light angle to view space).
-6. **`Mat 18` (`pool_tiles`) SSR:** When `levelId == 4 && waterMask < 0.5 && matId == 18 && opaqueViewN.z < 0.6 && uv.x > 0.25 && uv.x < 0.75`, run SSR (`dither = 0.1`) and output `mix(getReflection(texture(colortex0, uv), opaqueViewN, ...) * 0.3, vec4(0.0), smoothstep(0.0, 0.52, abs(uv.x * 2.0 - 1.0)))` (exact upstream `water.fsh:177-183`).
-7. **Level 324 water (`levelId == 6`):** output `colortex6.rgb * 0.2` where `waterMask > 0.5`.
+   Sun specular: `reflectedView = reflect(viewDirFromUv(uv), normalize(mat3(gbufferModelView) * rippleWorldN)); lightView = normalize(mat3(gbufferModelView) * lightDir); specular = pow(max(dot(reflectedView, lightView), 0.0), 100.0) * 5.0;` (upstream `water.fsh:211` uses the RAW swizzled ripple normal `normalize(normal.rgb)`, not the `mix(up, normal, 0.2)` `waterViewN` used for `getReflection`; `lightDir` = `shadowLightPosition` transformed to world) (upstream mixes view-space `reflectedView` with world-space `getLightAngle(IShadowViewMatrix)` — Bug #23 fixed by transforming the light angle to view space).
+6. **Water outer gate (exact `water.fsh:138,155,231-233`):** compute `bool isReflective = blockLightFromLmcoord(colortex3.a) > 0.0;` (upstream `texture(WaterFrameBuffer, texCoord).r` = transparent `fragLightMap.r`); render water only when `(isReflective || matId == 18) && isBlock(transparentMat)`; otherwise output `vec4(0.0)` (black).
+   **`Mat 18` (`pool_tiles`) SSR (exact `water.fsh:168-183`):** when `levelId == 4 && matId == 18 && !isReflective`: if `opaqueViewN.z < 0.6 && uv.x > 0.25 && uv.x < 0.75`, output `mix(getReflection(texture(colortex0, uv), opaqueViewN, waterDepth, uv, viewPos, 0.1) * 0.3, vec4(0.0), smoothstep(0.0, 0.52, abs(uv.x * 2.0 - 1.0)))` where `waterDepth = depthtex0` (water depth) and `viewPos = viewPosFromDepth(waterDepth, uv)`; **else output `vec4(0.0)`**; `return`.
+7. **Level 324 water (`levelId == 6`):** output `colortex6.rgb * 0.2` (and alpha `* 0.2`, upstream `vanillaWater * 0.2` multiplies alpha too) where `waterMask > 0.5`.
+8. **LDR clamp (matches upstream `water` RGBA8):** `outColor = vec4(clamp(waterColor, 0.0, 1.0), 1.0);` at the end of `composite.fsh` (and `if (handMask > 0.5) { outColor = vec4(texture(colortex0, uv).rgb, 1.0); return; }` passthrough).
 
 - [ ] **Step 2: Compile check & live Iris `1.21.11` test (`R` reload)**
 
@@ -150,7 +152,7 @@ git commit --no-verify -m "feat(shaders): implement Phase 6D Poolrooms sun shado
 
 **Task Review Checklist:**
 - [ ] Water normal mixing stays in world space before single transform to view space (Bug #10a fixed).
-- [ ] Cyan glow uses the exact upstream effective coefficients `* vec3(0.0, 2.4, 2.4) + sunsetWave * vec3(0.0, 0.3, 0.1)` (Bug #10b/#22).
+- [ ] Cyan glow uses the exact upstream effective formula `2.0 * refl + sunsetWave * vec3(0.0, 0.3, 0.1)` where `refl = T*(0,1.44,1.44)*(1-0.6m) + R*(0,1.2,1.2)*0.6*m^2` (base coefficient `2.88` on the raw sample at `m=0`; `2.4` on the 1.2-tinted color) (Bug #10b/#22).
 - [ ] Sun specular clamps `max(dot(...), 0.0)` before `pow(..., 100.0)` and transforms the light angle to view space (Bug #10c/#23 fixed).
 - [ ] `clamp(reflMult, 0.0, 1.0)` uses correct `(x, min, max)` argument order.
 
