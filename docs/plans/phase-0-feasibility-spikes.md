@@ -116,7 +116,7 @@ git commit --no-verify -m "chore: add PowerShell and Bash environment verificati
 - Create: `docs/step-sound-mute-map.json` (committed artifact — the exhaustive `Material → vanilla step sound event` table for the locked `paperTarget`, consumed by Phase 1's resource-pack mute set and Phase 4's `FootstepManager` replay set!)
 
 **Interfaces:**
-- Consumes: Paper `26.4` (or latest `26.3`/`26.4`) AND Paper `1.21.11` server jars, ViaVersion `5.13.2+`, ViaBackwards `v5.x`, real `1.21.11` Iris client + `26.x` client.
+- Consumes: Paper `26.4` (or latest `26.3`/`26.4`) AND Paper `1.21.11` server jars, ViaVersion `5.13.2+`, ViaBackwards `v5.x`, real `1.21.11` Iris client + `26.x` client, and Task 0.3 Steps 1–2's minimal `worldDay` debug shader pack (build Task 0.3 Steps 1–2 before executing Step 3.5 below).
 - Produces: Verified answers for `paperTarget`, `datapackFormat`, `paperLightPropagation`, and `worldDayCrossVersion`, plus `docs/step-sound-mute-map.json` (the `Material → vanilla step sound event` table used to keep the muted step-sound set and the server-side replay set EXACTLY equal).
 
 **Upstream References:**
@@ -150,9 +150,9 @@ In `run/spike1/spike-plugin/src/main/java/com/theback/spike/Spike1Plugin.java`:
 2. Verify `theback:level0` generates our stub `ChunkGenerator` blocks (`GOLD_BLOCK` at `y=19`) AND has `has_skylight = false` (`skyLight == 0` under open air).
 3. Run `/spike1 light`: verify `LIGHT_API_RESULT=12,0`. If `API_SET_BLOCK_DATA` leaves stale light (`!= 12,0`), immediately test the candidate Moonrise/NMS light-engine call in `/spike1 light-nms` and record `LIGHT_NMS_RESULT=12,0` (`paperLightPropagation = "PAPER_NMS_ENGINE"`).
 4. Install BetterModel `3.7+` (`namespace: theback_models`) with one minimal test `.bbmodel` rig (e.g. a 2-bone cube or `walker.geo.json` smoke model) and verify spawning/rendering a BetterModel `EntityTracker` on a `Husk` carrier through the `1.21.11` ViaBackwards client BEFORE locking `paperTarget` (confirming zero packet/entity-metadata errors like BetterModel `2.x` `#445`).
-5. Connect a real **`1.21.11` Fabric + Sodium + Iris** client (with Task 0.3's minimal `worldDay` debug shader active!) through ViaBackwards `v5.x` to the `26.x` server:
+5. Connect a real **`1.21.11` Fabric + Sodium + Iris** client (build Task 0.3 Steps 1–2's minimal `worldDay` debug shader pack first and activate it on the client before running this check) through ViaBackwards `v5.x` to the `26.x` server:
    - Teleport to `theback:level0`.
-   - Verify whether Iris's `dimension.properties` matches `theback:level0` OR falls back to root `shaders/`.
+   - Verify that `dimension.properties` routes `minecraft:overworld` to `overworld/` while unmapped `theback:level0` cleanly falls back to root `shaders/` and decodes `levelId == 1` (Spike 2 intentionally leaves `theback:level0` unmapped to test root `shaders/` fallback cleanly).
    - Run `/spike1 worldday 1048581` (`0x100005`, bit 18 clear), `/spike1 worldday 1310725` (`0x140005`, bit 18 set), and `/spike1 worldday 8388607` (`0x7FFFFF`) — verify visually on the Iris debug bar that `worldDay` matches **every single bit** for all three inputs and `worldTime == 6000` (does NOT drift or reset to 0).
    - Run `/time set 0` as op with the command listener enabled — verify cancellation + heartbeat preserves `worldDay` (the command never executes, so it cannot also exercise `TimeSkipEvent`). Then bypass the command listener (temporarily unregister it, or call `World#setTime`/`setFullTime` directly) and verify `TimeSkipEvent` fires and is cancelled for `/time set`, `/time add`, and `World#setTime`/`setFullTime` on `theback:level0`.
 

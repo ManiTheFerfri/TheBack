@@ -80,16 +80,16 @@
 - Step top-down across `#define GRASS_SHELLS 32 // [8 16 32]` (`32` Cinema / `16` High & Medium / `8` Performance & Compat — aligned with 6H profiles):
   - At slice `y`, compute exact `pXZ = cameraPosition.xz + worldRayDir.xz * tSlice`.
   - **L324 road & gas-station exclusion (`levelId == 6`):** skip if `(mod(pXZ.x, 1000.0) < 8.0) || (pXZ.z > 0.0 && pXZ.z < 27.0 && pXZ.x > 8.0 && pXZ.x < 56.0)`.
-  - Exact upstream wind & height modulation (`puddleNoiseTex`, including the `(grassHeight + heightTexture)` sway amplitude from `grass.vsh:113-118`!):
-    - `vec2 WorldPosXZ = offset + floor(cameraPosition.xz);` (world base) and `vec2 worldPosXZ = WorldPosXZ + bladePos.xz;` (camera-relative); `hMod = clamp(texture(puddleNoiseTex, WorldPosXZ * 0.1).r * texture(puddleNoiseTex, WorldPosXZ * 0.01).r, 0.0, 1.0);`
-    - `hMod = 2.5 * (hMod - 0.5) + 0.5;` (exact upstream `grass.vsh:116` — range `-0.75..1.75`, NOT clamped!)
-    - Per-blade effective height `H_eff = grassH + hMod`, normalized height `h = (y - groundY) / H_eff` (blade exists only for `h ∈ [0, 1]`).
-    - `wind = texture(puddleNoiseTex, worldPosXZ * 0.03 + getGameTime() * 100.0 + hash12(WorldPosXZ) * 0.1).r - 0.3;` (the `rand * 0.1` per-blade phase from `grass.vsh:113`; `rand = hash12(WorldPos.xz)` is NOT floored)
-    - `pAdv = pXZ + 2.0 * h * h * (wind * windStr) * H_eff;`
-  - Evaluate dense Voronoi/grid blade mask (`cell = floor(pAdv * 7.0)`, tapered blade width `(1.0 - h) * 0.42`, per-blade height `0.35 + 0.65 * hash12(cell) * hMod` — documented approximation of upstream `H_eff = grassHeight + heightTexture`, see §11.5 C).
-  - First hit where `bladeHeight >= h`: shade with exact upstream vertical gradient + AO:
-    - InfField: `mix(vec3(0.0, 0.3, 0.0), vec3(0.48, 0.56, 0.0), h) * clamp(h, 0.2, 1.0)` + distance fog `linearFog(-10..90, vec3(0.8))`!
-    - L324: `mix(vec3(0.3, 0.2, 0.1), vec3(0.32, 0.16, 0.0), h) * clamp(h, 0.2, 1.0)` + distance fog `linearFog(-10..90, vec3(0.0))` (bypassed on lightning!).
+  - Exact upstream wind & height modulation derived cleanly from the shell intersection's world-space `pXZ` (`puddleNoiseTex`, including the `(grassHeight + heightTexture)` sway amplitude from `grass.vsh:113-118`, with NO undefined instanced-mesh `offset` or `bladePos` variables):
+    - `const float bladeFreq = 7.0; vec2 cell = floor(pXZ * bladeFreq);`
+    - `float hMod = 2.5 * (clamp(texture(puddleNoiseTex, pXZ * 0.1).r * texture(puddleNoiseTex, pXZ * 0.01).r, 0.0, 1.0) - 0.5) + 0.5;` (exact upstream `grass.vsh:116` — range `-0.75..1.75`, NOT clamped!)
+    - Effective height `float H_eff = max(0.15, grassH + hMod);`, normalized height `float h = (y - groundY) / H_eff;` (blade exists only for `h ∈ [0, 1]`).
+    - `float wind = texture(puddleNoiseTex, pXZ * 0.03 + getGameTime() * 100.0 + hash12(cell) * 0.1).r - 0.3;` (per-cell phase matching `grass.vsh:113`)
+    - `vec2 pAdv = pXZ + 2.0 * h * h * (wind * windStr) * H_eff;`
+  - Evaluate dense Voronoi/grid blade mask (`cell = floor(pAdv * bladeFreq)`, tapered blade width `(1.0 - h) * 0.42`, per-blade height `float bladeHeight = 0.35 + 0.65 * hash12(cell);` — DO NOT double-multiply negative/unclamped `hMod` inside `bladeHeight`, because `hMod` is already factored into `H_eff` when comparing `bladeHeight >= (y - groundY) / H_eff`; documented approximation of upstream `H_eff = grassHeight + heightTexture`, see §11.5 C).
+  - First hit where `bladeHeight >= h`: shade vertical gradient with `float shadeH = clamp((y - groundY) / grassH, 0.0, 1.0);` (matching `grass.fsh:22-28`) + AO:
+    - InfField: `mix(vec3(0.0, 0.3, 0.0), vec3(0.48, 0.56, 0.0), shadeH) * clamp(shadeH, 0.2, 1.0)` + distance fog `linearFog(-10..90, vec3(0.8))`!
+    - L324: `mix(vec3(0.3, 0.2, 0.1), vec3(0.32, 0.16, 0.0), shadeH) * clamp(shadeH, 0.2, 1.0)` + distance fog `linearFog(-10..90, vec3(0.0))` (bypassed on lightning!).
 
 - [ ] **Step 2: Implement `composite2.csh` (Double-Buffered Ping-Pong SSBO Boid Sim + Screen-Space Scatter Splat!) & O(1) `birds.glsl`**
 
@@ -109,7 +109,7 @@ layout(r8) uniform writeonly image2D birdMaskImg;
 - **In `composite2.csh` (`layout(local_size_x = 64) in;` + MANDATORY `const ivec3 workGroups = ivec3(64, 1, 1);` — NEVER omit `workGroups` or Iris launches 2M threads past `birds[4096]`!):**
   1. Early-return if `levelId != 5` or `idx >= 4096u`.
   2. Read persistent ping-pong parity from `EmitterBuffer` (`binding = 0`, toggled once per frame in single-threaded `begin.csh` **ONLY when `levelId == 5`**): **`uint readBuf = birdParity & 1u; uint writeBuf = readBuf ^ 1u;`** — never rely on `frameCounter & 1` (which drifts across non-bird dimension frames) or a workgroup barrier across the 64-workgroup dispatch!
-  3. Read own state `BirdData self = birds[readBuf][idx]` (initializing lazily on first frame if `length(self.rotAndSeed.xyz) < 0.1`) and scan neighbor boids strictly from **`birds[readBuf][j]`** (4 flocks wrapped within 100m at `Y ∈ [50..60]`, cohesion `1.0`, separation `-0.7`, alignment `1.0` using `other.rotAndSeed.xyz`, speed `0.01`, 60 m respawn, 0.6 inertia, center attraction, radius 2.0, `getFixedDirection`, `abs(smallestDistance - 2)` scaling).
+  3. Read own state `BirdData self = birds[readBuf][idx]`. Check validity via `bool isValid(BirdData b) { return length(b.rotAndSeed.xyz) >= 0.1; }` (using negated `>=` — `!(length(self.rotAndSeed.xyz) >= 0.1)` — so `NaN` is caught as well as zero!). On `frameCounter == 0` or when `!isValid(self)`, initialize `self` cleanly, write `birds[writeBuf][idx] = self;`, and **`return;` immediately on Frame 0** (and whenever freshly initialized) without scanning uninitialized neighbor slots (preventing Frame-0 uninitialized neighbor NaN poisoning!). On subsequent frames, scan neighbor boids strictly from **`birds[readBuf][j]`**, skipping any neighbor with `!(length(other.rotAndSeed.xyz) >= 0.1)` and guarding `length(dir) > 1e-5` before every `normalize(...)` (4 flocks wrapped within 100m at `Y ∈ [50..60]`, cohesion `1.0`, separation `-0.7`, alignment `1.0` using `other.rotAndSeed.xyz`, speed `0.01`, 60 m respawn, 0.6 inertia, center attraction, radius 2.0, `getFixedDirection`, `abs(smallestDistance - 2)` scaling).
   4. Write updated state strictly to **`birds[writeBuf][idx] = nextSelf;`** (zero cross-workgroup read/write races!).
   5. **Scatter-splat visible birds directly from `composite2.csh` into half-res `birdMaskImg` (`imageStore`)!** Project `nextSelf.posAndFlock.xyz - cameraPosition` via `gbufferProjection * gbufferModelView`; if inside frustum (`ndc ∈ [-1, 1]`), write `imageStore(birdMaskImg, pix + ivec2(dx, dy), vec4(1.0))` for a tiny 2×1 wing silhouette (`4,096` cheap compute threads total = `~0.03 ms`!).
 - **In `composite2.fsh` (STRICTLY O(1) — NEVER loop over `birds[4096]` in a fragment shader or GPU hits 4 billion reads/frame and TDR-crashes!):**

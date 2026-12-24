@@ -83,7 +83,7 @@ layout(std430, binding = 0) buffer EmitterBuffer {
 
 - [ ] **Step 3: Add non-blocking `discard;` in `shadow.fsh` & compile check**
 
-In `shadow.fsh`, discard transparent/non-occluding blocks (`if (vBlockId == 104 || vBlockId == 15 || vBlockId == 207 || vBlockId == 102 || vBlockId == 103 || vBlockId == 19 || vBlockId == 20 || (vBlockId >= 27 && vBlockId <= 31)) discard;` — `vBlockId == 104` covers the ignored `minecraft:light[level=15|11]` leases; the emergency-light IDs are tested individually (`19`, `20`, `27..31`) so opaque full cubes in that numeric range (`22` plastic/pillar, `23` red_metal_casing, `24` pole, `25` window, `26` floor_tiling) still cast shadows; `vBlockId == 0` is ordinary unmapped terrain and must NOT be discarded) so `pool_sky` glass roofs, water, and `minecraft:light` voxels NEVER cast solid sun shadows!
+In `shadow.fsh`, discard transparent/non-occluding blocks (`if (vBlockId == 104 || vBlockId == 15 || vBlockId == 207 || vBlockId == 102 || vBlockId == 103 || vBlockId == 19 || vBlockId == 20 || (vBlockId >= 27 && vBlockId <= 31)) discard;` — `vBlockId == 104` covers the ignored `minecraft:light[level=15|11]` leases; the emergency-light IDs are tested individually (`19`, `20`, `27..31`) so opaque terrain blocks in that numeric range (`22` plastic and `26` floor_tiling — note `23` red_metal_casing and `25` window are `ItemDisplay`s, and `24` is unused) still cast shadows; `vBlockId == 0` is ordinary unmapped terrain and must NOT be discarded) so `pool_sky` glass roofs, water, and `minecraft:light` voxels NEVER cast solid sun shadows!
 Run: `pwsh -File tools/glsl-matrix-check.ps1`
 Expected: PASS (0 errors, 0 warnings).
 
@@ -174,11 +174,34 @@ float sacos(float x) {
     return mix(0.5 * 3.1415927, z, sign(x));
 }
 
-// Exact upstream area.fsh closestPointOnPlaneAndAngle: clamp the point to +/-size on the light plane
+// Standard orthonormal world->local planeMatrix = R * T(-emitterRelPos) (rows T, B, N; col 3 = -(R * emitterRelPos))
+// and local->world invPlaneMatrix = T(+emitterRelPos) * transpose(R) (columns T, B, N; col 3 = +emitterRelPos),
+// built from the emitter's orthonormal basis (T, B, N = emitterDir) and floor-relative emitterRelPos.
+// NOTE: Do NOT apply Veil area.fsh's `planeMatrix[3].xyz *= -1.0` / `invPlaneMatrix[3].xyz *= -1.0`!
+// Veil's CPU-side AreaLight.java used an inverted R * T(+pos) matrix layout that required negating
+// column 3 in the shader; with standard R * T(-emitterRelPos), negating column 3 would evaluate
+// ceiling_light, emergency_light, and flashlight at -emitterRelPos instead of +emitterRelPos!
+mat4 buildAreaPlaneMatrix(vec3 T, vec3 B, vec3 N, vec3 emitterRelPos) {
+    mat3 R = transpose(mat3(T, B, N)); // rows T, B, N (world -> local rotation)
+    return mat4(
+        vec4(R[0], 0.0),
+        vec4(R[1], 0.0),
+        vec4(R[2], 0.0),
+        vec4(-(R * emitterRelPos), 1.0)
+    );
+}
+mat4 buildAreaInvPlaneMatrix(vec3 T, vec3 B, vec3 N, vec3 emitterRelPos) {
+    return mat4(
+        vec4(T, 0.0),
+        vec4(B, 0.0),
+        vec4(N, 0.0),
+        vec4(emitterRelPos, 1.0)
+    );
+}
+
+// Clamp the point to +/-planeSize on the light plane (exact upstream area.fsh without Veil's inverted-translation *= -1)
 struct AreaLightResult { vec3 position; float angle; };
 AreaLightResult closestPointOnPlaneAndAngle(vec3 point, mat4 planeMatrix, mat4 invPlaneMatrix, vec2 planeSize) {
-    planeMatrix[3].xyz *= -1.0;
-    invPlaneMatrix[3].xyz *= -1.0;
     vec3 localSpacePoint = (planeMatrix * vec4(point, 1.0)).xyz;
     vec3 localSpacePointOnPlane = vec3(clamp(localSpacePoint.xy, -planeSize, planeSize), 0.0);
     vec3 direction = normalize(localSpacePoint - localSpacePointOnPlane);
@@ -207,14 +230,14 @@ vec3 evalAreaLight(vec3 albedo, vec3 normalVS, vec3 lightDirVS, float dist, floa
 }
 ```
 - **Effective AreaLight cone angles (upstream `AreaLightMixin.java:42` + `area.vsh:19`):** upstream writes `angle * 65535/(2π)` as a float and `area.vsh:19` multiplies by `0.00008`, so every upstream AreaLight cone is `angle × 0.83443`: `ceiling_light` `1.0542 → 0.87966`, `emergency_light` red `0.8727 → 0.72824`, flashlight wide `0.7854 → 0.65536`, tight `0.25 → 0.20861`. Use the effective values above.
-- **Area-light geometry (exact upstream `area.fsh:36-76`):** each area emitter carries its plane matrix (`pos` + `dir` orientation) and `size` derived per type in `deferred1.fsh` (`type == 1` → `vec2(0.9, 0.0)`, else `vec2(0.0)` — the `Emitter` struct has no size field); reconstruct the shaded point in absolute world space, then convert it to the emitter space: `vec3 relShadedPos = worldPos - floor(cameraPosition);` (all `Emitter.posAndRadius.xyz` values and plane matrices are stored relative to `floor(cameraPosition)` — see Task 6C.1). Evaluate `closestPointOnPlaneAndAngle(relShadedPos, planeMatrix, invPlaneMatrix, size)` to get the clamped light position and `angleToAxis` (via `sacos`), then `offset = lightPos - relShadedPos`, `dist = length(offset)`, `lightDirVS = normalize((gbufferModelView * vec4(offset, 0.0)).xyz)`; point lights likewise use `offset = emitter.posAndRadius.xyz - relShadedPos` (never mix absolute `worldPos` with floor-relative emitter positions).
+- **Area-light geometry (exact upstream `area.fsh:36-76`):** for each area emitter (`ceiling_light`, `emergency_light`, `flashlight`), construct standard orthonormal world→local `planeMatrix = buildAreaPlaneMatrix(T, B, N, emitterRelPos)` (`R * T(-emitterRelPos)`) and local→world `invPlaneMatrix = buildAreaInvPlaneMatrix(T, B, N, emitterRelPos)` (`T(+emitterRelPos) * transpose(R)`) from its orthonormal basis `(T, B, N)` and floor-relative `emitterRelPos`, with `size` derived per type in `deferred1.fsh` (`type == 1` → `vec2(0.9, 0.0)`, else `vec2(0.0)` — the `Emitter` struct has no size field); reconstruct the shaded point in absolute world space, then convert it to the emitter space: `vec3 relShadedPos = worldPos - floor(cameraPosition);` (all `Emitter.posAndRadius.xyz` values and plane matrices are stored relative to `floor(cameraPosition)` — see Task 6C.1). Evaluate `closestPointOnPlaneAndAngle(relShadedPos, planeMatrix, invPlaneMatrix, size)` to get the clamped light position and `angleToAxis` (via `sacos`), then `offset = lightPos - relShadedPos`, `dist = length(offset)`, `lightDirVS = normalize((gbufferModelView * vec4(offset, 0.0)).xyz)`; point lights likewise use `offset = emitter.posAndRadius.xyz - relShadedPos` (never mix absolute `worldPos` with floor-relative emitter positions).
 - **Dual-cone slerped flashlight (`flashlight.glsl`):**
   - Active when `ws.flashlightOn && !ws.isCutscene && (levelId != 4 && levelId != 5)`.
   - On Cinema GL 4.3: read persistent `laggedFlashlightDir.xyz` directly from SSBO 0 (updated once/frame in `begin.csh` — authentic multi-frame inertia!). On Compat GL 4.1: blend current camera forward with `normalize(transpose(mat3(gbufferPreviousModelView)) * vec3(0.0, 0.0, -1.0))` (NEVER use nonexistent `gbufferPreviousModelViewInverse`!).
   - Evaluate wide cone (`maxAngle = 0.65536` — effective upstream value of Veil default `45°` = `0.7854 × 0.83443`, `dist = 25.0`, `color = vec3(1.0)`) + tight core (`maxAngle = 0.20861` — effective `0.25 × 0.83443`, `dist = 25.0`, `color = vec3(1.0)`), multiplied by 16-step screen-space contact shadow so the beam never leaks through thin walls! Slerp alpha is `clamp(0.7 * frameTime * 20.0, 0.0, 1.0)` (upstream `0.7f * getLastFrameDuration()` ticks).
   - For `type == 3` (`id == 103` RemoteFlashlight) emitters: render ALL harvested `type == 3` emitters unconditionally (NO proximity skip heuristic!) — Phase 3's owner-aware `FlashlightManager` packet filter ensures your own unshared beam impact is sent to you as `level=11` (ignored by `block.properties`) while nearby or overlapping teammate leases ALWAYS arrive as `level=13` (`id == 103`)!
 - **LDR clamp (matches upstream `mixed` RGBA8):** `outColor = vec4(clamp(color.rgb, 0.0, 1.0), 1.0);` at the end of `deferred1.fsh` (and `if (handMask > 0.5) { outColor = vec4(texture(colortex0, uv).rgb, 1.0); return; }` passthrough for hand pixels).
-- **Emissive blocks:** `matId == 100` (`fluorescent_light` material) outputs `vec4(1.0)` (upstream `fluorescent_light.fsh:14` `fragColor = vec4(1,1,1,1)`; RGBA8 clamps to `1.0` and Phase 6G's 5-octave sum threshold `>= 1.0` still blooms — no `>= 1.5` HDR needed!). LabPBR-emissive surfaces (`colortex3.b > 0.0`) and red emergency lights (`matId == 19 || (matId >= 27 && matId <= 31)`) preserve their material color: output `vec4(albedo * max(colortex3.b, 1.0), 1.0)` so red emergency lenses stay red `(1,0,0,1)` (upstream `everything.fsh:230-239` override) and never turn white.
+- **Emissive blocks:** Only `matId == 100` (L0 `fluorescent_light` ON) outputs fullbright `vec4(1.0)` (matching upstream `fluorescent_light.fsh:14` `fragColor = vec4(1,1,1,1)` / `everything.fsh` emissive bulb; RGBA8 clamps to `1.0` and Phase 6G's 5-octave sum threshold `>= 1.0` still blooms — no `>= 1.5` HDR needed!). Other emissive pixels (`colortex3.b > 0.0`, i.e., LabPBR emissive lens/tube pixels on thin/tiny lights, `emergency_light` lenses, and emissive entity eyes) preserve fullbright `albedo` directly (`outColor = vec4(albedo, 1.0);`) — do **NOT** blanket-match `matId == 19 || (matId >= 27 && matId <= 31)` so non-emissive `emergency_light` metal casing pixels receive normal deferred lighting while only the LabPBR-emissive red lens pixels stay fullbright red `(1,0,0,1)` (matching upstream `everything.fsh:230-239`).
 - **Vanilla lighting rule:** Enable vanilla sky/block base ambient ONLY in Poolrooms (`levelId == 4`) and Infinite Field (`levelId == 5`); in L0/L1/L2/L324 (`hasVanillaLighting == false`), start from `0.0` ambient (upstream `lightRenderer.disableVanillaLight()` leaves no ambient; `BLACKOUT` is pure dark) so ALL light comes cleanly from deferred emitters + flashlight!
 
 - [ ] **Step 3: Compile check & live Iris `1.21.11` test (`R` reload)**

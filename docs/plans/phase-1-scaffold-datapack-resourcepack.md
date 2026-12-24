@@ -270,8 +270,12 @@ Using `pngjs`, load generated textures from `resourcepack/build/textures/theback
    - Assert `<set>_s.png` alpha channel is **`255` everywhere** on non-emissive blocks (proving ZERO accidental glow!).
 2. For emissive light textures (`fluorescent_light_on_s.png`, `thin_fluorescent_light_on_s.png`, `tiny_fluorescent_light_on_s.png`, `emergency_light_red_s.png`, `emergency_light_white_s.png`):
    - Assert `_s.png` alpha contains values in **`[1..254]`** (specifically `250` on lit lens pixels, `255` on frame pixels).
-3. For glossy `ItemDisplay` props (`pillar_s.png`, `red_metal_casing_s.png`, `window_s.png`):
-   - Assert `_s.png` `R` (smoothness) and `G` (F0) match our exact LabPBR glossy table (e.g. `pillar`: `R=230, G=120, A=255`; `red_metal_casing`: `R=190, G=235 (metal), A=255`; `window`: `R=245, G=100, A=255`).
+3. For glossy `ItemDisplay` props (`pillar_s.png`, `red_metal_casing_s.png`, `window_s.png`) and SkinWalker's distorted head (`entity/final_form_head_texture_s.png`), assert `_s.png` stamps the exact LabPBR `_s.b` porosity sentinels consumed by `gbuffers_entities.fsh` (keeping smoothness/F0 in `_s.rg` and `A=255` non-emissive):
+   - `pillar_s.png`: `R=230, G=120, B=250` (`250/255` = `Mat 22` — note `plastic` is a full-cube `note_block` terrain block, NOT an `ItemDisplay`!), `A=255`.
+   - `red_metal_casing_s.png`: `R=190, G=235` (metal), `B=251` (`251/255` = `Mat 23`), `A=255`.
+   - `window_s.png`: `R=245, G=100, B=252` (`252/255` = `Mat 25`), `A=255`.
+   - `entity/final_form_head_texture_s.png`: `B=254` (`254/255` = SkinWalker `distorted_entity` sentinel), `A=255`.
+   - Assert all non-sentinel `_s.png` textures keep `B < 250` so `gbuffers_entities.fsh` never hits false positives.
 4. Assert ZERO raw `*_color.png`, `*_normal.png`, `*_height.png` files exist in `resourcepack/build/textures/`.
 
 - [ ] **Step 2: Implement `resourcepack/pack-pbr.mjs`**
@@ -296,6 +300,12 @@ for (let i = 0; i < w * h * 4; i += 4) {
     outS.data[i + 3] = 255;           // STRICT LabPBR 1.3: 255 = NO emission!
 }
 ```
+Also stamp the exact LabPBR `_s.b` porosity sentinels so `gbuffers_entities.fsh` can reliably identify glossy `ItemDisplay` props and SkinWalker's distorted head without `entity.properties` tagging `minecraft:item_display` (keeping existing smoothness/F0 in `_s.rg` and emissive in `_s.a`, and keeping all non-sentinel `_s.b` porosity values strictly `< 250`):
+- `250/255` (`B = 250`) = `pillar` (`Mat 22` — note `plastic` is a full-cube `note_block` terrain block, NOT an `ItemDisplay`!)
+- `251/255` (`B = 251`) = `red_metal_casing` (`Mat 23`)
+- `252/255` (`B = 252`) = `window` (`Mat 25`)
+- `254/255` (`B = 254`) = SkinWalker `final_form_head_texture` (`distorted_entity`)
+
 Also copy all non-PBR block/item/entity/overlay textures from `upstream/src/main/resources/assets/spb-revamped/textures/` into `resourcepack/build/textures/theback/`, remapping `ceiling_tile` up/down faces to `ceiling_tile` and N/S/E/W faces to `ceiling_tile_glitched` (matching upstream `models/block/ceiling_tile.json`!).
 
 - [ ] **Step 3: Run packer and test**
@@ -317,6 +327,7 @@ git commit --no-verify -m "feat: add LabPBR 1.3 texture packer with verified nor
 - [ ] Non-emissive `_s.png` alpha is **`255`** everywhere (NEVER `0`!).
 - [ ] `flipGreen` reads `upstreamNormalHandedness` from `docs/phase-0-decisions.json`.
 - [ ] `ceiling_tile` preserves `ceiling_tile_glitched` on its 4 side faces.
+- [ ] LabPBR `_s.b` porosity sentinels are stamped cleanly (`250/255` = `pillar`, `251/255` = `red_metal_casing`, `252/255` = `window`, `254/255` = SkinWalker `final_form_head_texture`), with all non-sentinel textures keeping `_s.b < 250`.
 
 ---
 

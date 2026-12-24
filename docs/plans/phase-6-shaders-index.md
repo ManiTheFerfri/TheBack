@@ -37,9 +37,9 @@ const int colortex0Format = RGBA16F; // Main HDR scene color
 const int colortex1Format = RGBA16F; // View-space normal (xyz) + LabPBR smoothness (w)
 const int colortex2Format = RGBA8;   // Raw albedo (rgb) + matId / 255.0 (a)
 const int colortex3Format = RGBA16F; // LabPBR (R=F0, G=porosity/SSS, B=emissive, A=(blockLight*16+skyLight)/255 lightmap pack)
-const int colortex4Format = RGBA16F; // R=SSAO, B=handMask (written before deferred!), G/A=reserved
-const int colortex5Format = RGBA16F; // HDR bloom highlight & 2-pass separable H/V 5-octave pyramid
-const int colortex6Format = RGBA16F; // Translucent water color (rgb) + waterMask (a=1.0), written AFTER deferred1!
+const int colortex4Format = RGBA16F; // R=SSAO (deferred.fsh), G=isEntity (1.0 from gbuffers_entities), B=handMask (written before deferred!), A=reserved
+const int colortex5Format = RGBA16F; // G-buffer sampled vanilla lightmap rgb carried into deferred1.fsh; overwritten by HDR bloom highlight & 2-pass blur in composite3..5
+const int colortex6Format = RGBA16F; // Translucent color (rgb) + signed alpha (a>0: water vBlockId==207, a<0: non-water translucency), written AFTER deferred1!
 const bool colortex4Clear = true;
 const bool colortex5Clear = true;
 const bool colortex6Clear = true;
@@ -52,12 +52,12 @@ const bool colortex6Clear = true;
 | Frame init (GL43) | `begin.csh` (`workGroups = ivec3(1,1,1)`) | Resets `bufferObject.0` `emitterCount = 0u` & updates persistent `laggedFlashlightDir` | 6C |
 | Shadow + Voxel | `shadow.{vsh,fsh}` (`voxelDistance = 64.0`) | `shadowtex0/1` (`2048×2048`) + `voxelImg` (`128×64×128` `r32ui`) + SSBO 0 emitters (terrain `renderStage` only!) | 6C / 6D |
 | Shadow compute (GL43) | `shadowcomp.csh` (`workGroups = ivec3(1,1,1)`) | Clamps `emitterCount <= 256u`, precomputes emergency rotations | 6C |
-| Terrain G-buffer | `gbuffers_terrain.{vsh,fsh}` | `colortex0,1,2,3,4` (multi-block PBR + 75-step POM + L2 warp) | 6A / 6B / 6G |
-| Entity G-buffer | `gbuffers_entities.{vsh,fsh}` (`blend.colortex{1,2,3}=off`) | `colortex0,1,2,3` (LabPBR `ItemDisplay`s, Smiler, SkinWalker head `_s` sentinel jitter, L2 world-space warp, `current_player` `StaticTimer`) | 6A / 6B / 6G |
-| Sky & Hand (opaque) | `gbuffers_skybasic.{vsh,fsh}`, `gbuffers_hand.{vsh,fsh}` | `colortex0,2` (Poolrooms sky `mat=15`), `colortex4.b = 1.0` (hand mask, BEFORE `deferred`!) | 6A / 6D |
+| Terrain G-buffer | `gbuffers_terrain.{vsh,fsh}` | `colortex0,1,2,3,5` (multi-block PBR + 75-step POM + L2 warp + lightmap carry) | 6A / 6B / 6G |
+| Entity G-buffer | `gbuffers_entities.{vsh,fsh}` (`blend.colortex{1,2,3,4,5}=off`) | `colortex0,1,2,3,4,5` (`colortex4.g = 1.0` `isEntity` flag, `colortex5` lightmap carry; LabPBR `ItemDisplay`s, Smiler, SkinWalker head `_s` sentinel jitter, L2 world-space warp, `current_player` `StaticTimer`) | 6A / 6B / 6G |
+| Sky & Hand (opaque) | `gbuffers_skybasic.{vsh,fsh}`, `gbuffers_hand.{vsh,fsh}` | `gbuffers_skybasic`: `colortex0,2,5` (Poolrooms sky `mat=15`, `colortex5=vec4(1.0)`); `gbuffers_hand`: `colortex0,1,2,3,4,5` (`colortex4.b = 1.0` hand mask, BEFORE `deferred`!) | 6A / 6D |
 | SSAO | `deferred.fsh` (`deferred0`) | `colortex4.r` (view-space hemisphere SSAO, preserving `colortex4.gba`!) | 6E |
 | Deferred Lighting | `deferred1.fsh` | `colortex0` (14-tap unit SSAO blur, Poolrooms 7×7 PCF, SSBO Point/Area + 3D DDA, persistent-lagged dual-cone flashlight, distance fog + lightning bypass) | 6C / 6D / 6E |
-| Water G-buffer (translucent, AFTER `deferred1`!) | `gbuffers_water.{vsh,fsh}` (`blend.colortex6=off`) | **`colortex6` ONLY** (`rgb` vanilla water, `a = 1.0` waterMask; uses native `depthtex0` vs `depthtex1` so `colortex0`/`4` are untouched!) | 6A / 6D |
+| Water G-buffer (translucent, AFTER `deferred1`!) | `gbuffers_water.{vsh,fsh}` (`blend.colortex6=off`) | **`colortex6` ONLY** (`rgb` vanilla translucent color, signed `a`: `> 0` for `vBlockId == 207` water, `< 0` for non-water translucency; uses native `depthtex0` vs `depthtex1` so `colortex0`/`4` are untouched!) | 6A / 6D |
 | Water & Pool Tiles | `composite.fsh` (`composite0`) | `colortex0` (Poolrooms water refraction, 175-step SSR, cyan glow, specular, caustics `mult=0.1*brightness`, `Mat 18` SSR, L324 dark water) | 6D |
 | Puddles & Gloss | `composite1.fsh` | `colortex0` (L1 `Y=21` & L324 `Y=1`/`65` puddles + `20×` HDR boost + `REFLECTIVITY=0.6`, `Mat 22/23/25/26` + LabPBR glossy `ItemDisplay` SSR, emissive overrides) | 6E |
 | Volumetrics, Grass & Birds | `composite2.csh` (`workGroups = ivec3(64,1,1)`) + `composite2.fsh` | `birdMaskImg` (splatted boids) → `colortex0` (Poolrooms 150-step shafts, L1 `Y=21.75` mist, shell 3D grass, O(1) bird mask) | 6F |
@@ -66,7 +66,7 @@ const bool colortex6Clear = true;
 | Bloom Combine + L324 Cones | `composite6.fsh` | `colortex0` (5-octave full-weight bloom + diagonal CA `0.003 * \|uv.x-0.5\|` + **POST-BLOOM L324 9 gas-station cones & haze**!) | 6F / 6G |
 | VHS Post | `composite7.{vsh,fsh}` | `colortex0` (`1.4286×` barrel zoom via `vUV`, 51-tap NDC motion blur skipping hand, overlays `1..5`, clean YUV grain/specks/chroma) | 6G |
 | Final Glitch | `final.{vsh,fsh}` (glitch pass; `buffers.glsl` lives in `gbuffers_terrain.fsh`) | Screen (Smiler/transition/L324 glitch sampling post-VHS `colortex0` neighbors; passthrough when `glitchTime == 0`) | 6A / 6G |
-| Non-core vanilla G-buffers | `gbuffers_basic`, `gbuffers_textured`, `gbuffers_textured_lit`, `gbuffers_particles`, `gbuffers_clouds`, `gbuffers_weather`, `gbuffers_skytextured`, `gbuffers_item`, `gbuffers_beaconbeam`, `gbuffers_armor_glint`, `gbuffers_spidereyes`, `gbuffers_line` | `colortex0..3` with sentinel `matId = 250` (`VANILLA_PASSTHROUGH`) + `lmcoord`; `deferred1.fsh` passes `colortex0` through unchanged for `matId == 250` (so particles, clouds, rain/snow, sun/moon/stars, items, beacon beams, armor glint, spider eyes and lines are never blackened by the fallback shader that writes only `colortex0`!) | 6A |
+| Non-core vanilla G-buffers | `gbuffers_basic`, `gbuffers_textured`, `gbuffers_textured_lit`, `gbuffers_particles`, `gbuffers_clouds`, `gbuffers_weather`, `gbuffers_skytextured`, `gbuffers_item`, `gbuffers_beaconbeam`, `gbuffers_armor_glint`, `gbuffers_spidereyes`, `gbuffers_line` | `colortex0,1,2,3,5` with sentinel `matId = 250` (`VANILLA_PASSTHROUGH`), packed light levels in `colortex3.a`, and sampled lightmap `rgb` in `colortex5`; `deferred1.fsh` passes `colortex0` through unchanged for `matId == 250` (so particles, clouds, rain/snow, sun/moon/stars, items, beacon beams, armor glint, spider eyes and lines are never blackened by the fallback shader that writes only `colortex0`!) | 6A |
 
 ### 4b. Upstream Program → Iris Stage Mapping (incl. Dead / Legacy Programs)
 | Upstream program | Iris equivalent | Notes |

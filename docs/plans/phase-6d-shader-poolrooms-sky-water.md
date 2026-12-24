@@ -13,7 +13,7 @@
 **Files:**
 - Create: `shaderpack/shaders/lib/sky.glsl` (exact 6-phase `PoolroomsDayCycle` angle/lightColor/skyColor/cloudTint, scrolling dual-layer `puddle_noise` × `clouds2`, sun disc `smoothstep(0.998, 1.0)`, sun halo `smoothstep(0.7, 1.0) * 0.6`, `stars.png` `* clamp(sin(sunsetTimer * 3.5), 0, 1)`!)
 - Create: `shaderpack/shaders/lib/shadows.glsl` (`distortShadowPos(0.95)`, `49`-tap 7×7 rotated PCF with `SHADOW_STRENGTH = 0.5`, N·L wrap `clamp(lightDir * 0.5 + 0.5, 0.2, 1.0)`)
-- Modify: `shaderpack/shaders/shadow.fsh` (add `const int shadowMapResolution = 2048; const float shadowDistance = 160.0;` — Iris scans only fragment sources for `const` directives; `shadow.vsh` may include the same constants from `/lib/consts.glsl` but its own copy is ignored) and `shaderpack/shaders/shadow.vsh shaderpack/shaders/shadow.fsh` (apply `distortShadowPos(0.95)` when `levelId == 4`!)
+- Modify: `shaderpack/shaders/shadow.fsh` (add `const int shadowMapResolution = 2048; const float shadowDistance = 160.0;` — Iris scans only fragment sources for `const` directives; `shadow.vsh` may include the same constants from `/lib/consts.glsl` but its own copy is ignored) and `shaderpack/shaders/shadow.vsh` (apply `distortShadowPos(0.95)` in `shadow.vsh` — NOT `shadow.fsh` — for BOTH `levelId == 4` and `levelId == 1`, matching `shadows.glsl`'s distorted lookup and upstream `shadowmap/block.vsh:45`!)
 - Modify: `shaderpack/shaders/gbuffers_skybasic.fsh` & `gbuffers_terrain.fsh` (`matId == 15` `pool_sky` writes `sky.glsl` color + `matId = 15` **ONLY when `levelId == 4`** — in InfField/L324 (`skybox: overworld`) the vanilla sky must write `matId = 0` so the sun disc/halo/stars never draw there, matching upstream `Mat2 != 15`; **requires `layer.solid = minecraft:tinted_glass` in `block.properties` (Phase 6A) because vanilla `tinted_glass` is a translucent-layer block and would otherwise render in `gbuffers_water`!**)
 - Modify: `shaderpack/shaders/deferred1.fsh` (apply Poolrooms 7×7 rotated PCF shadow + skylight tint `getPoolroomsLightColor(sunsetTimer)` + sun/stars on `matId == 15`!)
 
@@ -42,10 +42,11 @@ Exact 6-phase formulas (`t = fract(float(worldTime) / 24000.0 - 0.25)`), ported 
   }
   ```
 - Clouds (`getGameTime() = mod(frameTimeCounter, 1200.0) / 1200.0`):
-  `uv  = (rd.xz * 0.5) / rd.y + getGameTime() * 10.0 + cameraPosition.xz * 0.005;`
-  `uv2 = (rd.xz * 0.7) / rd.y - getGameTime() * 10.0 + cameraPosition.xz * 0.005;`
+  `float safeRdY = max(rd.y, 1e-4);` (guards horizon `rd.y == 0.0` pixels against `Inf`/`NaN`!)
+  `uv  = (rd.xz * 0.5) / safeRdY + getGameTime() * 10.0 + cameraPosition.xz * 0.005;`
+  `uv2 = (rd.xz * 0.7) / safeRdY - getGameTime() * 10.0 + cameraPosition.xz * 0.005;`
   `noise = texture(puddleNoiseTex, uv); noise2 = texture(clouds2Tex, uv2); clouds = rd.y > 0.0 ? noise * noise2 : vec4(0.0);`
-  `cloudFog = 1.0 + (1.0 / rd.y); clouds.a = clouds.b; clouds.a = clamp((clouds.a - 0.3) * 5.0, 0.0, 2.0); clouds.rgb = vec3(1.0) * (1.0 - clamp((clouds.a - 0.5) * 0.1, 0.0, 0.25));`
+  `cloudFog = 1.0 + (1.0 / safeRdY); clouds.a = clouds.b; clouds.a = clamp((clouds.a - 0.3) * 5.0, 0.0, 2.0); clouds.rgb = vec3(1.0) * (1.0 - clamp((clouds.a - 0.5) * 0.1, 0.0, 0.25));`
 - Exact 6 branches (sky-color divisors `0.10` in `0.25..0.35` and `0.65..0.75` are already upstream `sky.glsl`; Bug #7's `getSunAngle()` is not ported — Bug #30):
   - `t <= 0.25`: `timer = t * 4.0; color = noonToSunsetColor(timer, rd);`
   - `t <= 0.35`: `timer = (0.35 - t) / 0.1; color = sunsetToNightColor(timer, rd); clouds.rgb *= mix(vec3(0.2, 0.2, 0.3), vec3(1.0), timer);`
@@ -81,11 +82,11 @@ vec3 distortShadowPos(vec3 clipPos) {
 
 **Files:**
 - Create: `shaderpack/shaders/lib/water_ssr.glsl`
-- Modify: `shaderpack/shaders/gbuffers_water.{vsh,fsh}` (**runs AFTER `deferred1` in Iris!** Uses **`/* RENDERTARGETS: 6 */` ONLY** with `blend.gbuffers_water.colortex6 = off` in `shaders.properties`, writing `vec4(vanillaWater.rgb, 1.0)` where `vanillaWater = texture(gtexture, uv) * vaColor` (the vanilla water render, matching upstream `VanillaWater = veil:transparent_final`) — `colortex6.a = 1.0` IS `waterMask`, leaving lit underwater `colortex0` and `colortex4` completely untouched!)
+- Modify: `shaderpack/shaders/gbuffers_water.{vsh,fsh}` (**runs AFTER `deferred1` in Iris!** Uses **`/* RENDERTARGETS: 6 */` ONLY** with `blend.gbuffers_water.colortex6 = off` in `shaders.properties`; `.vsh` passes `vUV0 = vaUV0`, `vColor = vaColor`, and `flat out int vBlockId = int(mc_Entity.x + 0.5);`; `.fsh` computes `vec4 vanillaWater = texture(gtexture, vUV0) * vColor;` and writes signed-alpha output `colortex6 = vec4(vanillaWater.rgb, vBlockId == 207 ? max(vanillaWater.a, 0.01) : -max(vanillaWater.a, 0.01));` aligned with `phase-6a` — preserving `vanillaWater.a` for L324 while letting `colortex6.a > 0.0` identify true water and `colortex6.a < 0.0` pass/alpha-blend non-water translucency, leaving lit underwater `colortex0` and `colortex4` completely untouched!)
 - Create: `shaderpack/shaders/composite.{vsh,fsh}` (`composite0` running right after `gbuffers_water`!)
 
 **Interfaces:**
-- Consumes: `colortex0` (lit opaque + underwater scene), `colortex1` (opaque view normal), `colortex2` (`matId`), `colortex6` (`rgb` vanilla water, `a` = `waterMask`), `depthtex0` (water+opaque depth!), `depthtex1` (opaque-only underwater depth!), `waterNoiseTex`, `waterNormalTex`, `causticsTex`.
+- Consumes: `colortex0` (lit opaque + underwater scene), `colortex1` (opaque view normal), `colortex2` (`matId`), `colortex4.b` (`handMask`), `colortex6` (`rgb` vanilla translucent color, signed `a`: `> 0` water alpha for `vBlockId == 207`, `< 0` non-water translucent alpha), `depthtex0` (water+opaque depth!), `depthtex1` (opaque-only underwater depth!), `waterNoiseTex`, `waterNormalTex`, `causticsTex`.
 - Produces: Complete Poolrooms water + `pool_tiles (18)` SSR + L324 `* 0.2` dark water in `colortex0`.
 
 - [ ] **Step 1: Implement `shaderpack/shaders/lib/water_ssr.glsl` (fixing ALL 3 sub-bugs of Bug #10!)**
@@ -129,10 +130,15 @@ Exact fixed equations:
    caustics = clamp(caustics * uwBright * 2.0, 0.0, 1.0) * 2.0; // gated by shadow >= 1.0 (lit) & sunsetTimer <= 0.27 || (0.46..0.67) || >= 0.70!
    ```
    Sun specular: `reflectedView = reflect(viewDirFromUv(uv), normalize(mat3(gbufferModelView) * rippleWorldN)); lightView = normalize(mat3(gbufferModelView) * lightDir); specular = pow(max(dot(reflectedView, lightView), 0.0), 100.0) * 5.0;` (upstream `water.fsh:211` uses the RAW swizzled ripple normal `normalize(normal.rgb)`, not the `mix(up, normal, 0.2)` `waterViewN` used for `getReflection`; `lightDir` = `shadowLightPosition` transformed to world) (upstream mixes view-space `reflectedView` with world-space `getLightAngle(IShadowViewMatrix)` — Bug #23 fixed by transforming the light angle to view space).
-6. **Water outer gate (exact `water.fsh:138,155,231-233`):** compute `bool isReflective = unpackLightmap(colortex3.a).x > 0.0;` (upstream `texture(WaterFrameBuffer, texCoord).r` = transparent `fragLightMap.r`); render water only when `(isReflective || matId == 18) && isBlock(transparentMat)`; otherwise **pass the existing `colortex0` value through unchanged** (`outColor = vec4(texture(colortex0, uv).rgb, 1.0); return;`) — `composite.fsh` is a full-screen pass, so non-water pixels must never be blacked out (upstream `water.fsh` only ever shades water fragments). The `Mat 18` branch below is evaluated for opaque `pool_tiles` pixels and must NOT be gated on `waterMask` (`colortex6.a` is only written by `gbuffers_water`).
-   **`Mat 18` (`pool_tiles`) SSR (exact `water.fsh:168-183`):** when `levelId == 4 && matId == 18 && !isReflective`: if `opaqueViewN.z < 0.6 && uv.x > 0.25 && uv.x < 0.75`, output `mix(getReflection(texture(colortex0, uv), opaqueViewN, waterDepth, uv, viewPos, 0.1) * 0.3, vec4(0.0), smoothstep(0.0, 0.52, abs(uv.x * 2.0 - 1.0)))` where `waterDepth = depthtex0` (water depth) and `viewPos = viewPosFromDepth(waterDepth, uv)`; **else output `vec4(0.0)`**; `return`.
-7. **Level 324 water (`levelId == 6`):** output `colortex6.rgb * 0.2` (and alpha `* 0.2`, upstream `vanillaWater * 0.2` multiplies alpha too) where `waterMask > 0.5`.
-8. **LDR clamp (matches upstream `water` RGBA8):** `outColor = vec4(clamp(waterColor, 0.0, 1.0), 1.0);` at the end of `composite.fsh` (and `if (handMask > 0.5) { outColor = vec4(texture(colortex0, uv).rgb, 1.0); return; }` passthrough; every non-water pixel returns `texture(colortex0, uv)` unchanged — see step 6).
+6. **Water outer gate, non-water translucency & `waterOverlay` composite (`composite.fsh`, matching upstream `water.fsh:138-233` + `everything.fsh:213`):**
+   - Start with `vec3 sceneCol = texture(colortex0, uv).rgb;` and hand passthrough `if (handMask > 0.5) { outColor = vec4(sceneCol, 1.0); return; }`.
+   - Sample `vec4 waterBuf = texture(colortex6, uv);` and compute `bool isWater = waterBuf.a > 0.0;`.
+   - **Non-water translucent block (`waterBuf.a < 0.0`):** alpha-blend `outColor = vec4(clamp(mix(sceneCol, waterBuf.rgb, -waterBuf.a), 0.0, 1.0), 1.0); return;` (pass through cleanly without running water shading).
+   - Otherwise compute `vec4 waterOverlay = vec4(0.0);` (matching upstream's separate `spb-revamped:water` FBO), then composite over `sceneCol` via Veil's `blend(sceneCol, waterOverlay)` (`mix(sceneCol, waterOverlay.rgb, waterOverlay.a)`):
+     - **Poolrooms `Mat 18` (`pool_tiles`) SSR (`levelId == 4 && matId == 18 && !isWater`):** if `opaqueViewN.z < 0.6 && uv.x > 0.25 && uv.x < 0.75`, set `waterOverlay = mix(getReflection(vec4(sceneCol, 1.0), opaqueViewN, waterDepth, uv, viewPos, 0.1) * 0.3, vec4(0.0), smoothstep(0.0, 0.52, abs(uv.x * 2.0 - 1.0)));` where `waterDepth = depthtex0` and `viewPos = viewPosFromDepth(waterDepth, uv)`; else `waterOverlay = vec4(0.0);` — compositing `waterOverlay` over `sceneCol` preserves dry lit `pool_tiles` identically to upstream `everything.fsh:213` instead of turning them pitch black!
+     - **Poolrooms water (`levelId == 4 && isWater`):** evaluate steps 1–5 above and set `waterOverlay = vec4(clamp(finalWaterRgb, 0.0, 1.0), 1.0);`.
+     - **Level 324 water (`levelId == 6 && isWater`):** set `waterOverlay = vec4(waterBuf.rgb * 0.2, waterBuf.a * 0.2);` (upstream `vanillaWater * 0.2` scales both RGB and preserved alpha, then blends over `sceneCol` via `blend(sceneCol, waterOverlay)`!).
+7. **LDR clamp & final blend (matches upstream `water` RGBA8 + `everything.fsh:213`):** `vec3 composited = mix(sceneCol, clamp(waterOverlay.rgb, 0.0, 1.0), clamp(waterOverlay.a, 0.0, 1.0)); outColor = vec4(clamp(composited, 0.0, 1.0), 1.0);` (non-water pixels outside the branches above keep `waterOverlay = vec4(0.0)` and pass `sceneCol` through unchanged).
 
 - [ ] **Step 2: Compile check & live Iris `1.21.11` test (`R` reload)**
 
