@@ -113,10 +113,11 @@ git commit -m "chore: add PowerShell and Bash environment verification scripts f
   - `run/spike1/datapack/data/theback/dimension/level0.json`
   - `run/spike1/spike-plugin/` (minimal single-file `Spike1Plugin.java` + `build.gradle.kts`)
 - Output evidence: `docs/phase-0-spike-report.md` (Spike 1 section)
+- Create: `docs/step-sound-mute-map.json` (committed artifact — the exhaustive `Material → vanilla step sound event` table for the locked `paperTarget`, consumed by Phase 1's resource-pack mute set and Phase 4's `FootstepManager` replay set!)
 
 **Interfaces:**
 - Consumes: Paper `26.4` (or latest `26.3`/`26.4`) AND Paper `1.21.11` server jars, ViaVersion `5.13.2+`, ViaBackwards `v5.x`, real `1.21.11` Iris client + `26.x` client.
-- Produces: Verified answers for `paperTarget`, `datapackFormat`, `paperLightPropagation`, and `worldDayCrossVersion`.
+- Produces: Verified answers for `paperTarget`, `datapackFormat`, `paperLightPropagation`, and `worldDayCrossVersion`, plus `docs/step-sound-mute-map.json` (the `Material → vanilla step sound event` table used to keep the muted step-sound set and the server-side replay set EXACTLY equal).
 
 **Upstream References:**
 - `upstream/src/main/resources/data/spb-revamped/dimension_type/level0_type.json:1-26`
@@ -162,6 +163,20 @@ In `run/spike1/spike-plugin/src/main/java/com/theback/spike/Spike1Plugin.java`:
 3. Compare results against Step 3 and decide `paperTarget`:
    - If Paper `26.x` + ViaBackwards passed 100% of checks (zero dimension, `worldDay`, light, or BetterModel `3.7+` rig breakage for `1.21.11` Iris clients), choose `26.4` (or `26.3`).
    - If ViaBackwards broke ANY of `worldDay`, `dimension.properties` + fallback, or BetterModel `3.7+` rig rendering for `1.21.11` Iris clients, choose `1.21.11` (Java 25).
+
+- [ ] **Step 5: Emit `docs/step-sound-mute-map.json` (the exact `Material → vanilla step sound event` table for the locked `paperTarget`)**
+
+**WHY:** Phase 1's resource pack mutes exactly TWO vanilla footstep events (`block.wood.step` and `block.copper.step`) so the Backrooms `note_block` / waxed-copper carriers never double-play, and Phase 4's `FootstepManager` replays them in every non-Backrooms world. Vanilla `1.21.11` defines **136** footstep events, and **21** further wood/copper-family step events are NOT muted (`block.nether_wood.step`, `block.bamboo_wood.step`, `block.cherry_wood.step`, `block.bamboo.step`, `block.azalea.step`, `block.azalea_leaves.step`, `block.flowering_azalea.step`, `block.cherry_leaves.step`, `block.cherry_sapling.step`, `block.mangrove_roots.step`, `block.muddy_mangrove_roots.step`, `block.nether_sprouts.step`, `block.hanging_roots.step`, `block.roots.step`, `block.moss.step`, `block.moss_carpet.step`, `block.chiseled_bookshelf.step`, `block.hanging_sign.step`, `block.copper_bulb.step`, `block.copper_grate.step`, `block.copper_golem_statue.step`) — plus the entity-only `entity.horse.step_wood`. A material-family heuristic would therefore **double-play** the vanilla step for crimson/warped/bamboo/cherry woods, copper grates & bulbs, azalea/moss/leaves, signs and chiseled bookshelves. The mute set and the replay set MUST be derived from the real per-block step event.
+
+**HOW:** enumerate EVERY `org.bukkit.Material` that is a block and resolve the vanilla step sound event of its default block state:
+- Preferred (NMS available on the locked target): `net.minecraft.world.level.block.Blocks.<X>.defaultBlockState().getSoundType().getStepSound()` → `Holder<SoundEvent>` → `value().location()` → e.g. `minecraft:block.wood.step`. (The `paperLightPropagation` decision already establishes whether the NMS surface is usable.)
+- Fallback (no NMS): the spike's own explicit `SoundType → step event` table for the `wood`, `copper`, `nether_wood`, `bamboo_wood`, `cherry_wood`, `chiseled_bookshelf`, `copper_grate`, `copper_bulb`, `copper_golem_statue`, `moss`, `moss_carpet`, `azalea`, `azalea_leaves`, `flowering_azalea`, `cherry_leaves`, `cherry_sapling`, `mangrove_roots`, `muddy_mangrove_roots`, `nether_sprouts`, `hanging_roots`, `roots` and `hanging_sign` families — every other family keeps its vanilla sound and is therefore never muted and never replayed.
+
+Write `docs/step-sound-mute-map.json` as a flat `{ "minecraft:oak_planks": "minecraft:block.wood.step", ... }` object covering EVERY block material (materials with no step sound map to `null`), then **validate**:
+1. The number of DISTINCT step events in the map equals the vanilla footstep-event count for the locked target (`1.21.11` → **136**; recount on `26.x`).
+2. `block.wood.step` and `block.copper.step` are both present.
+3. **NONE** of the 21 non-muted wood/copper-family events above appears in the map's value set (they must remain vanilla — muted nowhere, replayed nowhere).
+4. The map's `block.wood.step` / `block.copper.step` material sets are non-empty and contain the expected representatives (`minecraft:oak_planks` → `block.wood.step`, `minecraft:note_block` → `block.wood.step`, `minecraft:copper_block` → `block.copper.step`, `minecraft:copper_grate` → `block.copper_grate.step`, `minecraft:crimson_planks` → `block.nether_wood.step`).
 
 **Task Test:** Server log shows zero datapack errors; light propagation passes either `LIGHT_API_RESULT=12,0` (when `paperLightPropagation == "API_SET_BLOCK_DATA"`) OR `LIGHT_NMS_RESULT=12,0` via the chosen NMS light-engine method (when `paperLightPropagation == "PAPER_NMS_ENGINE"`); BetterModel `3.7+` test rig renders cleanly on the `1.21.11` client; and real `1.21.11` Iris client screenshots show exact decoded `worldDay` bits for `1048581` (`0x100005`, bit 18 clear), `1310725` (`0x140005`, bit 18 set), and `8388607` (`0x7FFFFF`) + `worldTime == 6000`.
 
@@ -298,6 +313,7 @@ Run against `bricks`, `crate`, `concrete`, `road`, `pavement`, `floor_tiling`. R
 - Create: `docs/phase-0-decisions.json`
 - Create: `tools/exporter-deps.json` (pinned Paper download URL + SHA-256 for the locked `paperTarget`, and pinned BetterModel `3.7+` jar URL + SHA-256 — consumed by Phase 8's `tools/provision-exporter-server.{ps1,sh}` so clean builds reproducibly provision `.tools/server/`!)
 - Create: `docs/phase-0-spike-report.md`
+- Create: `docs/step-sound-mute-map.json` (committed — the `Material → vanilla step sound event` table emitted by Task 0.2 Step 5 and consumed by Phase 1's mute set and Phase 4's replay set!)
 - Create: `docs/screenshots/phase-0/` (proof screenshots from Spikes 1–3)
 - Delete: throwaway `run/spike1/`, `run/spike2/`, `run/spike3/` (already gitignored, clean up disk)
 
@@ -318,7 +334,7 @@ Expected: `DECISIONS_LOCKED_OK { ... }`
 - [ ] **Step 4: Commit Phase 0 outputs**
 
 ```powershell
-git add tools/check-normal-handedness.mjs tools/exporter-deps.json docs/phase-0-decisions.json docs/phase-0-spike-report.md docs/screenshots/phase-0/
+git add tools/check-normal-handedness.mjs tools/exporter-deps.json docs/phase-0-decisions.json docs/phase-0-spike-report.md docs/step-sound-mute-map.json docs/screenshots/phase-0/
 git commit -m "docs: lock Phase 0 feasibility spike decisions and proof screenshots"
 ```
 
@@ -326,6 +342,7 @@ git commit -m "docs: lock Phase 0 feasibility spike decisions and proof screensh
 
 **Task Review Checklist:**
 - [ ] All 10 keys in `docs/phase-0-decisions.json` hold concrete resolved values (no `|` alternatives).
+- [ ] `docs/step-sound-mute-map.json` is committed, covers every block material, maps exactly the two muted events to their material sets, and contains NONE of the 21 non-muted wood/copper-family step events.
 - [ ] `docs/phase-0-spike-report.md` embeds measured light readings, MSPT/FPS numbers, normal correlation values, and proof screenshot links.
 - [ ] Throwaway `run/spike*` folders are deleted or excluded from git.
 

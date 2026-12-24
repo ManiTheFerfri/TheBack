@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Load `docs/plans/PLAN.md`, `docs/phase-0-decisions.json`, and THIS file only. Pay extreme attention to the **inverted maze compass (`North=+Z / West=+X`)** and the **two RNG endpoint semantics (`MC nextBetween` inclusive vs `java.util.Random.nextInt` exclusive-upper)**!
 
-**Goal:** Implement validated `TheBackConfig`, O(1) `CarrierRegistry` + `NoteBlock` protection + `DisplayChunkIndex`, fail-closed Gzip NBT structure loader & palette translator (all 285 NBTs), Caffeine-cached virtual `MacroCell` (`80×80`) engine, all 6 exact upstream chunk/maze generators (`parallel-deterministic` + `source-replay`), `LightLeaseRegistry`, `/spb` (including `/spb gamerule stuck_in_the_backrooms`) & `/level` commands, headless Paper `SelfTest`, and a deterministic golden-snapshot & structural-invariant parity harness.
+**Goal:** Implement validated `TheBackConfig`, O(1) `CarrierRegistry` + `NoteBlock` protection + the Overworld `NoteBlockCarrierGuard` + `DisplayChunkIndex`, fail-closed Gzip NBT structure loader & palette translator (all 285 NBTs), Caffeine-cached virtual `MacroCell` (`80×80`) engine, all 6 exact upstream chunk/maze generators (`parallel-deterministic` + `source-replay`), `LightLeaseRegistry`, `/spb` (including `/spb gamerule stuck_in_the_backrooms`) & `/level` commands, headless Paper `SelfTest`, and a deterministic golden-snapshot & structural-invariant parity harness.
 
 **Architecture:** Moonrise async chunk threads never touch neighbor worlds OR chunk PDC (`ChunkData` has no `PersistentDataContainer` and `world.getChunkAt` deadlocks Moonrise!). Instead, `ChunkGenerator#generateNoise` queries a single-flight Caffeine `LoadingCache<MacroCellKey, MacroCell>` that runs exact upstream structure + maze placement inside a per-level-height-bounded `short[]` `VirtualStructureWorld`, copies ONLY the requested `16×16` chunk slice into Paper's `ChunkData`, and leaves the `MacroCell`'s chunk-scoped `ItemDisplay` prop list cached for main-thread `ChunkLoadEvent` to persist once into chunk PDC (`theback:props_v1`)!
 
@@ -12,13 +12,14 @@
 
 ---
 
-### Task 2.1: `TheBackConfig`, `CarrierRegistry`, `NoteBlock` Protection & `DisplayChunkIndex`
+### Task 2.1: `TheBackConfig`, `CarrierRegistry`, `NoteBlock` Protection + Overworld Carrier Guard & `DisplayChunkIndex`
 
 **Files:**
 - Create: `theback-plugin/src/main/java/com/theback/config/TheBackConfig.java`
 - Create: `theback-plugin/src/main/java/com/theback/carrier/CarrierDefinition.java`
 - Create: `theback-plugin/src/main/java/com/theback/carrier/CarrierRegistry.java`
 - Create: `theback-plugin/src/main/java/com/theback/carrier/NoteBlockProtectionListener.java`
+- Create: `theback-plugin/src/main/java/com/theback/carrier/NoteBlockCarrierGuard.java` (prevents an Overworld note block from EVER reaching an allocated carrier state — cancels the `BlockPhysicsEvent` that would set `powered=true` on the 120 allocated `(mob-head instrument, note ∈ [1..24])` pairs outside Backrooms worlds, so the dimension-global `assets/minecraft/blockstates/note_block.json` never shows a Backrooms model in the Overworld! See `project.md` §8.1 row A.)
 - Create: `theback-plugin/src/main/java/com/theback/carrier/ChunkPropsStore.java`
 - Create: `theback-plugin/src/main/java/com/theback/carrier/DisplayChunkIndex.java`
 - Create: `theback-plugin/src/main/java/com/theback/carrier/NarrowPoleCollisionListener.java` (enforces exact `6×16×6` px `power_pole`/`power_pole_top` & `4×16×4` px `pole` horizontal AABB pushback against `AIR` blocks indexed by `DisplayChunkIndex` — zero invisible `16×16` `BARRIER` snagging and zero Overworld block pollution!)
@@ -30,6 +31,7 @@
 - Produces:
   - `TheBackConfig.load(FileConfiguration)` (immutable record matching `PLAN.md` §Shared Contracts C)
   - `CarrierRegistry`: `int resolveStateId(String upstreamBlockId, Map<String, String> props)` (O(1), fail-closed on unknown block/property!), `CarrierState byStateId(int id)`, `CarrierState byBlockData(BlockData data)`, `boolean isManagedNoteBlock(BlockData data)`
+  - `NoteBlockCarrierGuard`: `boolean isAllocatedCarrierPair(String instrument, int note)` (true iff the pair is one of the 120 allocated `(mob-head instrument, note ∈ [1..24])` states) and `void onBlockPhysics(BlockPhysicsEvent e)` (cancels the physics update that would set `powered=true` on an allocated pair in a non-Backrooms world). Config key `overworld.note-block-carrier-guard` (default `true`; `false` restores the unguarded behaviour and accepts the visual leak).
   - `DisplayChunkIndex`: spawns/despawns chunk-managed `ItemDisplay` props on `ChunkLoadEvent`/`ChunkUnloadEvent` (tagging each entity with PDC `theback:managed_prop = 1` so stale props are cleaned idempotently with zero duplication!).
 
 **Upstream References:** `project.md` §8.1, §8.2, §12.
@@ -45,9 +47,15 @@ Assert:
 6. Zero `note_block` entries contain `"trumpet"`, `"powered": "false"`, `"note": "0"`, or melodic Overworld instruments (`harp`..`pling`).
 7. `NarrowPoleCollisionListener` math: player moving beside a `power_pole` (`halfWidth=0.1875`, `[5..11]` px) at `x + 0.1` (`> 0.3 + 0.1875` from center) passes cleanly without snagging, while overlapping `|dx| < 0.4875 && |dz| < 0.4875` pushes cleanly along the minimum-penetration horizontal axis!
 8. `NoteBlockProtectionListener`: ignores `NotePlayEvent`, `BlockPhysicsEvent`, and `PlayerInteractEvent` in non-Backrooms worlds (e.g. `minecraft:overworld`) EVEN IF a block matches an allocated `BlockData`, while cancelling them inside `theback:*` worlds (except `wooden_crate` right-click)!
+9. `NoteBlockCarrierGuard`: (a) `isAllocatedCarrierPair("creeper", 1)` is `true` but `isAllocatedCarrierPair("creeper", 0)` and `isAllocatedCarrierPair("harp", 1)` are `false`; (b) a `BlockPhysicsEvent` that would set `powered=true` on `note_block[instrument=creeper,note=1]` in `minecraft:overworld` is **CANCELLED** (the Overworld note block keeps the vanilla model), while the same event inside a `theback:*` world is **NOT** cancelled by the guard (the Backrooms carrier keeps working); (c) a `BlockPhysicsEvent` that would set `powered=true` on `note_block[instrument=oak_wood,note=1]` in the Overworld is **NOT** cancelled (no non-mob-head instrument is ever allocated); (d) with `overworld.note-block-carrier-guard: false` the Overworld event is NOT cancelled (escape hatch)!
 
-- [ ] **Step 2: Implement `TheBackConfig`, `CarrierRegistry`, `NoteBlockProtectionListener`, `ChunkPropsStore`, `DisplayChunkIndex`, and `NarrowPoleCollisionListener`**
+- [ ] **Step 2: Implement `TheBackConfig`, `CarrierRegistry`, `NoteBlockProtectionListener`, `NoteBlockCarrierGuard`, `ChunkPropsStore`, `DisplayChunkIndex`, and `NarrowPoleCollisionListener`**
 
+- `NoteBlockCarrierGuard` (the Overworld half of the note-block carrier contract — complements `NoteBlockProtectionListener`, which protects the Backrooms carriers):
+  - **WHY:** `assets/minecraft/blockstates/note_block.json` is dimension-global, so ALL 120 allocated `(mob-head instrument, note ∈ [1..24], powered=true)` states are reachable in the Overworld — and every mob-head instrument is obtainable in survival (right-click a note block with a creeper / piglin / dragon / wither-skeleton / player head). Without this guard a player-built, retuned, redstone-powered mob-head note block in the Overworld renders a Backrooms model while powered (a visible Overworld leak the resource pack cannot avoid).
+  - **HOW:** on `BlockPhysicsEvent`, FIRST `if (!LevelManager.isBackroomsWorld(event.getBlock().getWorld()))` — the guard NEVER touches Backrooms carriers — then, only if `event.getNewData()` is a `note_block` whose `powered` property is `true` AND whose `(instrument, note)` pair satisfies `registry.isAllocatedCarrierPair(instrument, note)`, call `event.setCancelled(true)`. Cancelling the physics update is exactly the mechanism `NoteBlockProtectionListener` already uses to freeze `instrument`/`powered` on Backrooms carriers, so the `powered` flag never flips and the client keeps rendering the vanilla `minecraft:block/note_block` model for that state.
+  - **DEVIATION (bounded and documented):** the Overworld note block keeps its vanilla model, its vanilla pitch (`note`) and its vanilla instrument sound; the ONLY difference is that those 120 exotic states never show the vanilla "powered" (raised) model. `overworld.note-block-carrier-guard: false` disables the guard and accepts the visual leak instead.
+  - **NEVER** reset or rewrite the note block's `note` value, NEVER cancel `NotePlayEvent`/`PlayerInteractEvent` in non-Backrooms worlds, and NEVER touch a note block whose instrument is not one of the 5 mob heads.
 - `NoteBlockProtectionListener` (STRICTLY scoped to Backrooms worlds!):
   - **FIRST** check `if (!LevelManager.isBackroomsWorld(event.getBlock().getWorld())) return;` on ALL THREE handlers (`NotePlayEvent`, `BlockPhysicsEvent`, `PlayerInteractEvent`), so Overworld note blocks are NEVER cancelled even if their `BlockData` matches an allocated state!
   - Inside `theback:*` worlds:
@@ -66,7 +74,7 @@ Expected: PASS.
 
 ```powershell
 git add theback-plugin/src/main/resources/config.yml theback-plugin/src/main/java/com/theback/config/ theback-plugin/src/main/java/com/theback/carrier/ theback-plugin/src/test/java/com/theback/carrier/
-git commit -m "feat: implement TheBackConfig, O(1) CarrierRegistry, scoped NoteBlock protection, DisplayChunkIndex, and narrow pole collision"
+git commit -m "feat: implement TheBackConfig, O(1) CarrierRegistry, scoped NoteBlock protection, Overworld NoteBlock carrier guard, DisplayChunkIndex, and narrow pole collision"
 ```
 
 **Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.carrier.CarrierRegistryTest } finally { Pop-Location }` exits `0`.
@@ -75,6 +83,7 @@ git commit -m "feat: implement TheBackConfig, O(1) CarrierRegistry, scoped NoteB
 - [ ] `DisplayChunkIndex` spawns `ItemDisplay`s with `setPersistent(false)` backed by chunk PDC `props_v1` (prevents entity duplication on reload/crash!).
 - [ ] `CarrierRegistry` fails closed on unknown upstream block names.
 - [ ] `NoteBlockProtectionListener` checks `LevelManager.isBackroomsWorld(...)` BEFORE `registry.isManagedNoteBlock(...)`, preserving Overworld note blocks and the `wooden_crate` exception.
+- [ ] `NoteBlockCarrierGuard` cancels ONLY the `powered=true` physics update on the 120 allocated mob-head pairs outside Backrooms worlds (zero Overworld note-block pollution at runtime) and NEVER alters the note block's `note` value.
 - [ ] `NarrowPoleCollisionListener` enforces exact `6×16×6` / `4×16×4` px horizontal AABB pushback for poles without placing `16×16` `BARRIER` blocks.
 
 ---

@@ -110,7 +110,7 @@ git commit -m "test: add 20-player load, cache-bound, mid-session restart, and h
 
 ## Phase 7 Review Gate
 
-- [ ] All 4 protocol versions (`1.21.1`, `1.21.4`, `1.21.11`, `26.x`) render custom blocks and BetterModel entities with zero Overworld pollution.
+- [ ] All 4 protocol versions (`1.21.1`, `1.21.4`, `1.21.11`, `26.x`) render custom blocks and BetterModel entities with zero Overworld pollution (no carrier block is a vanilla Overworld block, and Phase 2's `NoteBlockCarrierGuard` keeps every Overworld note block on the vanilla model).
 - [ ] Declining a required resource pack disconnects cleanly with an explanatory message.
 - [ ] `LightLeaseRegistry` leaks ZERO `minecraft:light` blocks after 20 players disconnect mid-flashlight.
 - [ ] Restarting the server mid-Backrooms NEVER dumps Overworld inventories onto players still inside Backrooms.

@@ -77,7 +77,7 @@ git commit -m "feat: implement stamina, ContinuedSprintFix, no-jump, carpet fall
 - Test: `theback-plugin/src/test/java/com/theback/mechanics/CrateLootAndFootstepTest.java`
 
 **Interfaces:**
-- Consumes: `CarrierRegistry`, bundled `/data/spb-revamped/loot_tables/crate_loot_table.json`, `SoundCatalog` (Task 4.3).
+- Consumes: `CarrierRegistry`, bundled `/data/spb-revamped/loot_tables/crate_loot_table.json`, `SoundCatalog` (Task 4.3), and the committed `docs/step-sound-mute-map.json` (Phase 0 Spike 1 Step 5 — the `Material → vanilla step sound event` table that keeps the muted set and the replay set EXACTLY equal).
 - Produces: `BackroomsItems.createBackshroom(int count)`, `BackroomsItems.createCannedFood(int count)`, `CrateStore` listener handling right-click on `wooden_crate` `note_block` carriers!
 
 **Upstream References:** `PlaySprintSoundMixin.java:18-25`, `SprintBlockSoundGroup.java:10-83`, `EntityMixin.java:44-52`, `ModFoodComponents.java:7-10`, `Backshroom.java:13-24`, `CannedFood.java:13-24`, `WoodenCrateBlockEntity.java:24-121`, `crate_loot_table.json:1-33`.
@@ -94,7 +94,7 @@ Assert:
    - `carpet_block`: walking → `theback:carpet_walk` (`vol=0.15f`); sprinting → `theback:carpet_run` (`vol=1.0f`).
    - `concrete6`, `pool_tiles`, `road`, `floor_tiling`, `pavement`, `slope`, `new_stairs`, `double_sided_shelf`: walking → `theback:concrete_walk` (`0.15f`); sprinting → `theback:concrete_run` (`1.0f`).
    - `dirt`, `red_dirt`: walking → `theback:grass_walk` (`0.15f`); sprinting → `theback:grass_run` (`1.0f`).
-   - **Non-Backrooms worlds (`!LevelManager.isBackroomsWorld(world)` — Overworld, Nether, End, etc.):** wooden blocks (`OAK_PLANKS`, `OAK_LOG`, etc.) & copper blocks (whose client `minecraft:block.wood.step` / `minecraft:block.copper.step` were muted globally in `assets/minecraft/sounds.json`) broadcast (`world.playSound(...)`) the separate audible events **`theback:vanilla_wood_step`** / **`theback:vanilla_copper_step`** (`vol=0.15f, pitch=1.0f`) at the step position for **BOTH players AND moving non-player living entities within 16m of players** (tracked every 2 ticks via `walkDistance` delta) so wood & copper footsteps remain audible for all entities across all non-Backrooms worlds!
+   - **Non-Backrooms worlds (`!LevelManager.isBackroomsWorld(world)` — Overworld, Nether, End, and any custom world):** the client-side `minecraft:block.wood.step` / `minecraft:block.copper.step` events were muted globally in `assets/minecraft/sounds.json`, so the server MUST replay them — **but ONLY for the blocks whose real vanilla step event is exactly one of those two.** Resolve that per material through the committed `docs/step-sound-mute-map.json` (Phase 0 Spike 1 Step 5): `stepEvent(material) == "minecraft:block.wood.step"` → broadcast **`theback:vanilla_wood_step`**; `stepEvent(material) == "minecraft:block.copper.step"` → broadcast **`theback:vanilla_copper_step`** (`vol=0.15f, pitch=1.0f`) at the step location; **ANY other step event → replay NOTHING.** A material-family heuristic is FORBIDDEN: vanilla `1.21.11` defines **136** footstep events and **21** further wood/copper-family events are NOT muted (`block.nether_wood.step` for crimson/warped, `block.bamboo_wood.step`, `block.cherry_wood.step`, `block.bamboo.step`, `block.azalea.step`, `block.azalea_leaves.step`, `block.flowering_azalea.step`, `block.cherry_leaves.step`, `block.cherry_sapling.step`, `block.mangrove_roots.step`, `block.muddy_mangrove_roots.step`, `block.nether_sprouts.step`, `block.hanging_roots.step`, `block.roots.step`, `block.moss.step`, `block.moss_carpet.step`, `block.chiseled_bookshelf.step`, `block.hanging_sign.step`, `block.copper_bulb.step`, `block.copper_grate.step`, `block.copper_golem_statue.step`), so replaying those would **double-play** the vanilla step in the Overworld. Broadcast for **BOTH players AND every moving non-player living entity** (tracked every 2 ticks via `walkDistance` delta) — the `16`-block server broadcast radius equals vanilla's own footstep attenuation distance (`16`), so entities beyond 16 blocks from a player (inaudible in vanilla too) lose nothing!
 
 - [ ] **Step 2: Implement `FootstepManager`, `BackroomsItems`, `CrateLootTable`, and `CrateStore`**
 
@@ -121,6 +121,7 @@ git commit -m "feat: implement Overworld-safe footsteps, backshroom/canned_food 
 - [ ] `backshroom` crate drops are `1..3` (never `0`!).
 - [ ] Walking volume is `0.15f`, sprinting volume is `1.0f`, swim adds `+0.1f`.
 - [ ] Non-Backrooms wooden & copper footsteps broadcast unmuted `theback:vanilla_wood_step` / `theback:vanilla_copper_step` for players and nearby living entities across Overworld/Nether/End; Backrooms floors never double-play.
+- [ ] The replay set is derived from `docs/step-sound-mute-map.json` per material (ZERO material-family heuristics): crimson/warped/bamboo/cherry woods, copper grates & bulbs, azalea/moss/leaves, signs and chiseled bookshelves are **NOT** replayed (their vanilla step events are not muted → no double-play), while every `block.wood.step` / `block.copper.step` material **IS** replayed (no silence).
 
 ---
 
