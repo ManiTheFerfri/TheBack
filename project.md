@@ -13,12 +13,12 @@
 2. On join, the server auto-pushes **stacked server resource packs** via Paper's Adventure multi-pack API (`replace = false`, unique UUIDs per pack): the core **TheBack Resource Pack** (all 74 custom blocks, 2+ custom items, 65 sound events / 143 `.ogg` files, custom font overlays, LabPBR 1.3 maps) + **BetterModel's generated entity model pack**.
 3. Players who want the **full Found Footage cinema look** simply drop in and enable the optional **Iris shader pack** in-game without relaunching Minecraft (live-reloadable anytime via Iris's `Reload Shaders` keybind, default `R`, or the shader menu).
 4. **1:1 Fidelity First, Size Optimization Later:** Achieve **exact 1:1 terrain generation, exact portal mechanics, exact textures/PBR, exact audio, exact entities/IK, and exact shader visuals** first. Do **not** degrade audio or texture fidelity to chase an artificial `< 25 MB` zip limit during Phases 1–8; use Minecraft's modern server resource pack headroom (limit raised to **`<= 150 MB`**, well under vanilla's `250 MB` hard cap) and treat aggressive compression as a post-1:1 optimization pass.
-5. **Cross-version support:** Paper `1.21.11` server + **ViaVersion + ViaBackwards (`v5.x`)** allow clients from `1.21.0` through `26.x`, paired with protocol-selected resource pack zips and a dimension-independent `worldDay` fallback signal for Iris.
+5. **Cross-version support:** Server runs on **Java 25** (with **BetterModel `3.7+`**) + **ViaVersion `5.13.2+` / ViaBackwards `v5.x`** to support clients from `1.21.4` through `26.4.1+` (plus `1.21.0–1.21.3` best-effort via ViaBackwards + legacy RP), paired with protocol-selected resource pack zips and a dimension-independent `worldDay` fallback signal for Iris.
 
 ### 1.2 Locked Product Decisions
 | Decision | Locked Choice | Rationale |
 |---|---|---|
-| **Server platform** | Paper `1.21.11` (Java 21) + ViaVersion/ViaBackwards `v5.x` | Modern data components, `Display` entities, `item_model`, `Attribute.JUMP_STRENGTH`, Adventure multi-pack API, Moonrise light engine. |
+| **Server platform & JVM** | **Java 25** runtime + **BetterModel `3.7+`** + ViaVersion `5.13.2+`/ViaBackwards `v5.x`. **Server MC version gated by Phase 0 Spike 1:** prefer **Paper `26.3 / 26.4`** (actively supported, unobfuscated server jars, no Paper `1.21.11` EOL risk) *if* Phase 0 proves ViaBackwards (`26.x → 1.21.11`) cleanly preserves Iris `dimension.properties`, `worldDay`, and BetterModel packets for `1.21.11` Iris clients; otherwise pin server to **Paper `1.21.11` on Java 25** (keeping `1.21.11` Iris 100% native with zero protocol translation) until Iris Vulkan on `26.4+` stabilizes. | Decouples server runtime from the `1.21.11` OpenGL Iris shader target. Upgrading the JVM to **Java 25** unlocks BetterModel `3.7+` (supports `1.21.4–26.3+`, avoids stale BetterModel `2.x` bugs such as `#445`) on *either* Paper `1.21.11` or Paper `26.x`, while avoiding blindly pushing the primary Iris client through ViaBackwards before testing it! |
 | **Core fidelity target** | **1:1 port of everything in the mod** | All 6 levels & exact worldgen, all 9 portals/transitions + L324 wool teleporters, all 74 blocks, crates & items, all 3 entities (SkinWalker, Smiler, Walker) + IK, all 12 world events, all 65 sound events, Fall cutscene, stamina, no-jump, and Veil → Iris shader visuals. |
 | **Resource pack size policy** | **`<= 150 MB` ceiling during 1:1 build** (vanilla cap is `250 MB`) | Upstream `.ogg` files alone are `25.30 MB` and raw textures are `70.68 MB`. Keep full 1:1 visual/audio fidelity first; optimize/shrink post-1:1. |
 | **Overworld preservation** | **Zero vanilla Overworld block pollution** | Players start in and escape back to the Overworld. Use unused/rare blockstates (`note_block`, waxed oxidized copper, `ItemDisplay` + hitbox) instead of hijacking `barrel`, `diorite_stairs`, `iron_bars`, `sea_lantern`, etc. |
@@ -43,7 +43,7 @@ The previous rewrite (`LiteBedrock`) failed primarily because the shader pack wa
 Every number below is **directly audited from unmodified `upstream/`** (`HEAD 0c46c83`, `2026-07-21`):
 - **Identity:** *SP-Backrooms Revamped* (`spb-revamped`), `mod_version = 1.1.8`, MC `1.20.1`, Yarn `1.20.1+build.10`, Fabric Loader `0.16.5`, Java `>=17`.
 - **Authors:** SpacePotato (*SpacePotatoee*), Herr Chaos, MetaOne (Russian Translation).
-- **License conflict:** `upstream/LICENSE` is **`GPL-3.0`** (*GNU General Public License v3*), while `upstream/src/main/resources/fabric.mod.json` declares `"license": "LGPL-3.0-only"`. **Comply with the stricter `GPL-3.0` terms** and obtain SpacePotatoee's permission before publicly redistributing raw textures/audio.
+- **License conflict:** `upstream/LICENSE` is **`GPL-3.0`** (*GNU General Public License v3*), while `upstream/src/main/resources/fabric.mod.json` declares `"license": "LGPL-3.0-only"`. **Comply with the stricter `GPL-3.0` obligations:** preserve license and attribution notices and provide complete corresponding source for the plugin, resource pack, and shader pack (which directly ports upstream Pinwheel shaders). Reaching out to SpacePotatoee before public release is good community courtesy, not a GPL-3.0 legal barrier.
 - **Original dependencies:** Fabric API `0.92.2+1.20.1`, **Veil `1.0.0.228`** (forced-on `veil:deferred` pack via `MinecraftClientMixin`), Cardinal Components `5.2.2` (`player`, `events`, `skw`, `smi`), GeckoLib `4.4.9`, MidnightLib `1.4.1-fabric`, ModMenu `7.2.2`, Simple Voice Chat `1.20.1-2.4.32`.
 - **Original incompatibilities:** Sodium, Iris, OptiFine, Lithium, Phosphor, Indium, Create, Modern Industrialization.
 - **Dual-namespace quirk:** Assets span **`spb-revamped:`** (77 Pinwheel files + all textures/sounds/structures) and **`spbrevamped:`** (NO hyphen! 13 Pinwheel files: `area`, `point`, `mix`, `warp_player`, `warp_solid`, `minecraft_core/rendertype_solid`). Unify everything cleanly under `theback:`.
@@ -81,7 +81,7 @@ TheBack/
 ├── LICENSE                            # GPL-3.0 (matching upstream/LICENSE; full upstream attribution)
 ├── build.ps1 / build.sh               # Reproducible build for plugin, datapack, 3 RP zips, 2 shader zips + CI gates
 ├── upstream/                          # Read-only clone of SpacePotatoee/MinecraftFoundFootage (gitignored)
-├── theback-plugin/                    # Paper 1.21.11 plugin (Gradle Kotlin DSL, Java 21)
+├── theback-plugin/                    # Paper plugin (Gradle Kotlin DSL, Java 25; 26.x preferred / 1.21.11 fallback)
 │   ├── build.gradle.kts               # Bundles ONLY data/spb-revamped/structures/ (2.57 MiB) + loot table (< 5 MB jar)
 │   └── src/main/java/com/theback/
 │       ├── TheBackBootstrap.java      # Paper PluginBootstrap (datapack registration / early lifecycle hooks)
@@ -152,17 +152,17 @@ TheBack/
 | `1.21.4` | `46` | `61` | **`assets/*/items/*.json` (`item_model`)** | OpenGL Iris stable |
 | `1.21.5 – 1.21.8` | `55 – 64` | `71 – 81` | New `items/*.json` | OpenGL Iris stable |
 | `1.21.9 / 1.21.10` | `69.0` | `88.0` | New `items/*.json` + `min_format`/`max_format` | OpenGL Iris stable |
-| **`1.21.11` (Server & Primary Iris Target)** | **`75.0`** | **`94.1`** | New `items/*.json` + `skybox`/`cardinal_light`/`timelines` | **OpenGL Iris primary target** |
-| `26.1 / 26.1.2` | `84.0` | `101.1` | New `items/*.json` | OpenGL Iris |
+| **`1.21.11` (Primary Iris Target / Fallback Server)** | **`75.0`** | **`94.1`** | New `items/*.json` + `skybox`/`cardinal_light`/`timelines` | **OpenGL Iris primary target** (note: Paper `1.21.11` is EOL; Java 25 still runs it + BetterModel `3.7+`) |
+| `26.1 / 26.1.2` | `84.0` | `101.1` | New `items/*.json` (Java 25 + unobfuscated Paper jars) | OpenGL Iris |
 | `26.2 / 26.3` | `88.0 / 97.1` | `107.1 / 121.0` | New `items/*.json` | Vulkan transition — Iris incompatible under Vulkan (OpenGL fallback only) |
-| `26.4+` | `97.1+` | `121+` | New `items/*.json` | Vulkan default — Iris `v1.12.3+` experimental Vulkan translation (complex SSBO/compute packs may have edge cases) |
+| **`26.4 / 26.4.1` (Preferred Server if Phase 0 ViaBackwards→Iris passes)** | **`104.0`** | **`129.0`** | New `items/*.json` (`26.4` requires ViaVersion `5.13.0+`; **`26.4.1`** requires **`5.13.2+`**) | Vulkan default — Iris `v1.12.3+` experimental Vulkan translation (complex SSBO/compute packs may have edge cases) |
 
 ### 4.2 Stacked Multi-Pack Delivery (Core Pack + BetterModel Pack)
-Starting in MC `1.20.3` and natively supported on Paper `1.21.11`, **clients support multiple simultaneous stacked server resource packs** via Kyori Adventure's `ResourcePackRequest` (`replace = false`, unique UUID per pack, ordered bottom-to-top). This eliminates fragile zip merging with BetterModel!
+Starting in MC `1.20.3` and natively supported on Paper `1.21.11` / `26.x`, **clients support multiple simultaneous stacked server resource packs** via Kyori Adventure's `ResourcePackRequest` (`replace = false`, unique UUID per pack, ordered bottom-to-top). This eliminates fragile zip merging with BetterModel!
 1. **Generate 3 protocol-targeted Core zips** from one `resourcepack/generate.mjs` run (budget **`<= 150 MB`** each during 1:1 parity):
-   - **`TheBack-RP-v1_21_9_plus.zip`** (`1.21.9` → `26.x`): `min_format: [69, 0]`, `max_format: [120, 0]` (safe headroom past `26.3`'s `97.1`!), `assets/minecraft/items/*.json`.
+   - **`TheBack-RP-v1_21_9_plus.zip`** (`1.21.9` → `26.4.1+`): `min_format: [69, 0]`, `max_format: [120, 0]` (safe headroom past `26.4 / 26.4.1`'s `104.0`!), `assets/minecraft/items/*.json`.
    - **`TheBack-RP-v1_21_4_to_8.zip`** (`1.21.4` → `1.21.8`): `pack_format: 64`, `supported_formats: [46, 64]`, `assets/minecraft/items/*.json`.
-   - **`TheBack-RP-Legacy.zip`** (`1.21.0` → `1.21.3`): `pack_format: 34`, `supported_formats: [34, 42]`, legacy `models/item/*.json` `overrides` (`custom_model_data`).
+   - **`TheBack-RP-Legacy.zip`** (`1.21.0` → `1.21.3`, best-effort): `pack_format: 34`, `supported_formats: [34, 42]`, legacy `models/item/*.json` `overrides` (`custom_model_data`). *(Note: BetterModel `3.x` dropped native `<= 1.21.3` support; `1.21.4+` is the guaranteed BetterModel baseline, and `1.21.0–1.21.3` relies on ViaBackwards + legacy pack testing in Phase 0.)*
 2. **BetterModel Pack Stacking (Fixed Gap!):**
    - **Namespace isolation:** Configure BetterModel to use its own dedicated namespace (`theback_models:`) and dedicated base item (`leather_horse_armor` or `paper` with non-overlapping `item_model` paths / CMD ranges `>= 50000`) so it NEVER collides with Core RP item definitions.
    - **Delivery:** On `PlayerJoinEvent`, query `Via.getAPI().getPlayerVersion(uuid)` (soft-depend; fallback `1.21.11`), select the matching Core RP zip, and send `[CorePackInfo, BetterModelPackInfo]` via `player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(...).replace(false).required(config.requirePack).build())` — each with its own fixed `UUID` and lowercase hex SHA-1!
@@ -346,7 +346,7 @@ Because resource pack blockstates apply globally across **all** dimensions (incl
 **Verified State Budget (`74` blocks = `333` runtime visual states, excluding `drawing_marker`):**
 | Category | Upstream Blocks | Runtime Visual States | Assigned Carrier Strategy (Zero Overworld Impact!) |
 |---|---:|---:|---|
-| **A. Full Opaque Cubes** (`void_block`, `wall_block` [2], `wall_block_2` [2], `carpet_block`, `ceiling_tile`, `bricks`, `concrete1/2/5/6/7/9/10/11/12`, `pool_tiles`, `dirt`, `road`, `red_dirt`, `plastic`, `none_reflective_plastic`, `floor_tiling`, `pavement`) | 23 | **25** | **`minecraft:note_block`** (`instrument × note × powered` = **800** opaque full-cube states! Never spawns in natural Overworld terrain/villages; supports full LabPBR 1.3 `_n`/`_s` + Iris `block.properties` per-state IDs! Cancel `NotePlayEvent`, `BlockPhysicsEvent`, right-click tuning, and resync on interact.) |
+| **A. Full Opaque Cubes** (`void_block`, `wall_block` [2], `wall_block_2` [2], `carpet_block`, `ceiling_tile`, `bricks`, `concrete1/2/5/6/7/9/10/11/12`, `pool_tiles`, `dirt`, `road`, `red_dirt`, `plastic`, `none_reflective_plastic`, `floor_tiling`, `pavement`) | 23 | **25** | **`minecraft:note_block`** (`23` instruments × `25` notes × `2` powered = **`1,150`** opaque full-cube states in `1.21.x`; `27` instruments = **`1,350`** in `26.1+` after the 4 copper `trumpet*` instruments were added. **STRICT RULE:** allocate carriers ONLY from the `1,150` states common to `1.21.x` and `26.x` — never use `trumpet`, `trumpet_exposed`, `trumpet_weathered`, or `trumpet_oxidized`! Never spawns in natural Overworld terrain/villages; supports full LabPBR 1.3 `_n`/`_s` + Iris `block.properties` per-state IDs! Cancel `NotePlayEvent`, `BlockPhysicsEvent`, right-click tuning, and resync on interact.) |
 | **B. Container (`wooden_crate`)** | 1 | **1** | **`minecraft:note_block`** (1 dedicated state — zero Overworld village `barrel` pollution!) backed by a persistent 27-slot virtual `Inventory` (`CrateStore` keyed by `(world, x, y, z)`, populated once on first open from `crate_loot_table.json`, playing `BLOCK_BARREL_OPEN` / `BLOCK_BARREL_CLOSE` vol `0.5`, pitch `0.9..1.0`!). |
 | **C. Glass (`pool_sky`)** | 1 | **1** | **`minecraft:tinted_glass`** (never spawns naturally in Overworld; `nonOpaque`, solid collision, dedicated Iris `block.properties` ID for `sky.fsh`!). |
 | **D. Lights** (`fluorescent_light` [2], `thin_fluorescent_light` [24 → 16 geom], `tiny_fluorescent_light` [2], `ceiling_light` [1], `emergency_light` [24]) | 5 | **53** (`45` dedup) | Full-cube lights (`fluorescent_light` ON/OFF, `ceiling_light`, `emergency_light` 24 states = `27` states) → **`note_block`** states (tagged as exact emitters in `block.properties` for Iris `shadow.vsh` SSBO harvesting!). Non-full lights (`thin_fluorescent_light`, `tiny_fluorescent_light`) → **chunk-managed `ItemDisplay` + invisible collision (`BARRIER`) + `LightLeaseRegistry` (`minecraft:light` level `12–15` with `voxelizeLightBlocks = true`)** so Iris harvests them cleanly too! |
@@ -531,6 +531,10 @@ When Paper calls `player.setPlayerTime(encodedDay * 24000L + timeOfDay, false)` 
 | `19` | 1 bit | `isCutscene` | Suppresses Level 0 shadow-map artifacts & locks cutscene camera exposure. |
 | `20..22` | 3 bits (`0..7`) | `levelId` | `0=Overworld`, `1=L0`, `2=L1`, `3=L2`, `4=Poolrooms`, `5=InfField`, `6=L324`. **Guarantees exact level isolation even if ViaBackwards breaks `dimension.properties`!** |
 
+**Mandatory `worldDay` Guard & Cross-Version Transport Rules:**
+- **`/time set` Protection (Critical!):** Iris docs note that `worldDay` resets on `/time set`. Any admin running `/time set day` in a Backrooms world would wipe all 23 bits (`overlayState`, `glitchTimer`, `levelId`)! Enforce **two** layers of defense: (1) intercept and cancel `/time` commands targeting any `theback:*` world (`PlayerCommandPreprocessEvent` + `ServerCommandEvent` with an operator warning), and (2) **re-assert** `player.setPlayerTime(encodedDay * 24000L + timeOfDay, false)` on every state change, world change, AND a self-healing **20–40 tick heartbeat**!
+- **ViaVersion Clock-Translation Caveat:** ViaVersion `5.12.0` explicitly patched `1.21.11 → 26.1` dimension clocks (*"Added default clocks to dimensions in 1.21.11->26.1 to fix modded time"*), proving that per-player time packets are directly rewritten across the `1.21.11 ↔ 26.x` boundary. Phase 0 Spike 1 **MUST** test `setPlayerTime → worldDay` through **both** ViaVersion (`1.21.11` server ← `26.x` client) AND ViaBackwards (`26.x` server ← `1.21.11` client). If any hop strips `worldDay`, keep an emergency fallback encoder on non-sunlit levels (packing core bits into `worldTime` + `darknessFactor`/`blindness`/`nightVision`).
+
 **Additional Native Iris Channels Used:**
 - **`dimension.properties`:** Maps `theback:level0..level324` → dedicated subfolders (`level0/`..`level324/`), `minecraft:overworld` → `overworld/` (clean passthrough unless user opts into Overworld VHS), `*` → `world_fallback/` (reads `worldDay` `levelId`!).
 - **`block.properties` (`mc_Entity`):** Maps every `note_block` / copper / `tinted_glass` carrier state to exact material IDs (`15, 18, 19, 20, 22, 23, 24, 25, 26`), PBR `Zoom`+`Depth` profiles (`200..209`), and emitter ON/OFF types (`100..115`)!
@@ -559,7 +563,8 @@ When Paper calls `player.setPlayerTime(encodedDay * 24000L + timeOfDay, false)` 
 
    # 3D Voxel Occupancy Grid (128 x 64 x 128 centered on player, auto-cleared every frame!)
    # Stores: bit 0 = opaque blocker, bits 1..7 = material/emitter class
-   image.voxelImg = voxelSampler red r16ui unsigned_short true false 128 64 128
+   # Note: r16ui unsigned-integer internal format requires OpenGL RED_INTEGER pixel format (verify exact Iris parser token in Phase 0!)
+   image.voxelImg = voxelSampler RED_INTEGER r16ui unsigned_short true false 128 64 128
 
    # SSBO 0: Active Deferred Emitter List (16-byte header [uint count, pad3] + 256 * 48-byte Emitter structs = 12,304 B)
    bufferObject.0 = 16384
@@ -759,7 +764,7 @@ Ship **two cleanly generated zips** sharing 100% of `/shaders/lib/`:
 
 Every phase must pass objective automated + manual gates before advancing:
 1. **Artifact budgets:** Plugin jar **`< 5 MB`**; each of the 3 Core RP zips **`<= 150 MB`** (1:1 fidelity first; shrink post-1:1); each shader zip `< 15 MB`.
-2. **Contract tests (JUnit 5, JDK 21):**
+2. **Contract tests (JUnit 5, JDK 25):**
    - `CarrierManifest` uniqueness (74 blocks, 333 states, zero Overworld vanilla block hijacks), O(1) registry, fail-closed NBT palette validation across all 285 templates.
    - `SoundCatalog` 100% match vs `sounds.json` + duration index for all 15 looping ambience tracks.
    - `worldDay` 23-bit encoder/decoder round-trip tests (all bitfields independent, `worldTime` untouched!).
@@ -783,9 +788,9 @@ Every phase must pass objective automated + manual gates before advancing:
 
 ### Phase 0 — Feasibility Spikes (Throwaway Proofs, 2–4 Days)
 De-risk EVERY hard technical unknown *before* writing production code:
-1. **Paper `1.21.11` Custom Dimension & Lighting Spike:** Validate exact `1.21.11` (`94.1`) `dimension_type` JSON (`skybox`, `cardinal_light`, `has_fixed_time: false`, `timelines`, `attributes`) + `base_backrooms_biome` silent `mood_sound`; prove attaching a Java `ChunkGenerator` to `theback:level0`; verify whether standard Paper `block.setBlockData(data, true)` already propagates Moonrise light updates cleanly without reflection; verify `player.setPlayerTime(encodedDay * 24000L + 6000L, false)` cleanly updates Iris **`worldDay`** while keeping **`worldTime = 6000`** fixed!
-2. **Iris `1.21.11` Core-Profile Shader Spike:** Minimal `#version 430 core` pack proving: `dimension.properties` isolation, `worldDay` 23-bit decoding, `shadow.vsh` + `at_midBlock` + `shadow.culling = reversed` writing `128×64×128` `voxelImg` (`imageStore`) + `bufferObject.0` SSBO emitter list (`atomicAdd`), `voxelizeLightBlocks = true`, multi-block `mod(worldPos, 8.0)/8.0` atlas-sprite UV mapping via `mc_midTexCoord` (with zero mipmap seams!), `vec4 lightningBoltPosition.w`, and flat-plane shell-raymarched 3D grass perf on Sodium + Iris! Also test GL 4.1 Compat profile load cleanly.
-3. **BetterModel + Carrier Spike:** Import split-UV `skin_walker_final_default` (4 textures) & `walker` (52 bones) into Blockbench → `.bbmodel`; prove Adventure stacked multi-pack delivery (`Core + BetterModel`, `replace = false`) on Paper `1.21.11` + `1.21.1` ViaBackwards; benchmark 20 TPS per-bone FABRIK packet bandwidth + chunk `ItemDisplay` decal density + `note_block` carrier client-prediction behavior.
+1. **Server Platform, Custom Dimension, Lighting & Cross-Version `worldDay` Spike:** Test **both** Paper `26.3 / 26.4` (Java 25, unobfuscated, DP `121.0 / 129.0`) AND Paper `1.21.11` (on Java 25, DP `94.1`) with custom `dimension_type` JSON (`skybox`, `cardinal_light`, `has_fixed_time: false`, `timelines`, `attributes`) + `base_backrooms_biome` silent `mood_sound`; prove attaching a Java `ChunkGenerator` to `theback:level0`; verify whether standard Paper `block.setBlockData(data, true)` already propagates Moonrise light updates cleanly without reflection (or direct unobfuscated NMS on `26.x`); **empirically test `player.setPlayerTime(encodedDay * 24000L + 6000L, false)` updating Iris `worldDay` (while keeping `worldTime = 6000` fixed) AND `/time set` re-assertion across BOTH native `1.21.11` AND `26.x` clients through ViaVersion (`5.13.2+`) / ViaBackwards!** Lock the server MC version (`26.x` vs `1.21.11`, both on Java 25) based on the spike results!
+2. **Iris `1.21.11` Core-Profile Shader Spike:** Minimal `#version 430 core` pack proving: `dimension.properties` isolation, `worldDay` 23-bit decoding, exact `image.voxelImg` (`RED_INTEGER` / `r16ui`) parser syntax + `shadow.vsh` + `at_midBlock` + `shadow.culling = reversed` writing `128×64×128` `voxelImg` (`imageStore`) + `bufferObject.0` SSBO emitter list (`atomicAdd`), `voxelizeLightBlocks = true`, multi-block `mod(worldPos, 8.0)/8.0` atlas-sprite UV mapping via `mc_midTexCoord` (with zero mipmap seams!), `vec4 lightningBoltPosition.w`, and flat-plane shell-raymarched 3D grass perf on Sodium + Iris! Also test GL 4.1 Compat profile load cleanly.
+3. **BetterModel `3.7+` (Java 25) + Carrier Spike:** Import split-UV `skin_walker_final_default` (4 textures) & `walker` (52 bones) into Blockbench → `.bbmodel`; verify BetterModel `3.7+` (avoiding `2.x` issue `#445`) + Adventure stacked multi-pack delivery (`Core + BetterModel`, `replace = false`) on `1.21.11`, `1.21.4`, `26.x`, and best-effort `1.21.1` ViaBackwards; benchmark 20 TPS per-bone FABRIK packet bandwidth + chunk `ItemDisplay` decal density + `note_block` (`1,150` common states) client-prediction behavior.
 - **Exit gate:** Written spike report with real Iris `1.21.11` proof screenshots and zero unresolved unknowns.
 
 ### Phase 1 — Clean Scaffold, Datapack, Carrier Manifest v2 & 1:1 Resource Pack
@@ -835,6 +840,10 @@ De-risk EVERY hard technical unknown *before* writing production code:
 ---
 
 ## 15. Licensing, Attribution & Upstream Source
-- **License:** `upstream/LICENSE` is **`GPL-3.0`** (*GNU General Public License v3*), while `upstream/src/main/resources/fabric.mod.json` declares `"license": "LGPL-3.0-only"`. Comply with **`GPL-3.0`** (stricter copyleft) and preserve full credit to **SpacePotato** (*SpacePotatoee*), **Herr Chaos**, and **MetaOne** in `LICENSE`, `plugin.yml`, `pack.mcmeta`, `shaders.properties`, and `README.md`. Obtain SpacePotatoee's blessing before any public redistribution of bundled textures or audio.
+- **License (`GPL-3.0`):** `upstream/LICENSE` is **`GPL-3.0`** (*GNU General Public License v3*), while `upstream/src/main/resources/fabric.mod.json` declares `"license": "LGPL-3.0-only"`. Comply with the stricter **`GPL-3.0`** legal obligations across **all three deliverables** — the **plugin jar**, the **resource pack**, and the **shader pack** (as a direct derivative port of upstream's Pinwheel shaders):
+  1. License **TheBack** under `GPL-3.0` (`LICENSE`).
+  2. Preserve full copyright and attribution notices crediting **SpacePotato** (*SpacePotatoee*), **Herr Chaos**, and **MetaOne** in `LICENSE`, `plugin.yml`, `pack.mcmeta`, `shaders.properties`, and `README.md`.
+  3. Make complete corresponding source publicly available alongside any distributed build (Java source, resource pack build scripts/assets, and unminified GLSL shader sources).
+  *(Reaching out to SpacePotatoee ahead of public launch is good community etiquette, though not a GPL-3.0 requirement.)*
 - **Sole upstream source:** `https://github.com/SpacePotatoee/MinecraftFoundFootage` (cloned locally at [`upstream/`](upstream/), commit `0c46c83`, `mod_version = 1.1.8`).
 - **Workspace hygiene:** Zero code or assets from prior forks/rewrites (`LiteBedrock` / `LiteBackrooms`) may enter **TheBack**.
