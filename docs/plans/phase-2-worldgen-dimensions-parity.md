@@ -21,6 +21,7 @@
 - Create: `theback-plugin/src/main/java/com/theback/carrier/NoteBlockProtectionListener.java`
 - Create: `theback-plugin/src/main/java/com/theback/carrier/ChunkPropsStore.java`
 - Create: `theback-plugin/src/main/java/com/theback/carrier/DisplayChunkIndex.java`
+- Create: `theback-plugin/src/main/java/com/theback/carrier/NarrowPoleCollisionListener.java` (enforces exact `6×16×6` px `power_pole`/`power_pole_top` & `4×16×4` px `pole` horizontal AABB pushback against `AIR` blocks indexed by `DisplayChunkIndex` — zero invisible `16×16` `BARRIER` snagging and zero Overworld block pollution!)
 - Create: `theback-plugin/src/main/resources/config.yml`
 - Test: `theback-plugin/src/test/java/com/theback/carrier/CarrierRegistryTest.java`
 
@@ -41,35 +42,40 @@ Assert:
 3. `resolveStateId("spb-revamped:fluorescent_light", Map.of("on", "true", "copy", "false", "blackout", "false"))` maps to `lit`; setting `blackout="true"` maps to `unlit`.
 4. `resolveStateId("spb-revamped:new_stairs", Map.of("facing", "north"))` maps to `waxed_exposed_cut_copper_stairs[facing=south]` (exact N/S swap!) and `east` ↔ `west`.
 5. Unknown block ID `"spb-revamped:does_not_exist"` throws `IllegalArgumentException` (fail-closed!).
-6. Zero `note_block` entries contain `"trumpet"`.
+6. Zero `note_block` entries contain `"trumpet"`, `"powered": "false"`, `"note": "0"`, or melodic Overworld instruments (`harp`..`pling`).
+7. `NarrowPoleCollisionListener` math: player moving beside a `power_pole` (`halfWidth=0.1875`, `[5..11]` px) at `x + 0.1` (`> 0.3 + 0.1875` from center) passes cleanly without snagging, while overlapping `|dx| < 0.4875 && |dz| < 0.4875` pushes cleanly along the minimum-penetration horizontal axis!
+8. `NoteBlockProtectionListener`: ignores `NotePlayEvent`, `BlockPhysicsEvent`, and `PlayerInteractEvent` in non-Backrooms worlds (e.g. `minecraft:overworld`) EVEN IF a block matches an allocated `BlockData`, while cancelling them inside `theback:*` worlds (except `wooden_crate` right-click)!
 
-- [ ] **Step 2: Implement `TheBackConfig`, `CarrierRegistry`, `NoteBlockProtectionListener`, `ChunkPropsStore`, and `DisplayChunkIndex`**
+- [ ] **Step 2: Implement `TheBackConfig`, `CarrierRegistry`, `NoteBlockProtectionListener`, `ChunkPropsStore`, `DisplayChunkIndex`, and `NarrowPoleCollisionListener`**
 
-- `NoteBlockProtectionListener`:
-  - Cancel `NotePlayEvent` whenever `registry.isManagedNoteBlock(event.getBlock().getBlockData())` OR world is a `theback:*` world.
-  - Cancel `BlockPhysicsEvent` on managed `note_block`s (prevents redstone/adjacent-block updates from changing `instrument`/`powered`!).
-  - Cancel `PlayerInteractEvent` (`RIGHT_CLICK_BLOCK`) on managed `note_block`s (unless `wooden_crate` handled by Phase 4's crate listener!) and schedule next-tick `player.sendBlockChange(loc, data)` so client prediction never shows a retuned note block.
+- `NoteBlockProtectionListener` (STRICTLY scoped to Backrooms worlds!):
+  - **FIRST** check `if (!LevelManager.isBackroomsWorld(event.getBlock().getWorld())) return;` on ALL THREE handlers (`NotePlayEvent`, `BlockPhysicsEvent`, `PlayerInteractEvent`), so Overworld note blocks are NEVER cancelled even if their `BlockData` matches an allocated state!
+  - Inside `theback:*` worlds:
+    - Cancel `NotePlayEvent` for all `note_block`s.
+    - Cancel `BlockPhysicsEvent` when `registry.isManagedNoteBlock(event.getBlock().getBlockData())` (prevents redstone/adjacent-block updates from changing `instrument`/`powered`!).
+    - Cancel `PlayerInteractEvent` (`RIGHT_CLICK_BLOCK`) when `registry.isManagedNoteBlock(event.getBlock().getBlockData())` (preserving the `wooden_crate` exception handled by Phase 4's `CrateStore`!) and schedule next-tick `player.sendBlockChange(loc, data)` so client prediction never shows a retuned note block.
 - `ChunkPropsStore`: persists compact binary records `(relX, y, relZ, carrierStateId)` in chunk PDC (`theback:props_v1`) — written strictly on the **main thread** during `ChunkLoadEvent` (when `theback:props_v1` is absent, pulling the chunk's prop slice from `MacroCellCache` and writing it to `chunk.getPersistentDataContainer()` — **NEVER** from async `ChunkGenerator#generateNoise`!).
-- `DisplayChunkIndex`: on `ChunkLoadEvent`, ensures `ChunkPropsStore` has hydrated `theback:props_v1`, removes any orphan `ItemDisplay` with `theback:managed_prop` not matching the list, spawns missing `ItemDisplay`s (`persistent = false` so they never bloat region `.mca` entity storage — regenerated deterministically on chunk load from compact `props_v1`!). On `ChunkUnloadEvent`, removes them cleanly.
+- `DisplayChunkIndex` + `NarrowPoleCollisionListener`: on `ChunkLoadEvent`, ensures `ChunkPropsStore` has hydrated `theback:props_v1`, removes any orphan `ItemDisplay` with `theback:managed_prop` not matching the list, spawns missing `ItemDisplay`s (`persistent = false` so they never bloat region `.mca` entity storage — regenerated deterministically on chunk load from compact `props_v1`!), and indexes all `collider == NARROW_AABB` pole coordinates (`power_pole`/`power_pole_top` `halfWidth=0.1875`, `pole` `halfWidth=0.125`) for `NarrowPoleCollisionListener` to enforce narrow horizontal pushback on `PlayerMoveEvent` inside `theback:*` worlds! On `ChunkUnloadEvent`, removes both `ItemDisplay`s and narrow-pole index entries cleanly.
 
 - [ ] **Step 3: Run test and verify PASS**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.carrier.CarrierRegistryTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.carrier.CarrierRegistryTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
 
 ```powershell
 git add theback-plugin/src/main/resources/config.yml theback-plugin/src/main/java/com/theback/config/ theback-plugin/src/main/java/com/theback/carrier/ theback-plugin/src/test/java/com/theback/carrier/
-git commit -m "feat: implement TheBackConfig, O(1) CarrierRegistry, NoteBlock protection, and DisplayChunkIndex"
+git commit -m "feat: implement TheBackConfig, O(1) CarrierRegistry, scoped NoteBlock protection, DisplayChunkIndex, and narrow pole collision"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.carrier.CarrierRegistryTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.carrier.CarrierRegistryTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] `DisplayChunkIndex` spawns `ItemDisplay`s with `setPersistent(false)` backed by chunk PDC `props_v1` (prevents entity duplication on reload/crash!).
 - [ ] `CarrierRegistry` fails closed on unknown upstream block names.
-- [ ] `NoteBlockProtectionListener` cancels `NotePlayEvent`, `BlockPhysicsEvent`, and right-click retuning.
+- [ ] `NoteBlockProtectionListener` checks `LevelManager.isBackroomsWorld(...)` BEFORE `registry.isManagedNoteBlock(...)`, preserving Overworld note blocks and the `wooden_crate` exception.
+- [ ] `NarrowPoleCollisionListener` enforces exact `6×16×6` / `4×16×4` px horizontal AABB pushback for poles without placing `16×16` `BARRIER` blocks.
 
 ---
 
@@ -116,7 +122,7 @@ Important subtle details to get 100% right:
 
 - [ ] **Step 3: Run `All285StructuresValidationTest` and verify PASS**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.nbt.All285StructuresValidationTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.nbt.All285StructuresValidationTest } finally { Pop-Location }`
 Expected: PASS (all 285 NBTs, 54 crates, 28 drawing markers verified!).
 
 - [ ] **Step 4: Commit**
@@ -126,7 +132,7 @@ git add theback-plugin/src/main/java/com/theback/nbt/ theback-plugin/src/test/ja
 git commit -m "feat: add Gzip NBT structure loader, exact vanilla rotation math, and 285-NBT validation gate"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.nbt.All285StructuresValidationTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.nbt.All285StructuresValidationTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] `minecraft:structure_void` is skipped on placement; `minecraft:air` overwrites.
@@ -191,7 +197,7 @@ Allocate `VirtualStructureWorld` for `MacroCell(mx, mz)` with exact **per-level 
 
 - [ ] **Step 3: Run test and verify PASS**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.worldgen.MazeAndRngContractTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.worldgen.MazeAndRngContractTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
@@ -201,7 +207,7 @@ git add theback-plugin/src/main/java/com/theback/worldgen/ theback-plugin/src/te
 git commit -m "feat: implement VirtualStructureWorld, single-flight MacroCellCache, RngSource, and MazeCell"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.worldgen.MazeAndRngContractTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.worldgen.MazeAndRngContractTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] `MazeCell.NORTH = 8 (+Z)`, `WEST = 4 (+X)`, `SOUTH = 2 (-Z)`, `EAST = 1 (-X)`.
@@ -260,7 +266,7 @@ Exact critical details:
 
 - [ ] **Step 3: Run `Level0And1WorldgenTest` and verify PASS**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.worldgen.Level0And1WorldgenTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.worldgen.Level0And1WorldgenTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
@@ -270,7 +276,7 @@ git add theback-plugin/src/main/java/com/theback/worldgen/level0/ theback-plugin
 git commit -m "feat: implement exact Level 0 and Level 1 virtual MacroCell generators"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.worldgen.Level0And1WorldgenTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.worldgen.Level0And1WorldgenTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] Level 0 roof pass runs AFTER mega-rooms & maze (zero premature roofs).
@@ -324,7 +330,7 @@ Exact boundary-spill implementations:
 
 - [ ] **Step 3: Run `Levels2To324WorldgenTest` and verify PASS**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.worldgen.Levels2To324WorldgenTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.worldgen.Levels2To324WorldgenTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
@@ -334,7 +340,7 @@ git add theback-plugin/src/main/java/com/theback/worldgen/level2/ theback-plugin
 git commit -m "feat: implement exact Level 2, Poolrooms, Infinite Field, and Level 324 chunk generators"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.worldgen.Levels2To324WorldgenTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.worldgen.Levels2To324WorldgenTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] Level 2 `cx == -1` receives the spilled `x = -1` wall column.
@@ -354,7 +360,8 @@ git commit -m "feat: implement exact Level 2, Poolrooms, Infinite Field, and Lev
 - Create: `theback-plugin/src/main/java/com/theback/command/LevelCommand.java` (`/level <levelId>` matching `LevelCommand.java:20-50`, permission `theback.admin`, default OP)
 - Create: `theback-plugin/src/main/java/com/theback/diagnostics/PaperSelfTest.java` (boots when `diagnostics.self-test-on-startup: true` or `/spb selftest`, verifies all 6 dimensions loaded with exact `minY` & `hasSkylight`, forces chunk generation around spawn in all 6 levels, measures real `getLightFromBlocks()` ON→OFF via `LightLeaseRegistry`, asserts zero exceptions, prints `SELFTEST: PASS` and exits cleanly in CI mode!)
 - Create: `theback-plugin/src/test/java/com/theback/light/LightLeaseRegistryTest.java`
-- Create: `tools/snapshot-diff.mjs` + `theback-plugin/src/test/java/com/theback/worldgen/ParitySnapshotTest.java` (deterministic seeded golden + structural-invariant parity verifier across 120 chunks — 20 per level: spawn rooms, seam borders, negative-X coordinates, L2 `cx=-1` wall spill, L324 gas-station slice, Poolrooms `CCW_90` rooms, InfField pole spill — plus exact `BlockState` counts & hashes verified against upstream structure templates; **note:** upstream Fabric 1.20.1 uses unseeded `Random.create()` everywhere, so golden hashes lock our deterministic seeded output while structural assertions verify 1:1 upstream geometry invariants!)
+- Create: `tools/fabric-parity-dumper/` (minimal dev-only Fabric 1.20.1 mixin + dump command running alongside `upstream/` that replaces unseeded `Random.create()` inside `spb-revamped` chunk/maze generators with a deterministic seeded RNG `0x5B2026L`, logs the exact chunk-visit order & RNG calls to `tools/parity-refs/visit-order.json`, and exports 120 canonical upstream block-state chunk snapshots into `tools/parity-refs/`)
+- Create: `tools/snapshot-diff.mjs` + `theback-plugin/src/test/java/com/theback/worldgen/ParitySnapshotTest.java` (runs **BOTH** gates: (1) independent Fabric 1.20.1 reference parity gate replaying `tools/parity-refs/visit-order.json` in Paper `source-replay` mode and diffing all 120 chunks block-for-block against `tools/parity-refs/` — matching `project.md:240-242` & §13 item 3! — AND (2) Paper `parallel-deterministic` regression gate verifying order-independence and matching `tools/parity-golden/`!)
 
 **Interfaces:**
 - Consumes: All 6 `ChunkGenerator`s, `TheBackConfig`, `DatapackInstaller`, `DisplayChunkIndex`.
@@ -372,19 +379,22 @@ Assert:
 5. Releasing an unknown lease is an idempotent no-op, and `releaseAll(owner)` cleans up all blocks leased by a disconnected player or extinguished fixture.
 
 - [ ] **Step 2: Implement `BackroomsLevelId`, `LevelManager`, `LightLeaseRegistry`, `SpbCommand`, `LevelCommand`, `PaperSelfTest`, and wire into `TheBackPlugin` & `TheBackBootstrap`**
-- [ ] **Step 3: Implement `ParitySnapshotTest.java` and `tools/snapshot-diff.mjs` (120-chunk structural + golden regression gate)**
+- [ ] **Step 3: Capture 120 Fabric 1.20.1 reference fixtures (`tools/fabric-parity-dumper/`), implement `ParitySnapshotTest.java`, and build `tools/snapshot-diff.mjs` (Dual Gate: Fabric Reference Parity + Paper Deterministic Regression)**
 
-1. `ParitySnapshotTest.java` runs deterministic fixed-seed (`seed = 0x5PB2026L`) synthesis across 120 chunks (20 per level), asserting every upstream geometry invariant (exact L0 `(0,25,0)` `ghost_ceiling_tile`, zero leftover `drawing_marker`, L0 roof coverage, L1 `(0,0)` `stairwell_1`, L2 `cx=-1` wall column, Poolrooms `(0,0)` `entrance` + valid `CCW_90` fits, InfField `y=30` `dirt` + pole spill, L324 `gas_station` 8-chunk slice with zero protruding pillars & road/pole alignment) and writes canonical SHA-256 block-array digests to `theback-plugin/build/parity-actual/` (plus `--update-golden` bootstrap flag to lock `tools/parity-golden/` after manual verification of the 120 chunks!).
-2. `tools/snapshot-diff.mjs` compares all 120 chunk digests between `tools/parity-golden/` and `theback-plugin/build/parity-actual/`:
-   - If `tools/parity-golden/` has `< 120` files → exit `1` (`FAIL_CLOSED: missing golden snapshots`).
-   - Any digest mismatch prints the exact `(level, cx, cz)` and exits `1`.
-   - 120/120 match prints `PARITY_GATE_PASS: 120/120 fixtures matched 100%` and exits `0`.
+1. **Independent Fabric 1.20.1 reference capture (`tools/fabric-parity-dumper/`):** Run the minimal dev-only Fabric 1.20.1 harness on `upstream/` (`0c46c83`) with `Random.create()` deterministically seeded to **`0x5B2026L`** across 120 chunks (20 per level: spawn rooms, seam borders, negative-X coordinates, L2 `cx=-1` wall spill, L324 gas-station slice, Poolrooms `CCW_90` rooms, InfField pole spill), recording the exact chunk-visit order (`tools/parity-refs/visit-order.json`) and canonical upstream block-state snapshots (`tools/parity-refs/<level>_<cx>_<cz>.json`) — committed cleanly as the independent ground-truth reference fixtures!
+2. **`ParitySnapshotTest.java` (runs BOTH modes with valid Java `long` seed `0x5B2026L`):**
+   - **`source-replay` mode:** replays `tools/parity-refs/visit-order.json` with the exact seeded Fabric RNG stream, translates each generated block back to its canonical `spb-revamped:*` / `minecraft:*` blockstate, and writes all 120 snapshots to `theback-plugin/build/parity-replay-actual/`.
+   - **`parallel-deterministic` mode:** runs deterministic `0x5B2026L` synthesis in forward, reversed, and parallel-shuffled chunk order (asserting 100% order-independence + all upstream geometry invariants: L0 `(0,25,0)` `ghost_ceiling_tile`, zero leftover `drawing_marker`, L0 roof coverage, L1 `(0,0)` `stairwell_1`, L2 `cx=-1` wall column, Poolrooms `(0,0)` `entrance` + valid `CCW_90` fits, InfField `y=30` `dirt` + pole spill, L324 `gas_station` 8-chunk slice with zero protruding pillars & road/pole alignment) and writes canonical digests to `theback-plugin/build/parity-actual/` (compared against `tools/parity-golden/`).
+3. **`tools/snapshot-diff.mjs` (Fail-Closed on BOTH gates!):**
+   - **Gate A (Independent Fabric Reference Parity):** if `tools/parity-refs/` has `< 120` fixture files → exit `1` (`FAIL_CLOSED: missing Fabric reference fixtures`); compare every block `(x, y, z)` in `theback-plugin/build/parity-replay-actual/` block-for-block against `tools/parity-refs/`; print first mismatching `(level, cx, cz, x, y, z, expected, actual)` and exit `1` on any diff.
+   - **Gate B (Paper Parallel-Deterministic Regression):** if `tools/parity-golden/` has `< 120` files → exit `1` (`FAIL_CLOSED: missing golden snapshots`); diff all 120 digests against `theback-plugin/build/parity-actual/`.
+   - When BOTH gates pass 120/120, print `PARITY_GATE_PASS: 120/120 Fabric reference + 120/120 deterministic golden matched 100%` and exit `0`.
 
 - [ ] **Step 4: Run unit tests, live headless Paper `SelfTest`, and 120-chunk parity gate**
 
 Run:
 ```powershell
-cd theback-plugin && ./gradlew test jar verifyJarBudget
+Push-Location theback-plugin; try { ./gradlew test jar verifyJarBudget } finally { Pop-Location }
 node tools/snapshot-diff.mjs
 ```
 And boot headless Paper in `run/selftest/` with `diagnostics.self-test-on-startup: true`, verifying `SELFTEST: PASS` in `logs/latest.log`.
@@ -392,23 +402,23 @@ And boot headless Paper in `run/selftest/` with `diagnostics.self-test-on-startu
 - [ ] **Step 5: Commit**
 
 ```powershell
-git add theback-plugin/src/main/java/com/theback/level/ theback-plugin/src/main/java/com/theback/light/ theback-plugin/src/main/java/com/theback/command/ theback-plugin/src/main/java/com/theback/diagnostics/ theback-plugin/src/main/java/com/theback/TheBackPlugin.java theback-plugin/src/main/java/com/theback/TheBackBootstrap.java theback-plugin/src/test/java/com/theback/light/ theback-plugin/src/test/java/com/theback/worldgen/ParitySnapshotTest.java tools/snapshot-diff.mjs tools/parity-golden/
-git commit -m "feat: add LevelManager, LightLeaseRegistry, /spb + /level commands, headless SelfTest, and 120-chunk parity gate"
+git add theback-plugin/src/main/java/com/theback/level/ theback-plugin/src/main/java/com/theback/light/ theback-plugin/src/main/java/com/theback/command/ theback-plugin/src/main/java/com/theback/diagnostics/ theback-plugin/src/main/java/com/theback/TheBackPlugin.java theback-plugin/src/main/java/com/theback/TheBackBootstrap.java theback-plugin/src/test/java/com/theback/light/ theback-plugin/src/test/java/com/theback/worldgen/ParitySnapshotTest.java tools/fabric-parity-dumper/ tools/parity-refs/ tools/snapshot-diff.mjs tools/parity-golden/
+git commit -m "feat: add LevelManager, LightLeaseRegistry, /spb + /level commands, headless SelfTest, and Fabric+Paper 120-chunk parity gate"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.light.LightLeaseRegistryTest --tests com.theback.worldgen.ParitySnapshotTest` exits `0`, `node tools/snapshot-diff.mjs` prints `PARITY_GATE_PASS: 120/120 fixtures matched 100%`, and headless Paper prints `SELFTEST: PASS`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.light.LightLeaseRegistryTest --tests com.theback.worldgen.ParitySnapshotTest } finally { Pop-Location }` exits `0`, `node tools/snapshot-diff.mjs` prints `PARITY_GATE_PASS: 120/120 Fabric reference + 120/120 deterministic golden matched 100%`, and headless Paper prints `SELFTEST: PASS`.
 
 **Task Review Checklist:**
 - [ ] `LightLeaseRegistry` guards replaceable blocks (`AIR`/`WATER`/`LIGHT`), preserves waterlogged state on release, and never overwrites `BARRIER` or solid blocks.
-- [ ] `tools/snapshot-diff.mjs` fails closed (exits `1`) if `< 120` files exist in `tools/parity-golden/`.
+- [ ] `tools/snapshot-diff.mjs` fails closed (exits `1`) if `< 120` files exist in EITHER `tools/parity-refs/` (independent Fabric 1.20.1 fixtures) OR `tools/parity-golden/`.
 - [ ] `LevelManager` sets `doDaylightCycle=false`, `doMobSpawning=false`, `doWeatherCycle=false` on all 6 Backrooms worlds, forces storm on `theback:level324`, and exposes `stuck_in_the_backrooms` via `/spb gamerule` (NOT impossible custom vanilla `GameRule` registration).
 
 ---
 
 ## Phase 2 Test Gate
 
-1. `cd theback-plugin; ./gradlew test jar verifyJarBudget` → ALL unit tests PASS, jar `< 5 MB`.
-2. `node tools/snapshot-diff.mjs` → `PARITY_GATE_PASS: 120/120 fixtures matched 100%`.
+1. `Push-Location theback-plugin; try { ./gradlew test jar verifyJarBudget } finally { Pop-Location }` → ALL unit tests PASS, jar `< 5 MB`.
+2. `node tools/snapshot-diff.mjs` → `PARITY_GATE_PASS: 120/120 Fabric reference + 120/120 deterministic golden matched 100%`.
 3. Headless Paper boot with `diagnostics.self-test-on-startup: true` → `SELFTEST: PASS`, real measured `getLightFromBlocks()` transitions `0 → 12 → 0`, zero Moonrise worker exceptions.
 
 ## Phase 2 Review Gate

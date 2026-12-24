@@ -31,7 +31,7 @@
    - Plugin jar (`theback-plugin`): **`< 5 MB`** (bundles ONLY `data/spb-revamped/structures/` `2.57 MiB` + `crate_loot_table.json` + `carrier-manifest.json` + `sound-durations.json` + datapack JSONs).
    - Each Core RP zip (`v1_21_9_plus`, `v1_21_4_to_8`, `Legacy`): **`<= 150 MB`** (vanilla cap `250 MB`; aggressive compression is strictly post-Phase 8).
    - Each Shader zip (`Cinema-GL43`, `Compat-GL41`): **`< 15 MB`**.
-7. **Zero Overworld Pollution:** Never hijack common Overworld vanilla blocks (`barrel`, `diorite_stairs`, `iron_bars`, `sea_lantern`, `white_concrete`, `red_carpet`, `green_carpet`, etc.). Allocate `note_block` carriers **ONLY** from the **`1,150` states common to `1.21.x` and `26.x`** (23 instruments × 25 notes × 2 powered) — **NEVER** use the `26.1+` copper instruments (`trumpet`, `trumpet_exposed`, `trumpet_weathered`, `trumpet_oxidized`).
+7. **Zero Overworld Pollution:** Never hijack common Overworld vanilla blocks (`barrel`, `diorite_stairs`, `iron_bars`, `sea_lantern`, `white_concrete`, `red_carpet`, `green_carpet`, etc.). Allocate `note_block` carriers **ONLY** from `powered=true`, `note ∈ [1..24]` on the 5 rarest mob-head instruments common to `1.21.x` and `26.x` (`custom_head`, `wither_skeleton`, `dragon`, `piglin`, `creeper` = `120` states; **NEVER** use `harp`/`note=0`/`powered=false` or `26.1+` `trumpet*` instruments!), keeping 100% of freshly placed and melodic Overworld note blocks visually & functionally vanilla!
 8. **RNG Precision Rule:** Never conflate:
    - Minecraft `Random.nextBetween(min, max)` → **BOTH endpoints inclusive** (`min + rng.nextInt(max - min + 1)`).
    - Java `java.util.Random.nextInt(origin, bound)` → **origin inclusive, bound EXCLUSIVE** (`origin + rng.nextInt(bound - origin)`).
@@ -106,7 +106,7 @@ Phase 0 empirically resolves **6 architectural switches** and writes them to `do
   "upstreamNormalHandedness": "OPENGL_PLUS_Y | DIRECTX_MINUS_Y",
   "betterModelLegacySupport": "NATIVE_BETTERMODEL | GENERATED_LEGACY_OVERLAY",
   "thinColliderBlock": "BARRIER",
-  "poleColliderBlock": "BARRIER",
+  "poleColliderStrategy": "NARROW_AABB_PUSHBACK",
   "decalTripwireThresholdPerChunk": 64
 }
 ```
@@ -124,9 +124,17 @@ Phase 0 empirically resolves **6 architectural switches** and writes them to `do
 5. **`paperLightPropagation` (`API_SET_BLOCK_DATA` vs `PAPER_NMS_ENGINE`):**
    - Verified by measuring real `block.getLightFromBlocks()` after placing/removing `minecraft:light[level=15]` via `setBlockData(data, true)`. Use plain Paper API if light propagates cleanly; use direct Moonrise/NMS light engine check only if API leaves stale light.
 6. **`worldDayCrossVersion` (`NATIVE_WORLDDAY` vs `FALLBACK_WORLDTIME_NON_SUNLIT`):**
-   - Verified empirically across ViaVersion `5.13.2+` and ViaBackwards `v5.x`. If any hop strips `dayTime / 24000`, enable the non-sunlit `worldTime` fallback encoder in Phase 3/6A (packs `lightState [2b] | flashlightOn [1b] | overlayState [3b] | levelId [3b] | glitchQ [5b]` = 14 bits `0..16383` into `worldTime` on non-sunlit levels L0/L1/L2/L324).
-7. **Overworld-Safe Colliders (`thinColliderBlock = "BARRIER"`, `poleColliderBlock = "BARRIER"`):**
-   - NEVER override vanilla `END_ROD` (emits light 14 + particles), `LIGHTNING_ROD` (attracts actual lightning in L324 + emits redstone), or `WAXED_COPPER_GRATE` with empty transparent models — that breaks Overworld builds! Colliding `ItemDisplay` props use `BARRIER` exclusively.
+   - Verified empirically across ViaVersion `5.13.2+` and ViaBackwards `v5.x`. If any hop strips `dayTime / 24000`, `shaderpack/build-shaders.mjs` injects `#define USE_WORLDTIME_FALLBACK 1` into `shaders/lib/config_generated.glsl`, and `WorldDayShaderChannel` + `worldday_decode.glsl` run the **complete symmetric fallback** below:
+     - **Sunlit levels (Poolrooms `4`, InfField `5`):** mask solar `timeOfDay` to multiples of 8 (`timeOfDay & ~7`, `< 0.03%` sun delta so `worldTime & 7 == 0` always!).
+     - **Non-sunlit levels (`levelId ∈ {1, 2, 3, 6}`):** pack `packed10 = (levelId & 7) | ((lightState & 3) << 3) | ((flashlightOn ? 1 : 0) << 5) | ((isCutscene ? 1 : 0) << 6) | ((overlayState & 7) << 7)` (`0..1023`) + `aux ∈ [0..22]` (`worldTime = (aux << 10) | packed10`, max `23,551 < 24,000`!):
+       - When `isCutscene == true`: `aux ∈ [0..22]` encodes `cutsceneRollDeg ∈ [-180°, +180°]` (`round(((rollDeg + 180) / 360) * 22)`).
+       - Else when `overlayState == 6`: `aux ∈ [0..22]` encodes `staticProgress ∈ [0..1]` (`round(staticProgress * 22)`).
+       - Else when `levelId == 3 && glitchTimer <= 0.001`: `aux ∈ [0..15]` encodes `warpAngle` (`round((warpAngle / 0.03141592) * 15)`).
+       - Else when `levelId == 3 && glitchTimer > 0.001`: `aux ∈ [16..22]` encodes `glitchTimer ∈ (0..1]` (`15 + round(clamp(glitchTimer, 0, 1) * 7)`).
+       - Else (`levelId ∈ {1, 2, 6}`): `aux ∈ [0..15]` encodes `glitchTimer ∈ [0..1]` (`round(glitchTimer * 15)`), `aux ∈ [16..22]` encodes `glitchTimer ∈ (1..4]` (`15 + round(((glitchTimer - 1) / 3) * 7)`).
+     - `worldday_decode.glsl` decodes full 23-bit `worldDay` whenever `wd != 0`, and symmetrically decodes `worldTime` whenever `USE_WORLDTIME_FALLBACK == 1 && wd == 0 && (wt & 7) ∈ {1, 2, 3, 6}`!
+7. **Overworld-Safe Colliders (`thinColliderBlock = "BARRIER"`, `poleColliderStrategy = "NARROW_AABB_PUSHBACK"`):**
+   - NEVER override vanilla `END_ROD` (emits light 14 + particles), `LIGHTNING_ROD` (attracts actual lightning in L324 + emits redstone), or `WAXED_COPPER_GRATE` with empty transparent models — that breaks Overworld builds! Complex colliding `ItemDisplay` props use `BARRIER`; narrow poles (`power_pole`/`power_pole_top` `6×16×6` px, `pole` `4×16×4` px) keep `AIR` in the world and use server-side narrow AABB horizontal pushback (`NarrowPoleCollisionListener`) so players never snag on invisible 16px blocks!
 
 ---
 
@@ -139,7 +147,7 @@ Driven by `player.setPlayerTime(encodedDay * 24000L + timeOfDay, false)` on worl
 
 | Bits | Mask / Shift | Range | Field | Encoding |
 |---|---|---|---|---|
-| `0..7` | `(worldDay) & 255` | `0..255` | `warpAngle` / `staticProgress` | In Level 2: `round((warpAngle / 0.03141592) * 255.0)`; when `overlayState == 6` (`respawnEntityStatic`): `0..255` maps `0.0..1.0` one-shot `StaticTimer` fade over `6000..8000ms`! |
+| `0..7` | `(worldDay) & 255` | `0..255` | `cutsceneRollDeg` / `staticProgress` / `warpAngle` | Stored as **3 separate fields** on `PlayerShaderState` (never clobbering one another!) with strict priority arbitration: (1) if `isCutscene`: `round(((cutsceneRollDeg + 180) / 360) * 255)` for Iris UV roll; (2) else if `overlayState == 6`: `round(staticProgress * 255)` (`0..1` one-shot respawn `StaticTimer` over `6000..8000ms`, pausing L2 warp cleanly without clearing `PlayerShaderState.warpAngle`!); (3) else: `round((warpAngle / 0.03141592) * 255)` for Level 2 warp! |
 | `8..12` | `(worldDay >> 8) & 31` | `0..31` | `glitchTimer` | Piecewise 5-bit: `0..24` = `0.0..1.0`, `25..31` = `1.0..4.0` (exact decode in `worldday_decode.glsl`!) |
 | `13..15` | `(worldDay >> 13) & 7` | `0..7` | `overlayState` | `0=none`, `1=blackScreen`, `2=youCantEscape`, `3=jumpscareBlack`, `4=creepyFace1`, `5=creepyFace2`, `6=respawnEntityStatic`, `7=reserved` |
 | `16..17` | `(worldDay >> 16) & 3` | `0..3` | `lightState` | `0=ON`, `1=FLICKER`, `2=OFF`, `3=BLACKOUT` |
@@ -167,7 +175,7 @@ Resolves upstream Bug #12 (where `ceiling_light`, grass, birds, and sky all shar
 | `100` | `fluorescent_light` (`on=true, blackout=false`) | Fullbright emissive white + L0 warm yellow PointLight emitter (`r=13`) |
 | `101` | `fluorescent_light` (`on=false` or `blackout=true`) | Non-emitting opaque ceiling fixture |
 | `102` | `minecraft:light:level=14 minecraft:light:level=12` | Leased `thin_fluorescent_light` (`14`) & `tiny_fluorescent_light` (`12`) PointLight emitters (`r=18`, per-level HDR color; ignores `level=15` L0 vanilla fill so L0 NEVER double-lights!) |
-| `103` | `minecraft:light:level=13` | Leased player flashlight impact point (rendered as white `r=15` light for OTHER players; skipped within `2.5m` of local player's own active beam ray!) |
+| `103` | `minecraft:light:level=13` | Leased player flashlight impact point (rendered as white `r=15` light for OTHER players; `FlashlightManager` sends owner-aware client-only `LIGHT[level=11]` to the local player whenever ONLY that player leases `impactPos`, while sending `level=13` whenever a teammate also shares the block — zero proximity false-skips!) |
 | `200` | `carpet_block` | PBR `enableHeight=false, zoom=1.25` |
 | `201` | `ceiling_tile` | PBR `enableHeight=false, zoom=1.0` |
 | `202` | `concrete11` | PBR `enableHeight=true, depth=0.40, zoom=8.0` |
@@ -188,7 +196,8 @@ Generated by Phase 1 Task 1.3 and consumed identically by `pack-pbr.mjs`, `gener
     "spb-revamped:wall_block": {
       "category": "A_FULL_CUBE",
       "carrierType": "NOTE_BLOCK | TINTED_GLASS | WAXED_COPPER | DISPLAY_WITH_COLLIDER | DISPLAY_NONCOLLIDING | WORLDGEN_MARKER",
-      "collider": "SOLID | BARRIER | NONE",
+      "collider": "SOLID | BARRIER | NARROW_AABB | NONE",
+      "narrowHalfWidth": null,
       "soundGroup": "carpet | concrete | grass | wood | glass | metal | stone",
       "pbr": { "enabled": false, "enableHeight": false, "depthMult": 0.0, "zoom": 1.0, "resolution": 16 },
       "states": [
@@ -196,7 +205,7 @@ Generated by Phase 1 Task 1.3 and consumed identically by `pack-pbr.mjs`, `gener
           "stateId": 1,
           "when": { "bottom_wall": "false" },
           "carrierBlock": "minecraft:note_block",
-          "carrierProps": { "instrument": "harp", "note": "0", "powered": "false" },
+          "carrierProps": { "instrument": "custom_head", "note": "1", "powered": "true" },
           "model": "theback:block/wall_block",
           "itemModel": null,
           "legacyCmd": null,

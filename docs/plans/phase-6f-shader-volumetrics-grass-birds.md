@@ -2,7 +2,7 @@
 
 > **For agentic workers:** Load `docs/plans/PLAN.md`, `docs/phase-0-decisions.json`, `docs/plans/phase-6-shaders-index.md`, and THIS file only.
 
-**Goal:** Deliver Ingredients #7 & #10 of Found Footage: Poolrooms 150-step Bayer-dithered sun shafts (`cap 0.2`), Level 1 `Y=21.75` 100-step drifting 3D-noise ground mist (`super_noise.png`), Level 324 125-step **9 exact gas-station light cones** + ground haze + distance fog + `lightningBoltPosition.w > 0.5` raw flash bypass, flat-plane **shell-raymarched 3D windswept grass** (`InfField Y=31` green `H=1.0`, `L324 Y=65` rust `H=1.5`, zero `.gsh`!), and **SSBO boid bird flocks** (`bufferObject.1 = 131072`, fixed 32-byte `vec4` stride!).
+**Goal:** Deliver Ingredients #7 & #10 of Found Footage: Poolrooms 150-step Bayer-dithered sun shafts (`cap 0.2`), Level 1 `Y=21.75` 100-step drifting 3D-noise ground mist (`super_noise.png`), Level 324 125-step **9 exact gas-station light cones** + ground haze + distance fog + `lightningBoltPosition.w > 0.5` raw flash bypass, flat-plane **shell-raymarched 3D windswept grass** (`InfField Y=31` green `H=1.0`, `L324 Y=65` rust `H=1.5`, zero `.gsh`!), and **double-buffered SSBO boid bird flocks** (`bufferObject.1 = 262144`, `2 × 4096 × 32 B`, fixed 32-byte `vec4` stride, zero read/write races!).
 
 **Upstream References:** `shadows.glsl:55-68, 118-172`, `vhs/everything.fsh:10, 47-65, 171-221`, `vhs/light_cone.fsh:16-83`, `vhs/mixed.fsh:103-113`, `grass/compute/positions.comp:54-87`, `grass/grass.{vsh,fsh}`, `bird/compute/positions.comp:75-137`, `FlockManager.java:19-115`, `project.md` §11.1, §11.5 (C), §11.6 (Bugs #13, #14).
 
@@ -62,7 +62,7 @@
 **Files:**
 - Create: `shaderpack/shaders/lib/grass_shells.glsl` (zero `.gsh`! Works identically on GL 4.3 Cinema & GL 4.1 Compat!)
 - Create: `shaderpack/shaders/lib/birds.glsl` (fixed **32-byte `vec4` stride** `BirdData`, fixing Bug #13!)
-- Create: `shaderpack/shaders/composite2.csh` (GL 4.3 boid simulation on `bufferObject.1 = 131072`: 4096 birds across 4 flocks wrapped within 100m of player at `Y ∈ [50, 60]`, exact cohesion `1.0`, separation `-0.7`, alignment `1.0` using **neighbor's rotation** fixing upstream quirk, speed `0.01` InfField / `0.03` L324!)
+- Create: `shaderpack/shaders/composite2.csh` (GL 4.3 double-buffered ping-pong boid simulation on `bufferObject.1 = 262144`: `birds[2][4096]`, reading strictly from `birds[readBuf]` and writing strictly to `birds[writeBuf]` where `readBuf = uint(frameCounter & 1)`, `writeBuf = readBuf ^ 1u` — 4096 birds across 4 flocks wrapped within 100m of player at `Y ∈ [50, 60]`, exact cohesion `1.0`, separation `-0.7`, alignment `1.0` using **neighbor's rotation** fixing upstream quirk, speed `0.01` InfField / `0.03` L324!)
 - Create: `shaderpack/shaders/composite2.{vsh,fsh}` (runs Volumetrics + Shell 3D Grass + Boid Bird projection!)
 
 **Interfaces:**
@@ -89,24 +89,27 @@
     - InfField: `mix(vec3(0.0, 0.3, 0.0), vec3(0.48, 0.56, 0.0), h) * clamp(h, 0.2, 1.0)` + distance fog `linearFog(-10..90, vec3(0.8))`!
     - L324: `mix(vec3(0.3, 0.2, 0.1), vec3(0.32, 0.16, 0.0), h) * clamp(h, 0.2, 1.0)` + distance fog `linearFog(-10..90, vec3(0.0))` (bypassed on lightning!).
 
-- [ ] **Step 2: Implement `composite2.csh` (SSBO Boid Sim + Screen-Space Scatter Splat!) & O(1) `birds.glsl`**
+- [ ] **Step 2: Implement `composite2.csh` (Double-Buffered Ping-Pong SSBO Boid Sim + Screen-Space Scatter Splat!) & O(1) `birds.glsl`**
 
 ```glsl
-// FIXED Bug #13: strictly 32-byte std430 stride (2 x vec4, NEVER vec3!)
+// FIXED Bug #13 + Race-Free Ping-Pong: strictly 32-byte std430 stride (2 x vec4, NEVER vec3!)
+// Double-buffered: 2 * 4096 * 32 B = 262,144 B (matches bufferObject.1 = 262144!)
 struct BirdData {
     vec4 posAndFlock; // xyz = world pos, w = flock index
     vec4 rotAndSeed;  // xyz = normalized heading, w = seed
 };
 
 layout(std430, binding = 1) buffer BirdBuffer {
-    BirdData birds[4096];
+    BirdData birds[2][4096];
 };
 layout(r8) uniform writeonly image2D birdMaskImg;
 ```
 - **In `composite2.csh` (`layout(local_size_x = 64) in;` + MANDATORY `const ivec3 workGroups = ivec3(64, 1, 1);` — NEVER omit `workGroups` or Iris launches 2M threads past `birds[4096]`!):**
   1. Early-return if `levelId != 5 && levelId != 6` or `idx >= 4096u`.
-  2. Update boid `birds[idx]` (4 flocks wrapped within 100m at `Y ∈ [50..60]`, cohesion `1.0`, separation `-0.7`, alignment `1.0` using `other.rotAndSeed.xyz`, speed `0.01` InfField / `0.03` L324).
-  3. **Scatter-splat visible birds directly from `composite2.csh` into half-res `birdMaskImg` (`imageStore`)!** Project `birds[idx].posAndFlock.xyz - cameraPosition` via `gbufferProjection * gbufferModelView`; if inside frustum (`ndc ∈ [-1, 1]`), write `imageStore(birdMaskImg, pix + ivec2(dx, dy), vec4(1.0))` for a tiny 2×1 wing silhouette (`4,096` cheap compute threads total = `~0.03 ms`!).
+  2. Select frame ping-pong indices: **`uint readBuf = uint(frameCounter & 1); uint writeBuf = readBuf ^ 1u;`** (never rely on a workgroup barrier across the 64-workgroup dispatch!).
+  3. Read own state `BirdData self = birds[readBuf][idx]` (initializing lazily on first frame if `length(self.rotAndSeed.xyz) < 0.1`) and scan neighbor boids strictly from **`birds[readBuf][j]`** (4 flocks wrapped within 100m at `Y ∈ [50..60]`, cohesion `1.0`, separation `-0.7`, alignment `1.0` using `other.rotAndSeed.xyz`, speed `0.01` InfField / `0.03` L324).
+  4. Write updated state strictly to **`birds[writeBuf][idx] = nextSelf;`** (zero cross-workgroup read/write races!).
+  5. **Scatter-splat visible birds directly from `composite2.csh` into half-res `birdMaskImg` (`imageStore`)!** Project `nextSelf.posAndFlock.xyz - cameraPosition` via `gbufferProjection * gbufferModelView`; if inside frustum (`ndc ∈ [-1, 1]`), write `imageStore(birdMaskImg, pix + ivec2(dx, dy), vec4(1.0))` for a tiny 2×1 wing silhouette (`4,096` cheap compute threads total = `~0.03 ms`!).
 - **In `composite2.fsh` (STRICTLY O(1) — NEVER loop over `birds[4096]` in a fragment shader or GPU hits 4 billion reads/frame and TDR-crashes!):**
   - On sky pixels (`depth >= 0.9999`), sample `float birdHit = texture(birdMaskSampler, uv).r;` (1 single texture tap on GL 4.3, or procedural sky-flock silhouette on GL 4.1 Compat!) and blend crisp dark silhouettes (`vec3(0.0)` InfField / `vec3(0.3)` L324) before distance fog!
 
@@ -125,7 +128,7 @@ git commit -m "feat(shaders): implement Phase 6F volumetrics, 9 L324 cones, shel
 **Task Test:** `pwsh -File tools/glsl-matrix-check.ps1` exits `0` AND real Iris `1.21.11` live `R` reload confirms Poolrooms shafts, L1 mist, InfField grass+birds, and L324 9 cones + rust grass + lightning flash.
 
 **Task Review Checklist:**
-- [ ] `BirdData` uses `vec4` fields (32 bytes per bird, `4096 × 32 = 131,072` bytes matching `bufferObject.1 = 131072`, fixing Bug #13!).
+- [ ] `BirdData` uses `vec4` fields (32 bytes per bird, double-buffered `2 × 4096 × 32 = 262,144` bytes matching `bufferObject.1 = 262144`, reading `birds[readBuf]` and writing `birds[writeBuf]` with zero cross-workgroup races, fixing Bug #13!).
 - [ ] Zero `.gsh` geometry shaders used anywhere.
 - [ ] Grass uses single `cameraPosition.xz` subtraction and `pi = 3.14159265` (fixing Bug #14!).
 - [ ] L324 rust grass excludes both road (`mod(x, 1000) < 8`) and gas station (`x ∈ (8, 56), z ∈ (0, 27)`).

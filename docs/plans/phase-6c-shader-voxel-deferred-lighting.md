@@ -73,7 +73,7 @@ layout(std430, binding = 0) buffer EmitterBuffer {
        - `levelId == 1 || levelId == 3` (L0/L2): **`(1.0, 1.0, 1.275)`**
        - `levelId == 4` (Poolrooms): `(0.6125, 0.6125, 0.8925)`
        - Else (L1/L324): `(0.612, 0.612, 0.612)`
-     - `id == 103` (leased `minecraft:light[level=13]` for player flashlights): pos `relPos`, RGB `(1.0, 1.0, 1.0)`, radius `15.0`, type `3` (RemoteFlashlight — skipped in `deferred1.fsh` if `ws.flashlightOn` and emitter lies within `< 2.5m` of local player's active flashlight beam ray!).
+     - `id == 103` (leased `minecraft:light[level=13]` for OTHER players' flashlights): pos `relPos`, RGB `(1.0, 1.0, 1.0)`, radius `15.0`, type `3` (RemoteFlashlight — Phase 3's `FlashlightManager` performs owner-aware per-player filtering by sending client-only `LIGHT[level=11]` when ONLY the local player owns `impactPos` and `level=13` whenever a teammate also shares that block, so EVERY harvested `type == 3` emitter is guaranteed to belong to another player and is rendered unconditionally in `deferred1.fsh`!).
      - `id == 16` (`ceiling_light`): pos `relPos + vec3(-0.5, -0.06, 0)`, RGB `(2.58, 2.58, 2.58)`, radius `15.0`, type `1` (AreaDown `dir=(0,-1,0)`, `angle=1.0542`).
      - `id == 20` (`emergency_light` white): pos `relPos + vec3(0, -0.15625, 0)`, RGB `(1.0, 1.0, 1.0)`, radius `15.0`, type `0` (Point).
      - `id == 19` (`emergency_light` red): pos `relPos`, RGB `(1.0, 0.0, 0.0)`, radius `15.0`, type `2` (2× rotating `50°` `0.8727 rad` Area + 1× Point `0.5` red, phase `hash12(blockCenter.xz) * 6.2831853 + frameTimeCounter * 6.981317` = `400°/s`!).
@@ -173,7 +173,8 @@ vec3 evalAreaLight(vec3 albedo, vec3 normalVS, vec3 lightDirVS, float dist, floa
     float diffuse = (dot(normalVS, lightDirVS) + 1.0) * 0.5; // Half-Lambert!
     diffuse = (diffuse + MINECRAFT_AMBIENT_LIGHT) / (1.0 + MINECRAFT_AMBIENT_LIGHT);
     diffuse *= attenuateNoCusp(dist, maxDist);
-    float angleFalloff = smoothstep(1.0, 0.0, clamp(angleToAxis, 0.0, maxAngle) / maxAngle);
+    // Ordered GLSL smoothstep edges (edge0 < edge1) inverted to avoid GLSL UB!
+    float angleFalloff = 1.0 - smoothstep(0.0, 1.0, clamp(angleToAxis, 0.0, maxAngle) / maxAngle);
     diffuse *= angleFalloff;
     vec3 dc = diffuse * lightColor;
     return albedo * dc * 0.9 + dc * 0.1;
@@ -183,7 +184,7 @@ vec3 evalAreaLight(vec3 albedo, vec3 normalVS, vec3 lightDirVS, float dist, floa
   - Active when `ws.flashlightOn && !ws.isCutscene && (levelId != 4 && levelId != 5)`.
   - On Cinema GL 4.3: read persistent `laggedFlashlightDir.xyz` directly from SSBO 0 (updated once/frame in `begin.csh` — authentic multi-frame inertia!). On Compat GL 4.1: blend current camera forward with `normalize(transpose(mat3(gbufferPreviousModelView)) * vec3(0.0, 0.0, -1.0))` (NEVER use nonexistent `gbufferPreviousModelViewInverse`!).
   - Evaluate wide cone (`maxAngle = 0.7854`, `dist = 25.0`, `color = vec3(1.0)`) + tight core (`maxAngle = 0.25`, `dist = 25.0`, `color = vec3(1.0)`), multiplied by 16-step screen-space contact shadow so the beam never leaks through thin walls!
-  - For `type == 3` (`id == 103` RemoteFlashlight) emitters: skip any emitter whose distance to the local player's active flashlight beam ray is `< 2.5m` (when `ws.flashlightOn`), so teammates' beams illuminate hallways while your own beam stays purely dual-cone!
+  - For `type == 3` (`id == 103` RemoteFlashlight) emitters: render ALL harvested `type == 3` emitters unconditionally (NO proximity skip heuristic!) — Phase 3's owner-aware `FlashlightManager` packet filter ensures your own unshared beam impact is sent to you as `level=11` (ignored by `block.properties`) while nearby or overlapping teammate leases ALWAYS arrive as `level=13` (`id == 103`)!
 - **Emissive blocks (`colortex3.b > 0.0` or `matId == 100` or `matId == 19`):** Preserve bright emissive HDR output (`>= 1.5` so Phase 6G's `>= 1.0` bloom creates authentic fluorescent halation!).
 - **Vanilla lighting rule:** Enable vanilla sky/block base ambient ONLY in Poolrooms (`levelId == 4`) and Infinite Field (`levelId == 5`); in L0/L1/L2/L324 (`hasVanillaLighting == false`), start from near-zero ambient (`0.015` subtle eye-adaptation floor during blackouts, `0.0` pure dark during `BLACKOUT`) so ALL light comes cleanly from deferred emitters + flashlight!
 

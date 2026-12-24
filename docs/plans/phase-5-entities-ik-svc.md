@@ -12,7 +12,7 @@
 
 ---
 
-### Task 5.1: Server-Side FABRIK IK Solver & `ServerLimb` Gait Engine
+### Task 5.1: Server-Side FABRIK IK Solver, `ServerLimb` Gait Engine & `SvcBridge` Contract
 
 **Files:**
 - Create: `theback-plugin/src/main/java/com/theback/entity/ik/IKSegment.java` (`Vector3d pos`, `double length`)
@@ -21,11 +21,12 @@
 - Create: `theback-plugin/src/main/java/com/theback/entity/ik/BendReachingIKChain.java` (Walker pre-stretch along `upDirection`: `flatTargetDir = normalize(target - base + up*3)`, `newPos = base + flatTargetDir*2 + up*maxLength`)
 - Create: `theback-plugin/src/main/java/com/theback/entity/ik/ServerLimb.java` (4-tick parabolic step `t += 0.3`, `h(t) = -a*t^2 + (yOff + a)*t` with `a = 2.0`, adjacent leg lock `[i-2, i+2, i^1]`, teleport snap at `>= 5 * maxLength`, step sound callback!)
 - Create: `theback-plugin/src/main/java/com/theback/entity/ik/BoneTransformMath.java` (exact `MowzieGeoBone.moveTo` port: transforms world `from`/`to` into entity-local space via `-180 + bodyYaw` rotation `MowzieGeoBone.java:210-215`, then computes `Quaternionf.rotateTo((0,0,1), normalize(facing - to))` with identity guard `dot > 0.9999999f` and antiparallel `180°` guard `dot < -0.9999999f`!)
+- Create: `theback-plugin/src/main/java/com/theback/compat/svc/SvcBridge.java` (zero-SVC-dependency interface + `NoopSvcBridge` default: `boolean isAvailable()`, `double getSpeakingTime(UUID)`, `boolean isSpeaking(UUID)`, `void setMuted(UUID, boolean)`, `void playClipAt(UUID capturedPlayer, Location pos, boolean trueForm)`, `void stopChannel(UUID entityId)` — created BEFORE Task 5.2 so `SkinWalkerManager` & `SpeakGoal` compile and test cleanly right away; Task 5.5 adds the live `SimpleVoiceChatPlugin` implementation!)
 - Test: `theback-plugin/src/test/java/com/theback/entity/ik/FabrikIkTest.java`
 
 **Interfaces:**
 - Consumes: `org.joml.*`.
-- Produces: Pure-Java IK & stepping engine used by Tasks 5.2 (SkinWalker) and 5.4 (Walker).
+- Produces: Pure-Java IK & stepping engine + `SvcBridge`/`NoopSvcBridge` contract used by Tasks 5.2 (SkinWalker), 5.4 (Walker), and 5.5 (live SVC plugin).
 
 **Upstream References:** `IKChain.java:12-116`, `StretchingIKChain.java:24-33`, `TargetReachingIKChain.java:16-22`, `BendReachingIKChain.java:20-47`, `ServerLimb.java:49-218`, `MowzieGeoBone.java:203-239`.
 
@@ -42,20 +43,20 @@ Assert:
    - Teleport snap: target `>= 5 * maxLength` snaps immediately without walking.
 4. `BoneTransformMath`: antiparallel vector `(0, 0, -1)` rotates cleanly `180°` without `NaN`!
 
-- [ ] **Step 2: Implement `IKSegment`, `IKChain`, `TargetReachingIKChain`, `BendReachingIKChain`, `ServerLimb`, and `BoneTransformMath`**
+- [ ] **Step 2: Implement `IKSegment`, `IKChain`, `TargetReachingIKChain`, `BendReachingIKChain`, `ServerLimb`, `BoneTransformMath`, and `SvcBridge` (`NoopSvcBridge`)**
 - [ ] **Step 3: Run `FabrikIkTest` and verify PASS**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.entity.ik.FabrikIkTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.entity.ik.FabrikIkTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
 
 ```powershell
-git add theback-plugin/src/main/java/com/theback/entity/ik/ theback-plugin/src/test/java/com/theback/entity/ik/
-git commit -m "feat: port server-side FABRIK IK chains, ServerLimb parabolic gait, and bone transform math"
+git add theback-plugin/src/main/java/com/theback/entity/ik/ theback-plugin/src/main/java/com/theback/compat/svc/SvcBridge.java theback-plugin/src/test/java/com/theback/entity/ik/
+git commit -m "feat: port server-side FABRIK IK chains, ServerLimb parabolic gait, bone math, and SvcBridge interface"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.entity.ik.FabrikIkTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.entity.ik.FabrikIkTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] `MAX_ITERATIONS = 10`, `TOLERANCE = 0.01`, `t += 0.3`, `a = 2.0`.
@@ -77,7 +78,7 @@ git commit -m "feat: port server-side FABRIK IK chains, ServerLimb parabolic gai
 - Test: `theback-plugin/src/test/java/com/theback/entity/skinwalker/SkinWalkerStateMachineTest.java`
 
 **Interfaces:**
-- Consumes: `TargetReachingIKChain`, `ServerLimb`, `FlickerEngine`, `FlashlightManager`, `WorldDayShaderChannel`, `WorldEventScheduler.getIntercomCount()`, `VisibilityTracker`, `AmbienceScheduler`, `TheBackConfig`, optional `SvcBridge` (Task 5.5).
+- Consumes: `TargetReachingIKChain`, `ServerLimb`, `FlickerEngine`, `FlashlightManager`, `WorldDayShaderChannel`, `WorldEventScheduler.getIntercomCount()`, `VisibilityTracker`, `AmbienceScheduler`, `TheBackConfig`, `SvcBridge` (from Task 5.1; backed by `NoopSvcBridge` until Task 5.5 wires `SimpleVoiceChatPlugin`).
 - Produces: `SkinWalkerManager` (wired in `TheBackPlugin`, invoked on Level 0 tick + death/quit/chat/command/inventory events).
 
 **BetterModel `3.7+` Reference Pattern (exact package names — NEVER invent `ModelEntity`!):**
@@ -100,7 +101,10 @@ RenderedBone bone = tracker.bone("seg1_leg1");
 - [ ] **Step 1: Write failing test `SkinWalkerStateMachineTest.java`**
 
 Assert:
-1. Capture preconditions: blocked when `intercomCount < 2` OR `players < config.requireMinPlayers()` (default `2`) OR `done == true` OR another non-creative/spectator player within 50m has FOV (`<= 70°`) + LOS to target! Passes when `intercomCount >= 2`, `players >= requireMinPlayers`, target unseen (and selects random player when SVC absent and `captureWithoutSvc == true`).
+1. Capture preconditions & target selection (exact `WorldEvents.java:195-275` parity):
+   - Blocked when `intercomCount < 2` OR `players < config.requireMinPlayers()` (default `2`) OR `done == true` OR another non-creative/spectator player within 50m has FOV (`<= 70°`) + LOS to target OR **`svcBridge.isSpeaking(target)` is `true`**!
+   - When SVC is available (`svcBridge.isAvailable() == true`): rejects any eligible candidate currently speaking (`isSpeaking == true`), and among all unseen, non-speaking eligible players selects the one with the **lowest `svcBridge.getSpeakingTime(uuid)`** (add explicit unit tests verifying (a) a currently speaking candidate is rejected even with the lowest `speakingTime`, and (b) among 3 unseen non-speaking candidates with speaking times `[0.5, 0.1, 0.3]`, the `0.1` candidate is chosen!).
+   - When SVC is absent (`svcBridge.isAvailable() == false`): falls back to random unseen candidate ONLY if `config.entities().skinwalker().captureWithoutSvc() == true` (returns no capture if `false`).
 2. `maxSuspicion == 1800 + 900 * (players - 1)` (e.g., `2700` for 2 players, `3600` for 3 players).
 3. `6.0m` crosshair look inside `15×15×15` box decrements `lookDelay` `60 → 0`, then adds `+1/t`; player melee hit adds `+100`; reveal triggers at `age >= 2400 || suspicion > maxSuspicion`.
 4. Exact reveal schedule: `t=0` plays `transition` animation on **disguise `PlayerLimb` rig**; `t=9` `skinwalker_bone_crack`, `t=39` `skinwalker_bone_crack_long`, `t=99` `skinwalker_reveal`, `t=110` L0 `FLICKER`, `t=195` L0 `OFF` + flashlights OFF, `t=220` L0 `ON` + swaps to `skin_walker_final` `trueForm=true` + chase!
@@ -123,17 +127,17 @@ Exact AI parameters to verify verbatim:
 
 - [ ] **Step 3: Run `SkinWalkerStateMachineTest` and verify PASS**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.entity.skinwalker.SkinWalkerStateMachineTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.entity.skinwalker.SkinWalkerStateMachineTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
 
 ```powershell
-git add theback-plugin/src/main/java/com/theback/entity/skinwalker/ theback-plugin/src/main/java/com/theback/command/SkinwalkerCommand.java theback-plugin/src/test/java/com/theback/entity/skinwalker/
+git add theback-plugin/src/main/java/com/theback/entity/skinwalker/ theback-plugin/src/main/java/com/theback/command/SkinwalkerCommand.java theback-plugin/src/main/java/com/theback/TheBackPlugin.java theback-plugin/src/test/java/com/theback/entity/skinwalker/
 git commit -m "feat: implement SkinWalker disguise NPC, BetterModel IK rig, 6 goals, jumpscare, and /skinwalker + /release"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.entity.skinwalker.SkinWalkerStateMachineTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.entity.skinwalker.SkinWalkerStateMachineTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] Look suspicion uses `6.0m` raycast inside `15×15×15` box (server-authoritative!).
@@ -167,20 +171,20 @@ Assert:
    - Breaking LOS: `glitchTick` decays `-1/t` down to `0`; damage stops immediately once `glitchTimer < 0.25f` (no inverted `<= 0.75f` latch!).
 5. L324 spawn condition: does NOT spawn at `distSq <= 10000` (`<= 100m`) or `y <= 60`; spawns at `100%` attempt rate every `80t` when `distSq > 10000 && y > 60`.
 
-- [ ] **Step 2: Implement `SmilerInstance` and `SmilerManager`, and wire `Level1Blackout` hook**
+- [ ] **Step 2: Implement `SmilerInstance` and `SmilerManager`, and wire `Level1Blackout` hook in `TheBackPlugin`**
 - [ ] **Step 3: Run `SmilerLogicTest` and verify PASS**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.entity.smiler.SmilerLogicTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.entity.smiler.SmilerLogicTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
 
 ```powershell
-git add theback-plugin/src/main/java/com/theback/entity/smiler/ theback-plugin/src/test/java/com/theback/entity/smiler/
+git add theback-plugin/src/main/java/com/theback/entity/smiler/ theback-plugin/src/main/java/com/theback/TheBackPlugin.java theback-plugin/src/test/java/com/theback/entity/smiler/
 git commit -m "feat: implement Billboard.VERTICAL Smiler with 30t/20t alpha frames, stare dispel, and server-authoritative glitch damage"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.entity.smiler.SmilerLogicTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.entity.smiler.SmilerLogicTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] `ItemDisplay` uses `Display.Billboard.VERTICAL` (NEVER `CENTER`!), scale `(2.75f, 2.75f, 2.75f)`, `Brightness(15, 15)`.
@@ -213,20 +217,20 @@ Assert:
 5. Velocity scales as `dist * 0.01` and never exceeds speed `4.0` (`sqDist < 16.0`).
 6. Exact 6 rest offsets `(±2.984375, 0, 1.21875)`, `(±5.1875, 0, -1.25)`, `(±3.875, 0, -3.875)` and segment lengths `[0.7, 0.93, 1.98, 1.92, 2.0]` (legs 1–2) & `[0.7, 1.3, 2.1, 2.1, 1.98, 2.3]` (legs 3–6).
 
-- [ ] **Step 2: Implement `WalkerPhysics` and `WalkerController`, add `/spb summon walker` (and `/spb summon smiler`)**
+- [ ] **Step 2: Implement `WalkerPhysics` and `WalkerController`, wire in `TheBackPlugin`, and add `/spb summon walker` (and `/spb summon smiler`)**
 - [ ] **Step 3: Run `WalkerPhysicsTest` and verify PASS**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.entity.walker.WalkerPhysicsTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.entity.walker.WalkerPhysicsTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
 
 ```powershell
-git add theback-plugin/src/main/java/com/theback/entity/walker/ theback-plugin/src/test/java/com/theback/entity/walker/
+git add theback-plugin/src/main/java/com/theback/entity/walker/ theback-plugin/src/main/java/com/theback/command/SpbCommand.java theback-plugin/src/main/java/com/theback/TheBackPlugin.java theback-plugin/src/test/java/com/theback/entity/walker/
 git commit -m "feat: implement Walker 26-ray wall-climbing physics, 6-leg 9-ray IK, and BetterModel rig"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.entity.walker.WalkerPhysicsTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.entity.walker.WalkerPhysicsTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] Root bone quaternion applies `rotateYXZ(-rad(yaw), -rad(pitch + 90), 0)` then `rotateZ(-rad(roll))`.
@@ -238,12 +242,12 @@ git commit -m "feat: implement Walker 26-ray wall-climbing physics, 6-leg 9-ray 
 ### Task 5.5: Optional Simple Voice Chat Soft-Dep Module (`demonizeVoice` + `0.8×` Linear PCM Resampling)
 
 **Files:**
-- Create: `theback-plugin/src/main/java/com/theback/compat/svc/VoiceDsp.java` (pure Java PCM DSP — testable with ZERO SVC dependency! Includes self-contained `highestAudioLevelDb(short[] pcm)` & `dbToPerc(double db)` because upstream's `de.maxhenkel.voicechat.voice.common.Utils` is **NOT** in public `voicechat-api`!)
-- Create: `theback-plugin/src/main/java/com/theback/compat/svc/SvcBridge.java` (interface with `NoopSvcBridge` default + `SimpleVoiceChatPlugin` loaded ONLY if `Bukkit.getPluginManager().isPluginEnabled("voicechat")` and registered via **`Bukkit.getServicesManager().load(BukkitVoicechatService.class).registerPlugin(plugin)`**!)
-- Create: `theback-plugin/src/main/java/com/theback/compat/svc/SimpleVoiceChatPlugin.java` (implements `VoicechatPlugin`:
+- Create: `theback-plugin/src/main/java/com/theback/compat/svc/VoiceDsp.java` (pure Java PCM DSP — testable with ZERO SVC dependency! Includes self-contained `highestAudioLevelDb(short[] pcm)` & `dbToPerc(double db)` matching upstream Simple Voice Chat `AudioUtils.dbToPerc(db) = (clamp(db, -127, 0) + 127) / 127` verbatim, since `de.maxhenkel.voicechat.voice.common.AudioUtils` is **NOT** in public `voicechat-api`!)
+- Create: `theback-plugin/src/main/java/com/theback/compat/svc/SimpleVoiceChatPlugin.java` (implements `VoicechatPlugin` & `SvcBridge` from Task 5.1; loaded ONLY if `Bukkit.getPluginManager().isPluginEnabled("voicechat")` and registered via **`Bukkit.getServicesManager().load(BukkitVoicechatService.class).registerPlugin(plugin)`**!
   - **CRITICAL THREAD SAFETY:** `MicrophonePacketEvent` fires on SVC's async **UDP thread**! NEVER call `Player.getGameMode()` or mutate non-thread-safe Bukkit/component maps directly inside `MicrophonePacketEvent`! Read cached thread-safe `ConcurrentHashMap<UUID, Boolean> mutedFlags` / `allowCaptureFlags` updated on Paper's main tick, accumulate PCM in `ConcurrentHashMap`, and dispatch `VisibilityTracker.markTalkingTooLoud(uuid)` via `Bukkit.getScheduler().runTask(plugin, ...)`!
   - Uses **`api.fromServerLevel(bukkitWorld)`** (NEVER Fabric's internal `ServerLevelImpl`!) to open `LocationalAudioChannel` in `SpeakGoal` with `VoiceDsp.demonizeAndPitchDown` (`0.8×`) in `trueForm`!
   - Records `40 < frames < 200` clips up to `20`/player fixing upstream overwrite index bug!)
+- Modify: `theback-plugin/src/main/java/com/theback/TheBackPlugin.java` (wire soft-dep `SimpleVoiceChatPlugin` into `this.svcBridge` when `voicechat` is enabled)
 - Test: `theback-plugin/src/test/java/com/theback/compat/svc/VoiceDspTest.java`
 
 **Interfaces:**
@@ -259,7 +263,10 @@ Assert:
 2. `reverse(pcm)` reverses sample order verbatim.
 3. `bitCrush8(pcm)` clears lower 8 bits (`(short) (s & -256)`).
 4. **`resamplePitch(pcm, 0.8f)`** produces output length `Math.round(pcm.length / 0.8f)` (`1.25×` longer = exact `0.8×` pitch-down replicating OpenAL `AL_PITCH = 0.8f`!) with smooth linear interpolation and zero clipping/out-of-bounds!
-5. `dbToPerc(highestAudioLevel(loudSquareWave)) >= 0.8` and `dbToPerc(highestAudioLevel(silence)) == 0.0`.
+5. Logarithmic dB scale matching upstream Simple Voice Chat `AudioUtils.dbToPerc(db) = (clamp(db, -127, 0) + 127) / 127` (threshold `0.8` = `-25.4 dB`):
+   - `-20 dB` constant signal (`10%` amplitude, `3277` PCM) → `dbToPerc ≈ 0.8425 >= 0.8` (triggers `markTalkingTooLoud`)!
+   - `-40 dB` constant signal (`1%` amplitude, `328` PCM) → `dbToPerc ≈ 0.685 < 0.8` (does NOT trigger)!
+   - Silence (`0` PCM, `-127 dB`) → `dbToPerc == 0.0`!
 6. Clip ring buffer caps at `20` clips per player and overwrites a valid index `0..19` (NEVER uses outer map size!).
 
 - [ ] **Step 2: Implement `VoiceDsp`, `SvcBridge`, and `SimpleVoiceChatPlugin`, and wire soft-depend guard in `TheBackPlugin`**
@@ -311,17 +318,17 @@ if (svc != null) {
 
 - [ ] **Step 3: Run `VoiceDspTest` and verify PASS**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.compat.svc.VoiceDspTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.compat.svc.VoiceDspTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
 
 ```powershell
-git add theback-plugin/src/main/java/com/theback/compat/svc/ theback-plugin/src/test/java/com/theback/compat/svc/
+git add theback-plugin/src/main/java/com/theback/compat/svc/ theback-plugin/src/main/java/com/theback/TheBackPlugin.java theback-plugin/src/test/java/com/theback/compat/svc/
 git commit -m "feat: add optional Simple Voice Chat soft-dep with demonizeVoice and 0.8x PCM pitch-down"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.compat.svc.VoiceDspTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.compat.svc.VoiceDspTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] `SimpleVoiceChatPlugin` is NEVER class-loaded when `Bukkit.getPluginManager().isPluginEnabled("voicechat")` is `false`.
@@ -332,7 +339,7 @@ git commit -m "feat: add optional Simple Voice Chat soft-dep with demonizeVoice 
 
 ## Phase 5 Test Gate
 
-1. `cd theback-plugin; ./gradlew test jar verifyJarBudget` → ALL Phase 1–5 JUnit tests PASS, jar `< 5 MB`, boots cleanly **BOTH with and without** Simple Voice Chat plugin installed!
+1. `Push-Location theback-plugin; try { ./gradlew test jar verifyJarBudget } finally { Pop-Location }` → ALL Phase 1–5 JUnit tests PASS, jar `< 5 MB`, boots cleanly **BOTH with and without** Simple Voice Chat plugin installed!
 2. **Real `1.21.11` Vanilla Client Entity Verification:**
    - **Smiler:** `/backroomsevent blackout` in Level 1 (or `/spb summon smiler`) → cylindrical `Billboard.VERTICAL` `2.75m` glowing Smiler fades in over `30t`, triggers glitch audio + damage after `20t` LOS, dispels in `20t` when staring with flashlight ON!
    - **Walker:** `/spb summon walker`, hold a `BONE` → 6 articulated BetterModel legs step with 4-tick parabolic gait and climb walls/ceilings via 26-ray tilt + `walker_footstep` sounds!

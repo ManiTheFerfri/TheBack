@@ -33,7 +33,7 @@ Assert:
 
 - [ ] **Step 2: Implement `ResourcePackStatusListener` and protocol selector validation, run unit tests**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.compat.ProtocolPackSelectorTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.compat.ProtocolPackSelectorTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 3: Execute live 4-client smoke test and record results in `docs/cross-version-qa.md`**
@@ -52,7 +52,7 @@ git add theback-plugin/src/main/java/com/theback/compat/ theback-plugin/src/test
 git commit -m "feat: add ResourcePackStatusListener, SHA-1 validation, and cross-version QA verification"
 ```
 
-**Task Test:** `cd theback-plugin; ./gradlew test --tests com.theback.compat.ProtocolPackSelectorTest` exits `0` AND `docs/cross-version-qa.md` logs passing smoke tests across `1.21.1`, `1.21.4`, `1.21.11`, and `26.x`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.compat.ProtocolPackSelectorTest } finally { Pop-Location }` exits `0` AND `docs/cross-version-qa.md` logs passing smoke tests across `1.21.1`, `1.21.4`, `1.21.11`, and `26.x`.
 
 **Task Review Checklist:**
 - [ ] Invalid SHA-1 hashes fail closed at config load time.
@@ -86,7 +86,7 @@ git commit -m "feat: add ResourcePackStatusListener, SHA-1 validation, and cross
 
 - [ ] **Step 3: Fix any defects surfaced by the stress tests, verify all tests PASS, and commit**
 
-Run: `cd theback-plugin; ./gradlew test jar verifyJarBudget`
+Run: `Push-Location theback-plugin; try { ./gradlew test jar verifyJarBudget } finally { Pop-Location }`
 Expected: ALL tests PASS (including stress tests within latency budgets!).
 
 ```powershell
@@ -94,7 +94,7 @@ git add theback-plugin/src/main/java/com/theback/ theback-plugin/src/test/java/c
 git commit -m "test: add 20-player load, cache-bound, mid-session restart, and hot-reload hardening suite"
 ```
 
-**Task Test:** `cd theback-plugin; ./gradlew test --tests com.theback.hardening.MultiPlayerLoadTest --tests com.theback.hardening.ConfigReloadAndRestartTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.hardening.MultiPlayerLoadTest --tests com.theback.hardening.ConfigReloadAndRestartTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] 20-flashlight load test averages `< 2.0 ms/tick` and leaves `0` leaked light leases after disconnect.
@@ -105,7 +105,7 @@ git commit -m "test: add 20-player load, cache-bound, mid-session restart, and h
 
 ## Phase 7 Test Gate
 
-1. `cd theback-plugin; ./gradlew test jar verifyJarBudget` → ALL unit + load + restart tests PASS, zero leaked light leases, `< 2 ms` 20-flashlight tick, `< 5 ms` blackout tick.
+1. `Push-Location theback-plugin; try { ./gradlew test jar verifyJarBudget } finally { Pop-Location }` → ALL unit + load + restart tests PASS, zero leaked light leases, `< 2 ms` 20-flashlight tick, `< 5 ms` blackout tick.
 2. `docs/cross-version-qa.md` completed with real test results for `1.21.1`, `1.21.4`, `1.21.11`, and `26.x`.
 
 ## Phase 7 Review Gate

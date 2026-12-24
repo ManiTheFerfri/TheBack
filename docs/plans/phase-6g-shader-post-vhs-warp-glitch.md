@@ -37,7 +37,8 @@ float scales[5]  = float[](2.0, 4.0, 8.0, 16.0, 32.0);
 float offsets[5] = float[](0.0, 0.5, 0.75, 0.875, 0.9375);
 for (int i = 0; i < 5; i++) {
     vec2 octUv = vec2(offsets[i] + uv.x / scales[i], uv.y / scales[i]);
-    float w = mix(1.0, smoothstep(0.5, 0.1, float(i) / 5.0), BLOOM_FALLOFF_TUNE); // BLOOM_FALLOFF_TUNE = 0.0 default (1:1 full weight!)
+    // Ordered GLSL smoothstep edges (edge0 < edge1) inverted to avoid GLSL UB!
+    float w = mix(1.0, 1.0 - smoothstep(0.1, 0.5, float(i) / 5.0), BLOOM_FALLOFF_TUNE); // BLOOM_FALLOFF_TUNE = 0.0 default (1:1 full weight!)
     bloomSum += texture(colortex5, octUv).rgb * w;
 }
 vec3 combined = baseCol + bloomSum * 0.35;
@@ -69,9 +70,21 @@ outColor = vec4(combined, 1.0);
 
 - [ ] **Step 1: Implement `vhs.glsl` (`composite7.{vsh,fsh}`) & `glitch.glsl` (`final.{vsh,fsh}`)**
 
-1. **Barrel Distortion & `1.4286×` Zoom (`composite7.vsh` + `vhs.glsl`):**
+1. **Cutscene Camera Roll + Barrel Distortion & `1.4286×` Zoom (`composite7.vsh` + `vhs.glsl`):**
    - `composite7.vsh`: `#define DISTORTION_STRENGTH 1.0` → scale clip `xy` by `1.0 / mix(1.0, 0.70, DISTORTION_STRENGTH)` (exact `1.4286×` zoom matching `vhs_post.vsh:13`!). **CRITICAL:** `composite7.fsh` MUST use the interpolated vertex `vUV` (NEVER `gl_FragCoord.xy / vec2(viewWidth, viewHeight)`!), or barrel distortion reveals black corners!
-   - `barrelDistort(vUV)`: `vec2 pos = vUV * 2.0 - 1.0; float len = (length(pos) / 1.5) * DISTORTION_STRENGTH; pos += pos * len * len; return 0.5 * (pos + 1.0);` (single pass ONLY!).
+   - **Cutscene UV Roll (`ws.isCutscene && abs(ws.cutsceneRollRad) > 0.001`):** before `barrelDistort`, rotate `vUV` around `(0.5, 0.5)` in aspect-corrected space with an inscribing zoom factor so both Phase 2 fall roll (`20° → -20° → 0°`) and Phase 3 sideways lying-on-carpet roll (`~83°`) fill the viewport cleanly with zero black corners:
+     ```glsl
+     vec2 applyCutsceneRoll(vec2 uv, float rollRad) {
+         float aspect = viewWidth / max(viewHeight, 1.0);
+         float c = cos(rollRad), s = sin(rollRad);
+         // Inscribe rotated viewport inside [0,1]^2 so corners never sample black
+         float zoom = 1.0 / max(abs(c) + abs(s) * aspect, abs(c) + abs(s) / aspect);
+         vec2 p = (uv - 0.5) * vec2(aspect, 1.0) * zoom;
+         vec2 r = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+         return clamp(r / vec2(aspect, 1.0) + 0.5, vec2(0.001), vec2(0.999));
+     }
+     ```
+   - `barrelDistort(uv)`: `vec2 pos = uv * 2.0 - 1.0; float len = (length(pos) / 1.5) * DISTORTION_STRENGTH; pos += pos * len * len; return 0.5 * (pos + 1.0);` (single pass ONLY!).
 2. **Normalized Velocity Motion Blur (`#define MOTION_BLUR_SAMPLES 51 // [0 16 25 51]`, `#define MOTION_BLUR_STRENGTH 0.5`, FIXED Bug #17a & exact upstream NDC velocity scale!):**
    - Skip when `MOTION_BLUR_SAMPLES == 0 || texture(colortex4, uv).b > 0.5` (hand mask!).
    - Reproject using full Iris matrices in **NDC space `[-1, 1]`** (matching `vhs_post.fsh:73`, `2×` UV space — NEVER drop the factor of 2!):
@@ -116,8 +129,8 @@ outColor = vec4(combined, 1.0);
 
 **Files:**
 - Create: `shaderpack/shaders/lib/warp.glsl` (exact Level 2 Z-twist around world `(0.5, 21.5, 0.0)`!)
-- Modify: `shaderpack/shaders/gbuffers_terrain.vsh` & `gbuffers_entities.vsh` (apply `applyLevel2Warp` when `levelId == 3 && ws.warpAngle > 0.00001` — **CRITICAL:** in `gbuffers_entities.vsh`, convert entity-local `vaPosition` into feet/player space via `(gbufferModelViewInverse * (modelViewMatrix * vec4(vaPosition, 1.0))).xyz` FIRST, warp it, then re-project via `gbufferProjection * gbufferModelView`!)
-- Modify: `shaderpack/shaders/gbuffers_entities.fsh` (apply one-shot `StaticTimer` RGB hash static ONLY on `entityId == 1001` [`minecraft:current_player` in `entity.properties`!] when `ws.overlayState == 6` using `staticProgress = float(worldDay & 255) / 255.0` — NEVER affects other players, NEVER fullscreen! — and apply SkinWalker `distorted_entity` shimmer ONLY where LabPBR `_s.png` porosity sentinel `specTex.b > 0.992 && specTex.b < 0.998` [`254/255`] — NEVER tag `minecraft:item_display` in `entity.properties`!)
+- Modify: `shaderpack/shaders/gbuffers_terrain.vsh` & `gbuffers_entities.vsh` (apply `applyLevel2Warp` ONLY when **`levelId == 3 && !ws.isCutscene && ws.overlayState != 6 && ws.warpAngle > 0.00001`** so respawning during `Level2Warp` pauses vertex warp cleanly instead of twisting by `staticProgress`! — **CRITICAL:** in `gbuffers_entities.vsh`, convert entity-local `vaPosition` into feet/player space via `(gbufferModelViewInverse * (modelViewMatrix * vec4(vaPosition, 1.0))).xyz` FIRST, warp it, then re-project via `gbufferProjection * gbufferModelView`!)
+- Modify: `shaderpack/shaders/gbuffers_entities.fsh` (apply one-shot `StaticTimer` RGB hash static ONLY on `entityId == 1001` [`minecraft:current_player` in `entity.properties`!] when `ws.overlayState == 6` using **`ws.staticProgress`** decoded cleanly by `worldday_decode.glsl` — works identically in both `NATIVE_WORLDDAY` and `FALLBACK_WORLDTIME_NON_SUNLIT`, NEVER affects other players, NEVER fullscreen, NEVER corrupts `warpAngle`! — and apply SkinWalker `distorted_entity` shimmer ONLY where LabPBR `_s.png` porosity sentinel `specTex.b > 0.992 && specTex.b < 0.998` [`254/255`] — NEVER tag `minecraft:item_display` in `entity.properties`!)
 
 **Interfaces:**
 - Consumes: `WorldDayState` (`warpAngle`, `overlayState`, `levelId`), `entityId` (`entity.properties` mapping `entity.1001 = minecraft:current_player`), LabPBR `specular.b` sentinel (`254/255`) on SkinWalker head texture.
@@ -148,7 +161,7 @@ if (specTex.b > 0.992 && specTex.b < 0.998) {
     // Exact upstream distorted_entity.fsh:27 + micro UV jitter (without breaking other ItemDisplays!)
     albedo.rgb += fract(sin(length(vViewPos)) * 10000.0) / 20.0;
 }
-// Exact upstream warp_player.fsh:31-35 (local current_player ONLY, exact one-shot 0->1 fade from worldDay bits 0..7!)
+// Exact upstream warp_player.fsh:31-35 (local current_player ONLY, exact one-shot 0->1 fade via ws.staticProgress!)
 if (entityId == 1001 && ws.overlayState == 6) {
     float gt = getGameTime();
     vec3 staticCol = vec3(
@@ -156,8 +169,7 @@ if (entityId == 1001 && ws.overlayState == 6) {
         hash12(vUV * 937.275 + gt * 70.0),
         hash12(vUV *  33.352 + gt * 70.0)
     );
-    float t = float(worldDay & 255) / 255.0; // server ramps 0->255 cleanly over 6000..8000ms!
-    albedo.rgb = mix(staticCol, albedo.rgb, t);
+    albedo.rgb = mix(staticCol, albedo.rgb, ws.staticProgress);
 }
 ```
 
@@ -184,7 +196,8 @@ git commit -m "feat(shaders): implement Phase 6G 2-pass HDR bloom, post-bloom co
 
 **Task Review Checklist:**
 - [ ] Level 2 warp converts `gbuffers_entities.vsh` `vaPosition` into feet/world space before twisting around `(0.5, 21.5, 0.0)`.
-- [ ] Respawn `StaticTimer` targets `minecraft:current_player` (`entity.1001`) with one-shot `worldDay & 255` `0→1` progress; SkinWalker head targets LabPBR `_s.b == 254/255` (zero `minecraft:item_display` collateral jitter!).
+- [ ] Respawn `StaticTimer` targets `minecraft:current_player` (`entity.1001`) using `ws.staticProgress` (never clobbering `Level2Warp`'s `ws.warpAngle`), and `gbuffers_terrain`/`gbuffers_entities` gate L2 warp on `!ws.isCutscene && ws.overlayState != 6`; SkinWalker head targets LabPBR `_s.b == 254/255` (zero `minecraft:item_display` collateral jitter!).
+- [ ] Cutscene camera roll (`ws.cutsceneRollRad`) rotates `composite7.fsh` UVs cleanly with aspect-corrected inscribing zoom (zero black corners).
 - [ ] Overworld remains 100% clean (zero warp, zero VHS, zero barrel distortion).
 
 ---

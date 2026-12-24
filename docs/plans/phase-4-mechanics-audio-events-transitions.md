@@ -47,7 +47,7 @@ Exact details:
 
 - [ ] **Step 3: Run `MechanicsContractTest` and verify PASS**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.mechanics.MechanicsContractTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.mechanics.MechanicsContractTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
@@ -57,7 +57,7 @@ git add theback-plugin/src/main/java/com/theback/mechanics/ theback-plugin/src/t
 git commit -m "feat: implement stamina, ContinuedSprintFix, no-jump, carpet fall, visibility, acid water, and nametag hiding"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.mechanics.MechanicsContractTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.mechanics.MechanicsContractTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] `tired` clears at `stamina > 200` (`201`, NOT `200`).
@@ -94,7 +94,7 @@ Assert:
    - `carpet_block`: walking → `theback:carpet_walk` (`vol=0.15f`); sprinting → `theback:carpet_run` (`vol=1.0f`).
    - `concrete6`, `pool_tiles`, `road`, `floor_tiling`, `pavement`, `slope`, `new_stairs`, `double_sided_shelf`: walking → `theback:concrete_walk` (`0.15f`); sprinting → `theback:concrete_run` (`1.0f`).
    - `dirt`, `red_dirt`: walking → `theback:grass_walk` (`0.15f`); sprinting → `theback:grass_run` (`1.0f`).
-   - Overworld wooden blocks (`OAK_PLANKS`, `OAK_LOG`, etc.) & copper blocks (whose client `block.wood.step` / `block.copper.step` were muted in `assets/minecraft/sounds.json`): replays vanilla `minecraft:block.wood.step` / `minecraft:block.copper.step` (`vol=0.15f, pitch=1.0f`) so Overworld wood & copper sound 100% normal!
+   - Overworld wooden blocks (`OAK_PLANKS`, `OAK_LOG`, etc.) & copper blocks (whose client `minecraft:block.wood.step` / `minecraft:block.copper.step` were muted in `assets/minecraft/sounds.json`): replays the separate audible events **`theback:vanilla_wood_step`** / **`theback:vanilla_copper_step`** (`vol=0.15f, pitch=1.0f`, defined in `assets/theback/sounds.json` referencing vanilla `minecraft:step/wood1..6` and `minecraft:block/copper/step1..6`) so Overworld wood & copper footsteps remain 100% audible!
 
 - [ ] **Step 2: Implement `FootstepManager`, `BackroomsItems`, `CrateLootTable`, and `CrateStore`**
 
@@ -105,7 +105,7 @@ Exact food items & effects (`DataComponentTypes.FOOD` + `CONSUMABLE` + `ITEM_MOD
 
 - [ ] **Step 3: Run `CrateLootAndFootstepTest` and verify PASS**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.mechanics.CrateLootAndFootstepTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.mechanics.CrateLootAndFootstepTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
@@ -115,12 +115,12 @@ git add theback-plugin/src/main/java/com/theback/mechanics/FootstepManager.java 
 git commit -m "feat: implement Overworld-safe footsteps, backshroom/canned_food items, and virtual wooden_crate loot"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.mechanics.CrateLootAndFootstepTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.mechanics.CrateLootAndFootstepTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] `backshroom` crate drops are `1..3` (never `0`!).
 - [ ] Walking volume is `0.15f`, sprinting volume is `1.0f`, swim adds `+0.1f`.
-- [ ] Overworld wooden blocks replay vanilla `block.wood.step` cleanly; Backrooms floors never double-play.
+- [ ] Overworld wooden & copper blocks replay unmuted `theback:vanilla_wood_step` / `theback:vanilla_copper_step` cleanly; Backrooms floors never double-play.
 
 ---
 
@@ -164,7 +164,7 @@ Exact loop activation matrix in `AmbienceScheduler.tick(Player)` (all muted when
 
 - [ ] **Step 3: Run `SoundCatalogTest` and verify PASS**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.audio.SoundCatalogTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.audio.SoundCatalogTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
@@ -174,7 +174,7 @@ git add theback-plugin/src/main/java/com/theback/audio/ theback-plugin/src/test/
 git commit -m "feat: add SoundCatalog and server-emulated 15-track AmbienceScheduler"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.audio.SoundCatalogTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.audio.SoundCatalogTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] All 65 keys verified at startup (fail-closed if any missing).
@@ -215,7 +215,7 @@ Assert:
 - [ ] **Step 2: Implement all 12 events, `EventSounds`, `WorldEventScheduler`, and `BackroomsEventCommand`**
 - [ ] **Step 3: Run `WorldEventSchedulerTest` and verify PASS**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.events.WorldEventSchedulerTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.events.WorldEventSchedulerTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
@@ -225,7 +225,7 @@ git add theback-plugin/src/main/java/com/theback/events/ theback-plugin/src/main
 git commit -m "feat: implement WorldEventScheduler, all 12 upstream world events, and fixed /backroomsevent"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.events.WorldEventSchedulerTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.events.WorldEventSchedulerTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] All 12 active events implemented with exact durations (`20, 200, 200/800, 980/200, 1200, 600, 200/720, 1200, 200, 200, 200, 200`).
@@ -240,7 +240,7 @@ git commit -m "feat: implement WorldEventScheduler, all 12 upstream world events
 **Files:**
 - Create: `theback-plugin/src/main/java/com/theback/transitions/TransitionRoute.java`
 - Create: `theback-plugin/src/main/java/com/theback/transitions/TransitionService.java` (per-UUID claim lock + cooldown, all 9 transition routes — 8 active + opt-in L1→L324, solo vs fixed `party-mode`, `stuck_in_the_backrooms` gamerule check BEFORE inventory restore, L324 16 puddle coords, L324 wool teleporters!)
-- Create: `theback-plugin/src/main/java/com/theback/transitions/DeathAndVoidListener.java` (void rescue, keepInventory in Backrooms, `80t` auto-respawn at `lastDeathPos` preserving yaw/pitch — guarding `if (player.isDead()) player.spigot().respawn()` in case player clicked Respawn early! — `0..8000ms` `youCantEscape` sequence: `t=0` `setInvulnerable(true)` + vanish + `overlayState=2` + vanilla `\uE001` Title + `theback:noescape` vol `100.0f`; `t=6000ms` unvanish + **`setInvulnerable(false)`** + `overlayState=6` ramping `warpAngle` bits `0..7` linearly `0..255` over `40t` for exact one-shot entity `StaticTimer` + vanilla particle shimmer; `t=8000ms` clear `overlayState=0, warpAngle=0`; ALSO clear `setInvulnerable(false)` on `PlayerQuitEvent` / `onDisable()` so invulnerability NEVER leaks!)
+- Create: `theback-plugin/src/main/java/com/theback/transitions/DeathAndVoidListener.java` (void rescue, keepInventory in Backrooms, `80t` auto-respawn at `lastDeathPos` preserving yaw/pitch — guarding `if (player.isDead()) player.spigot().respawn()` in case player clicked Respawn early! — `0..8000ms` `youCantEscape` sequence: `t=0` `setInvulnerable(true)` + vanish + `overlayState=2` + vanilla `\uE001` Title + `theback:noescape` vol `100.0f`; `t=6000ms` unvanish + **`setInvulnerable(false)`** + `overlayState=6` ramping **separate `PlayerShaderState.staticProgress`** linearly `0.0 → 1.0` over `40t` [NEVER mutating `PlayerShaderState.warpAngle`!] + vanilla particle shimmer; `t=8000ms` clear ONLY `overlayState=0, staticProgress=0.0f` so any active `Level2Warp` `warpAngle` immediately resumes untouched!; ALSO clear `setInvulnerable(false)` on `PlayerQuitEvent` / `onDisable()` so invulnerability NEVER leaks!)
 - Test: `theback-plugin/src/test/java/com/theback/transitions/TransitionServiceTest.java`
 
 **Interfaces:**
@@ -264,11 +264,12 @@ Assert EVERY transition predicate and destination formula:
 8. **L324 → Poolrooms:** `y < 20 && distSq((x,z), any of 16 puddles) < 4.0`, delay `10` (ramps `glitchTimer = elapsed / 120.0f`, clears `glitchTimer = 0` on teleport!), dest `(16, 106, 16)`.
 9. **L324 wool teleporters:** `block(0,-3,0)==YELLOW_WOOL` → `y+64`; `block(0,-3,0)==RED_WOOL` → `y-64` (instant when `level324-green-wool-ramp=false`); `block(0,-2,0)==GREEN_WOOL` → glitch ramp `+4/t` (`glitchTimer = tick/30`, max `4.0`) + when `level324-green-wool-ramp=true` and `glitchTimer >= 3.0` → `y-65` and reset `glitchTimer = 0`!
 10. **Party mode fix:** With `party-mode = true` and 3 players in L0 (1 in stairwell chunk at `y=11`, 2 wandering in other chunks at `y=20`), ALL 3 transition to L1 — players in the triggering player's stairwell chunk keep their relative `(px - chunkStartX, py + 15, pz - chunkStartZ)` offset, while companions in other chunks land safely at **`targetLevel.spawnPos()`** (`(8, 21, 8)` in L1, `(0, 21, 0)` in L2 — NEVER `y = 35` above the ceiling!).
+11. **Respawn during active `Level2Warp`:** Ramping `staticProgress` (`overlayState=6`) at `t=6000..8000ms` and clearing it at `t=8000ms` NEVER clears `PlayerShaderState.warpAngle` — `WorldDayShaderChannel` resumes transmitting the intact `warpAngle` immediately at `t=8000ms`!
 
 - [ ] **Step 2: Implement `TransitionRoute`, `TransitionService`, and `DeathAndVoidListener`**
 - [ ] **Step 3: Run `TransitionServiceTest` and verify PASS**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.transitions.TransitionServiceTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.transitions.TransitionServiceTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
@@ -278,7 +279,7 @@ git add theback-plugin/src/main/java/com/theback/transitions/ theback-plugin/src
 git commit -m "feat: implement TransitionService (all 9 routes + L324 wool) and Death/youCantEscape sequence"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.transitions.TransitionServiceTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.transitions.TransitionServiceTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] Poolrooms → InfGrass checks **TOTAL light** (`max(skyLight, blockLight) == 0`), never `blockLight` alone.
@@ -290,7 +291,7 @@ git commit -m "feat: implement TransitionService (all 9 routes + L324 wool) and 
 
 ## Phase 4 Test Gate
 
-1. `cd theback-plugin; ./gradlew test jar verifyJarBudget` → ALL Phase 1–4 JUnit tests PASS, jar `< 5 MB`.
+1. `Push-Location theback-plugin; try { ./gradlew test jar verifyJarBudget } finally { Pop-Location }` → ALL Phase 1–4 JUnit tests PASS, jar `< 5 MB`.
 2. **Full Vanilla `1.21.11` Walkthrough Test:**
    - Start in Overworld with armor + offhand + hotbar items → suffocate → Fall Cutscene → explore L0 → open a `wooden_crate` (verify `1..3` backshrooms / `1` canned food + barrel sounds) → sprint until stamina `0` (verify tired + exhaustion + auto-resume after `201`) → jump (verify `JUMP_STRENGTH=0`) → descend stairwell L0 → L1 → L2 → walk `300m` → Poolrooms → verify acid water hurts ONLY during sunset/sunrise (`0.25`/`0.75`) → enter dark exit (`totalLight == 0`) → InfGrass → climb exit → return to Overworld with full original armor/offhand/hotbar intact!
    - Test `/level level324`: verify storm, wool teleporters (`YELLOW_WOOL` +64, `RED_WOOL` -64), puddle teleport (`(300, 0)`), and `red_dirt` exit (`>= 100m`).

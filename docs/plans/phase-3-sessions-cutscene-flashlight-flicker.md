@@ -15,8 +15,8 @@
 ### Task 3.1: `WorldDayShaderChannel` (23-Bit Encoder + `/time` Guard) & Stacked Multi-Pack Delivery
 
 **Files:**
-- Create: `theback-plugin/src/main/java/com/theback/shader/PlayerShaderState.java` (mutable per-player fields: `warpAngle [0..0.03141592]`, `glitchTimer [0..4.0]`, `overlayState [0..7]`, `lightState [0..3]`, `flashlightOn`, `isCutscene`, `levelId [0..6]`, `poolroomsTimeOfDay [0..1)`)
-- Create: `theback-plugin/src/main/java/com/theback/shader/WorldDayCodec.java` (pure static `int encodeWorldDay(...)`, `DecodedWorldDay decodeWorldDay(int)`, `long toPlayerTimeTicks(int worldDay, int timeOfDay)`)
+- Create: `theback-plugin/src/main/java/com/theback/shader/PlayerShaderState.java` (mutable per-player state keeping **three independent fields** for bits `0..7` so effects never clobber one another: `warpAngle [0..0.03141592]`, `staticProgress [0..1.0]`, `cutsceneRollDeg [-180..+180]`, plus `glitchTimer [0..4.0]`, `overlayState [0..7]`, `lightState [0..3]`, `flashlightOn`, `isCutscene`, `levelId [0..6]`, `poolroomsTimeOfDay [0..1)`)
+- Create: `theback-plugin/src/main/java/com/theback/shader/WorldDayCodec.java` (pure static `int encodeWorldDay(PlayerShaderState)`, `DecodedWorldDay decodeWorldDay(int)`, `int encodeFallbackWorldTime(PlayerShaderState)` + `DecodedWorldDay decodeFallbackWorldTime(int)` for `FALLBACK_WORLDTIME_NON_SUNLIT`, `long toPlayerTimeTicks(int worldDay, int timeOfDay)`)
 - Create: `theback-plugin/src/main/java/com/theback/shader/WorldDayShaderChannel.java` (applies `player.setPlayerTime(...)`, 20-tick self-healing heartbeat, intercepts & cancels `/time` commands targeting any `theback:*` world via `PlayerCommandPreprocessEvent` + `ServerCommandEvent`, honors `worldDayCrossVersion` from `docs/phase-0-decisions.json`)
 - Create: `theback-plugin/src/main/java/com/theback/compat/MultiPackDeliveryListener.java` (soft-depends ViaVersion `Via.getAPI().getPlayerVersion(uuid)`, pushes `[CorePack, BetterModelPack]` with `replace(false)` and distinct fixed UUIDs + lowercase SHA-1s on `PlayerJoinEvent`)
 - Test: `theback-plugin/src/test/java/com/theback/shader/WorldDayCodecTest.java`
@@ -38,29 +38,70 @@ import static org.junit.jupiter.api.Assertions.*;
 class WorldDayCodecTest {
     @Test
     void roundTripsAllSevenFieldsIndependently() {
-        int day = WorldDayCodec.encode(0.01570796f, 0.75f, 5, 3, true, true, 6);
+        var s = new PlayerShaderState().warpAngle(0.01570796f).glitchTimer(0.75f)
+            .overlayState(5).lightState(3).flashlightOn(true).isCutscene(false).levelId(6);
+        int day = WorldDayCodec.encodeWorldDay(s);
         assertTrue(day >= 0 && day <= 8_388_607);
-        var d = WorldDayCodec.decode(day);
+        var d = WorldDayCodec.decodeWorldDay(day);
         assertEquals(0.01570796f, d.warpAngle(), 0.0002f);
         assertEquals(0.75f, d.glitchTimer(), 0.05f);
         assertEquals(5, d.overlayState());
         assertEquals(3, d.lightState());
         assertTrue(d.flashlightOn());
-        assertTrue(d.isCutscene());
+        assertFalse(d.isCutscene());
         assertEquals(6, d.levelId());
     }
 
     @Test
+    void arbitratesBits0To7AcrossCutsceneRollStaticProgressAndWarpWithoutClobber() {
+        var s = new PlayerShaderState().levelId(3).warpAngle(0.02f).overlayState(6).staticProgress(0.5f);
+        var duringRespawn = WorldDayCodec.decodeWorldDay(WorldDayCodec.encodeWorldDay(s));
+        assertEquals(0.5f, duringRespawn.staticProgress(), 0.01f);
+        assertEquals(0.0f, duringRespawn.warpAngle(), 1e-6f);
+        // Clearing overlayState/staticProgress immediately resumes preserved warpAngle!
+        s.overlayState(0).staticProgress(0f);
+        var afterRespawn = WorldDayCodec.decodeWorldDay(WorldDayCodec.encodeWorldDay(s));
+        assertEquals(0.02f, afterRespawn.warpAngle(), 0.0002f);
+        // Cutscene roll round-trips cleanly in [-180, +180]
+        var cs = new PlayerShaderState().levelId(1).isCutscene(true).cutsceneRollDeg(83.0f);
+        assertEquals(83.0f, WorldDayCodec.decodeWorldDay(WorldDayCodec.encodeWorldDay(cs)).cutsceneRollDeg(), 1.5f);
+    }
+
+    @Test
+    void roundTripsSymmetricFallbackWorldTimeOnNonSunlitLevels() {
+        var l2 = new PlayerShaderState().levelId(3).lightState(1).flashlightOn(true).warpAngle(0.02f);
+        int wt = WorldDayCodec.encodeFallbackWorldTime(l2);
+        assertTrue(wt >= 0 && wt < 24000 && (wt & 7) == 3);
+        var dec = WorldDayCodec.decodeFallbackWorldTime(wt);
+        assertEquals(3, dec.levelId());
+        assertEquals(1, dec.lightState());
+        assertTrue(dec.flashlightOn());
+        assertEquals(0.02f, dec.warpAngle(), 0.0025f);
+
+        var cs = new PlayerShaderState().levelId(1).isCutscene(true).cutsceneRollDeg(83.0f);
+        var decCs = WorldDayCodec.decodeFallbackWorldTime(WorldDayCodec.encodeFallbackWorldTime(cs));
+        assertTrue(decCs.isCutscene());
+        assertEquals(83.0f, decCs.cutsceneRollDeg(), 17.0f);
+
+        var st = new PlayerShaderState().levelId(3).overlayState(6).staticProgress(0.5f);
+        var decSt = WorldDayCodec.decodeFallbackWorldTime(WorldDayCodec.encodeFallbackWorldTime(st));
+        assertEquals(6, decSt.overlayState());
+        assertEquals(0.5f, decSt.staticProgress(), 0.05f);
+    }
+
+    @Test
     void encodesL324GreenWoolHighGlitchUpToFour() {
-        int day = WorldDayCodec.encode(0f, 3.0f, 0, 0, false, false, 6);
-        var d = WorldDayCodec.decode(day);
+        var s = new PlayerShaderState().glitchTimer(3.0f).levelId(6);
+        int day = WorldDayCodec.encodeWorldDay(s);
+        var d = WorldDayCodec.decodeWorldDay(day);
         assertEquals(3.0f, d.glitchTimer(), 0.25f);
         assertEquals(6, d.levelId());
     }
 
     @Test
     void playerTimePreservesWorldTimeSeparatelyFromWorldDay() {
-        int day = WorldDayCodec.encode(0f, 0f, 2, 1, true, false, 1);
+        var s = new PlayerShaderState().overlayState(2).lightState(1).flashlightOn(true).levelId(1);
+        int day = WorldDayCodec.encodeWorldDay(s);
         long ticks = WorldDayCodec.toPlayerTimeTicks(day, 6000);
         assertEquals(day, (int) (ticks / 24000L));
         assertEquals(6000, (int) (ticks % 24000L));
@@ -70,41 +111,73 @@ class WorldDayCodecTest {
 
 - [ ] **Step 2: Implement `WorldDayCodec`, `PlayerShaderState`, `WorldDayShaderChannel`, and `MultiPackDeliveryListener`**
 
-Exact encoding inside `WorldDayCodec.encode(...)`:
+Exact encoding inside `WorldDayCodec.encodeWorldDay(PlayerShaderState s)` (strict bits `0..7` priority arbitration — zero clobber between cutscene roll, respawn static, and L2 warp!):
 ```java
-int warpQ = Math.clamp(Math.round((warpAngle / 0.03141592f) * 255.0f), 0, 255);
-int glitchQ = (glitchTimer <= 1.0f)
-    ? Math.clamp(Math.round(Math.max(0f, glitchTimer) * 24.0f), 0, 24)
-    : 24 + Math.clamp(Math.round(((Math.min(4.0f, glitchTimer) - 1.0f) / 3.0f) * 7.0f), 0, 7);
-return (warpQ & 0xFF)
+int b07;
+if (s.isCutscene()) {
+    b07 = Math.clamp(Math.round(((s.cutsceneRollDeg() + 180.0f) / 360.0f) * 255.0f), 0, 255);
+} else if (s.overlayState() == 6) {
+    b07 = Math.clamp(Math.round(Math.clamp(s.staticProgress(), 0f, 1f) * 255.0f), 0, 255);
+} else {
+    b07 = Math.clamp(Math.round((Math.clamp(s.warpAngle(), 0f, 0.03141592f) / 0.03141592f) * 255.0f), 0, 255);
+}
+int glitchQ = (s.glitchTimer() <= 1.0f)
+    ? Math.clamp(Math.round(Math.max(0f, s.glitchTimer()) * 24.0f), 0, 24)
+    : 24 + Math.clamp(Math.round(((Math.min(4.0f, s.glitchTimer()) - 1.0f) / 3.0f) * 7.0f), 0, 7);
+return (b07 & 0xFF)
     | ((glitchQ & 0x1F) << 8)
-    | ((overlayState & 0x07) << 13)
-    | ((lightState & 0x03) << 16)
-    | ((flashlightOn ? 1 : 0) << 18)
-    | ((isCutscene ? 1 : 0) << 19)
-    | ((levelId & 0x07) << 20);
+    | ((s.overlayState() & 0x07) << 13)
+    | ((s.lightState() & 0x03) << 16)
+    | ((s.flashlightOn() ? 1 : 0) << 18)
+    | ((s.isCutscene() ? 1 : 0) << 19)
+    | ((s.levelId() & 0x07) << 20);
+```
+Exact symmetric fallback encoder `WorldDayCodec.encodeFallbackWorldTime(PlayerShaderState s)` (used for non-sunlit levels `levelId ∈ {1, 2, 3, 6}` when `worldDayCrossVersion == "FALLBACK_WORLDTIME_NON_SUNLIT"`, producing `worldTime ∈ [0..23551] < 24000` with `(worldTime & 7) ∈ {1, 2, 3, 6}` so it NEVER collides with sunlit Poolrooms/InfField `worldTime & 7 == 0`!):
+```java
+int packed10 = (s.levelId() & 0x07)
+    | ((s.lightState() & 0x03) << 3)
+    | ((s.flashlightOn() ? 1 : 0) << 5)
+    | ((s.isCutscene() ? 1 : 0) << 6)
+    | ((s.overlayState() & 0x07) << 7);
+int aux;
+if (s.isCutscene()) {
+    aux = Math.clamp(Math.round(((s.cutsceneRollDeg() + 180.0f) / 360.0f) * 22.0f), 0, 22);
+} else if (s.overlayState() == 6) {
+    aux = Math.clamp(Math.round(Math.clamp(s.staticProgress(), 0f, 1f) * 22.0f), 0, 22);
+} else if (s.levelId() == 3 && s.glitchTimer() <= 0.001f) {
+    aux = Math.clamp(Math.round((Math.clamp(s.warpAngle(), 0f, 0.03141592f) / 0.03141592f) * 15.0f), 0, 15);
+} else if (s.levelId() == 3) {
+    aux = 15 + Math.clamp(Math.round(Math.clamp(s.glitchTimer(), 0f, 1f) * 7.0f), 1, 7);
+} else if (s.glitchTimer() <= 1.0f) {
+    aux = Math.clamp(Math.round(Math.max(0f, s.glitchTimer()) * 15.0f), 0, 15);
+} else {
+    aux = 15 + Math.clamp(Math.round(((Math.min(4.0f, s.glitchTimer()) - 1.0f) / 3.0f) * 7.0f), 0, 7);
+}
+return (aux << 10) | packed10; // max = (22 << 10) | 1023 = 23551 < 24000
 ```
 In `WorldDayShaderChannel`:
 - Overworld (`levelId == 0`): call `player.resetPlayerTime()` so vanilla Overworld daylight works 100% normally!
 - Any `theback:*` world (`levelId ∈ 1..6`):
   - **`timeOfDay`** = `(levelId == 4) ? Math.floorMod(Math.round(poolroomsTimeOfDay * 24000f) + 6000, 24000) : 6000;` (the `+6000` offset maps Poolrooms Noon `0.0` → MC Noon `6000`, Sunset `0.25` → `12000`, Midnight `0.50` → `18000`, Sunrise `0.75` → `0`, aligning Iris `shadowModelView` with `PoolroomsDayCycle`!).
   - If `worldDayCrossVersion == "NATIVE_WORLDDAY"`: `player.setPlayerTime(WorldDayCodec.toPlayerTimeTicks(encodedDay, timeOfDay), false);`.
-  - If `worldDayCrossVersion == "FALLBACK_WORLDTIME_NON_SUNLIT"` (only for cross-version clients on non-sunlit levels L0/L1/L2/L324): pack 14-bit `(lightState & 3) | ((flashlightOn ? 1 : 0) << 2) | ((overlayState & 7) << 3) | ((levelId & 7) << 6) | ((glitchQ & 31) << 9)` directly into `worldTime` (`0..16383`) as fallback alongside `encodedDay * 24000L`.
+  - If `worldDayCrossVersion == "FALLBACK_WORLDTIME_NON_SUNLIT"`:
+    - On sunlit levels (`levelId == 4 || levelId == 5`): mask `timeOfDay = timeOfDay & ~7;` (guarantees `worldTime & 7 == 0`, `< 0.03%` sun-angle delta!) and send `WorldDayCodec.toPlayerTimeTicks(encodedDay, timeOfDay)`.
+    - On non-sunlit levels (`levelId ∈ {1, 2, 3, 6}`): send `WorldDayCodec.toPlayerTimeTicks(encodedDay, WorldDayCodec.encodeFallbackWorldTime(state))` — native clients with intact `worldDay != 0` read full 23-bit `worldDay`, while any Via-stripped client receiving `worldDay == 0` decodes the exact symmetric `worldTime` fallback in Phase 6A's `worldday_decode.glsl`!
 - In `MultiPackDeliveryListener`: map protocol version (`>= 773` `1.21.9+` → `v1_21_9_plus`, `769..772` `1.21.4..1.21.8` → `v1_21_4_to_8`, `<= 768` `1.21.0..1.21.3` → `Legacy` + BetterModel legacy pack if configured) and send via `player.sendResourcePacks(ResourcePackRequest.resourcePackRequest().packs(list).replace(false).required(config.requirePack()).build())`.
 
 - [ ] **Step 3: Run `WorldDayCodecTest` and verify PASS**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.shader.WorldDayCodecTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.shader.WorldDayCodecTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
 
 ```powershell
 git add theback-plugin/src/main/java/com/theback/shader/ theback-plugin/src/main/java/com/theback/compat/MultiPackDeliveryListener.java theback-plugin/src/test/java/com/theback/shader/
-git commit -m "feat: implement 23-bit worldDay shader channel with /time guard and stacked multi-pack push"
+git commit -m "feat: implement 23-bit worldDay shader channel with symmetric worldTime fallback, /time guard, and multi-pack push"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.shader.WorldDayCodecTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.shader.WorldDayCodecTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] `worldDay` never exceeds 23 bits (`<= 8,388,607`).
@@ -117,9 +190,9 @@ git commit -m "feat: implement 23-bit worldDay shader channel with /time guard a
 ### Task 3.2: Crash & Dupe-Safe Binary `SessionStore` + `/gimmmiemyinventoryback`
 
 **Files:**
-- Create: `theback-plugin/src/main/java/com/theback/session/SessionState.java` (`enum { ENTERING_FALL, ACTIVE, ESCAPED }`)
+- Create: `theback-plugin/src/main/java/com/theback/session/SessionState.java` (`enum { ENTERING_FALL, ACTIVE, RESTORING, ESCAPED }`)
 - Create: `theback-plugin/src/main/java/com/theback/session/InventorySnapshot.java` (`byte[]` binary serialization via Paper `ItemStack.serializeAsBytes()` / `deserializeBytes()` for `main[36]`, `armor[4]`, `offhand[1]`, `extraContents`, `level`, `exp`, `health`, `foodLevel`, `saturation`)
-- Create: `theback-plugin/src/main/java/com/theback/session/PlayerSession.java`
+- Create: `theback-plugin/src/main/java/com/theback/session/PlayerSession.java` (`record PlayerSession(UUID playerId, UUID sessionId, SessionState state, InventorySnapshot snapshot)`)
 - Create: `theback-plugin/src/main/java/com/theback/session/SessionStore.java` (atomic file save `sessions/<uuid>.bin.tmp` → `Files.move(..., ATOMIC_MOVE, REPLACE_EXISTING)`, in-memory map hydrated on boot)
 - Create: `theback-plugin/src/main/java/com/theback/command/GimmeMyInventoryBackCommand.java` (fixes upstream's early-`return` bug so ALL targets in selector receive their saved inventory!)
 - Test: `theback-plugin/src/test/java/com/theback/session/SessionStoreTest.java`
@@ -127,46 +200,56 @@ git commit -m "feat: implement 23-bit worldDay shader channel with /time guard a
 **Interfaces:**
 - Consumes: Plugin data folder (`plugins/TheBack/sessions/`).
 - Produces:
-  - `boolean stashIfAbsent(UUID, InventorySnapshot, SessionState)` (idempotent — NEVER overwrites an existing Overworld backup if player re-enters or restarts!)
+  - `boolean stashIfAbsent(UUID, InventorySnapshot, SessionState)` (idempotent — generates unique `sessionId`, NEVER overwrites an existing Overworld backup if player re-enters or restarts!)
   - `Optional<PlayerSession> get(UUID)`
   - `void markState(UUID, SessionState)`
-  - `Optional<InventorySnapshot> consumeAndRemove(UUID)` (called ONLY *after* confirmed Overworld teleport!)
+  - `Optional<PlayerSession> beginRestore(UUID)` (atomically transitions `ACTIVE`/`ENTERING_FALL` → `RESTORING` on disk while **retaining** `sessions/<uuid>.bin` and blocking concurrent restore attempts in-memory!)
+  - `void completeRestoreAndDelete(UUID playerId, UUID sessionId)` (deletes `sessions/<uuid>.bin` ONLY AFTER player inventory + PDC `theback:restored_session_id = sessionId` have been flushed durably via `player.saveData()`!)
 
 **Upstream References:** `PlayerComponent.java:365-390` (upstream armor/offhand overwrite bug), `GimmeMyInventoryBack.java:28-36`, `project.md` §7.3, §12.
 
 - [ ] **Step 1: Write failing test `SessionStoreTest.java`**
 
 Assert (using temp dir, pure binary payloads without needing full CraftBukkit server):
-1. Round-trip preserves `main`, `armor`, AND `offhand` separately (explicit regression test for upstream's armor-overwrites-offhand bug!).
-2. Calling `stashIfAbsent` a second time for an already `ACTIVE` UUID does NOT overwrite the original Overworld backup (prevents wiping saved items on L0 re-entry / `stuck_in_the_backrooms`!).
-3. Reloading a fresh `SessionStore` instance from the same directory restores all `ACTIVE` and `ENTERING_FALL` sessions identically (simulating server crash/restart!).
-4. `consumeAndRemove(uuid)` returns the snapshot once and deletes the backing `.bin` file atomically; a second call returns `Optional.empty()` (zero duplication!).
+1. Round-trip preserves `sessionId`, `main`, `armor`, AND `offhand` separately (explicit regression test for upstream's armor-overwrites-offhand bug!).
+2. Calling `stashIfAbsent` a second time for an already `ACTIVE` or `RESTORING` UUID does NOT overwrite the original Overworld backup (prevents wiping saved items on L0 re-entry / `stuck_in_the_backrooms`!).
+3. Reloading a fresh `SessionStore` instance from the same directory restores all `ACTIVE`, `ENTERING_FALL`, and `RESTORING` sessions identically (simulating server crash/restart!).
+4. **2-phase crash-safe & dupe-proof restore test:**
+   - `beginRestore(uuid)` marks session `RESTORING` on disk while **keeping `sessions/<uuid>.bin` present**; a concurrent second `beginRestore(uuid)` returns `Optional.empty()`.
+   - Simulating a crash BEFORE `player.saveData()` completes: reloading `SessionStore` from disk still finds the `RESTORING` session intact, and `retryPendingRestore(uuid, pdcRestoredSessionId = null)` yields the snapshot for recovery!
+   - Simulating a crash AFTER `player.saveData()` wrote `pdcRestoredSessionId == session.sessionId()` (but before `.bin` delete): `retryPendingRestore(uuid, pdcRestoredSessionId = session.sessionId())` deletes the stale `.bin` and returns `Optional.empty()` (**ZERO item duplication!**).
+   - Normal completion: `completeRestoreAndDelete(uuid, session.sessionId())` deletes `sessions/<uuid>.bin` cleanly!
 
 - [ ] **Step 2: Implement `SessionState`, `InventorySnapshot`, `PlayerSession`, `SessionStore`, and `GimmeMyInventoryBackCommand`**
 
-Critical lifecycle rules:
+Critical lifecycle rules (2-Phase Crash-Safe & Dupe-Proof Restore Protocol):
 - **Quit in Backrooms:** Do NOT restore inventory or delete session! Leave session `ACTIVE` on disk; on rejoin in a `theback:*` world, player resumes seamlessly.
 - **Quit during `ENTERING_FALL`:** On rejoin, cleanly complete placement at Level 0 `(1.5, 22, 1.5)`, `SURVIVAL`, grant `flashlight_off`, transition session to `ACTIVE`.
 - **Server shutdown (`onDisable`):** Flush all dirty sessions atomically; NEVER dump Overworld items onto players still inside Backrooms.
-- **Escape (`InfGrass → Overworld` or `/spb leave`):** Check `stuck_in_the_backrooms` FIRST; if false, teleport to Overworld FIRST, verify `player.getWorld().getEnvironment() == NORMAL`, THEN call `consumeAndRemove(uuid)` and restore `main`, `armor`, `offhand`, `exp`, `health`, `food`!
+- **Escape (`InfGrass → Overworld` or `/spb leave`):**
+  1. Check `stuck_in_the_backrooms` FIRST; if `false`, teleport to Overworld FIRST and verify `player.getWorld().getEnvironment() == NORMAL`.
+  2. Call `beginRestore(uuid)` → atomically persists `SessionState.RESTORING` to disk (keeping the backup file intact!) and blocks any concurrent restore call.
+  3. Check player PDC `theback:restored_session_id`: if `!session.sessionId().toString().equals(pdcVal)`: restore `main`, `armor`, `offhand`, `exp`, `health`, `food`, write `session.sessionId().toString()` into player PDC `theback:restored_session_id`, and call **`player.saveData()`** to flush the player's `.dat` durably to disk!
+  4. ONLY AFTER `player.saveData()` succeeds, call `completeRestoreAndDelete(uuid, session.sessionId())` to delete `sessions/<uuid>.bin`!
+- **Crash recovery on `PlayerJoinEvent`:** if `get(uuid)` is in `SessionState.RESTORING`, compare player PDC `theback:restored_session_id` against `session.sessionId()` — if already equal, delete the stale `.bin` without re-granting items; if not equal, execute steps 3–4 cleanly so zero items can be lost OR duplicated on a mid-restore crash!
 
 - [ ] **Step 3: Run `SessionStoreTest` and verify PASS**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.session.SessionStoreTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.session.SessionStoreTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
 
 ```powershell
 git add theback-plugin/src/main/java/com/theback/session/ theback-plugin/src/main/java/com/theback/command/GimmeMyInventoryBackCommand.java theback-plugin/src/test/java/com/theback/session/
-git commit -m "feat: implement atomic binary SessionStore and multi-target /gimmmiemyinventoryback"
+git commit -m "feat: implement crash-safe 2-phase binary SessionStore and multi-target /gimmmiemyinventoryback"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.session.SessionStoreTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.session.SessionStoreTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] `armor` and `offhand` are serialized under distinct fields (never overwritten).
-- [ ] Atomic rename (`.tmp` → `.bin`) prevents partial writes on crash.
+- [ ] Backup `.bin` is retained in `RESTORING` state until `player.saveData()` flushes inventory + PDC `theback:restored_session_id`, guaranteeing both crash-retry recovery and zero duplication!
 - [ ] `/gimmmiemyinventoryback` loops over ALL target players (does not `return 1` on the first player).
 
 ---
@@ -190,8 +273,8 @@ git commit -m "feat: implement atomic binary SessionStore and multi-target /gimm
 Assert exact decomposed frames from `CutsceneEasing.composeUpstreamCamera(rotX, rotY, cameraRotZ)` (matching `GameRendererMixin.java:58-73` left-multiplied `R_y(cameraRotZ) * R_x(rotX) * R_y(rotY + 180)`!):
 1. Fall tick `0`: pos `(0.5, 220.0, 0.5)`, raw `rotX=80°`, `rotY=0°`, `cameraRotZ=20°`, decomposed `pitch ∈ [-90°, 90°]`.
 2. Fall tick `70` (midpoint): raw `rotX=60°`, `rotY=60°`, `cameraRotZ=-20°`.
-3. Fall tick `140` (end): pos `(0.5, 27.0, 0.5)`, raw `rotX=110°`, `rotY=120°`, `cameraRotZ=0°` → `pitch` cleanly clamped to `90.0°` (never illegal `110°` entity pitch!).
-4. Phase 3 (`BackroomsBySP`) camera at `(3.0, 21.0, 1.5)` with raw `(rotX=83°, rotY=5°, cameraRotZ=100°)`: decomposed forward vector points **nearly horizontally across the carpet** (`abs(decomposedPitch) < 15°`, NOT staring `83°` straight down at the floor!) with `abs(rollDeg) > 75°`!
+3. Fall tick `140` (end): pos `(0.5, 27.0, 0.5)`, raw `rotX=110°`, `rotY=120°`, `cameraRotZ=0°` → matrix `R_y(0°) * R_x(110°) * R_y(300°)` yields forward `(0.2962, -0.9397, 0.1710)` → exact decomposed **`pitch = 70.0° ± 0.1°`, `yaw = -60.0° ± 0.1°`** (and `abs(rollDeg) ≈ 180°` — NEVER falsely clamped to `90°`!).
+4. Phase 3 (`BackroomsBySP`) camera at `(3.0, 21.0, 1.5)` with raw `(rotX=83°, rotY=5°, cameraRotZ=100°)`: decomposed forward vector points **nearly horizontally across the carpet** (`pitch ≈ -9.9°`, `yaw ≈ 96.2°`, NOT staring `83°` straight down at the floor!) with `abs(rollDeg) > 75°`!
 
 - [ ] **Step 2: Implement `CutsceneEasing`, `CutsceneManager`, and `CastToTheBackroomsCommand`**
 
@@ -204,29 +287,29 @@ Exact tick-by-tick sequence in `CutsceneManager`:
   - If player leaves wall before `40`: send `player.stopSound(SoundStop.named(Key.key("theback:glitch")))` and reset `suffocationTicks = 0`.
 - **`startFallCutscene(player)` (server-tick driven, zero unmanaged `ScheduledExecutorService` threads!):**
   - Teleport player to `theback:level0` `(1.5, 22.0, 1.5)`, velocity `0`, spawn invisible `ItemDisplay` camera rail (`persistent=false, teleportDuration=1`), set player `GameMode.SPECTATOR` + `player.setSpectatorTarget(cameraRail)`. Cancel `PlayerStopSpectatingEntityEvent` & `PlayerStartSpectatingEntityEvent` while `isInCutscene(uuid)`.
-  - Set `worldDay` `isCutscene = true, overlayState = 1 (blackScreen)` + send vanilla Unicode black-screen Title (`\uE000`, font `theback:overlays`).
+  - Set `worldDay` `isCutscene = true, cutsceneRollDeg = 0f, overlayState = 1 (blackScreen)` + send vanilla Unicode black-screen Title (`\uE000`, font `theback:overlays`).
   - **Tick `0..57` (`2900ms` Phase 1 pause):** Black screen (`60t` = `3000ms`), stop all sounds.
   - **Tick `58` (Phase 2 start — `Fall`, `141t` covering `i = 0..140`):** Clear black screen (`overlayState = 0`), play `theback:falling` (`vol=1.0f, pitch=1.0f`), place camera rail at `(1.5, 300.0, 1.5, yaw=0, pitch=90)`.
-  - **Ticks `59..199` (`i = 0..140` inclusive!):** Teleport camera rail each tick to `(0.5, y(i), 0.5)` using `CutsceneEasing.sampleFrame(i)` decomposed `(yaw, clampedPitch)` (Paper `teleport_duration = 1` smoothly interpolates 20Hz → client frame rate!).
-  - **Tick `200` (Phase 2 end → Phase 3 impact black screen, `50t` = `2500ms`):** Set `overlayState = 1` + vanilla `\uE000` black screen, stop sounds, snap camera rail to `(3.0, 21.0, 1.5, yaw=15f, pitch=90f)`.
-  - **Tick `250` (Phase 3 title card, `100t` = `5000ms`):** Clear black screen, snap camera rail to `(3.0, 21.0, 1.5)` oriented with `CutsceneEasing.composeUpstreamCamera(83f, 5f, 100f)` (decomposed horizontal corridor gaze; Iris shader adds sideways roll while `isCutscene == true`!), send Adventure Title: main `"The Backrooms"` (`NamedTextColor.WHITE`), subtitle `"A Mod By "` (`WHITE`) + `"SpacePotato"` (`GOLD`), times `(fadeIn=0ms, stay=5000ms, fadeOut=0ms)`.
-  - **Tick `350` (Phase 4 reset, `40t` = `2000ms`):** Set `overlayState = 1` + vanilla `\uE000` black screen; remove camera rail, set `GameMode.SURVIVAL`, teleport to `(1.5, 22.0, 1.5)`, grant `flashlight_off` in slot 0, mark `SessionStore` `ACTIVE`.
-  - **Tick `390`:** Clear `isCutscene = false, overlayState = 0`, remove cutscene lock.
+  - **Ticks `59..199` (`i = 0..140` inclusive!):** Teleport camera rail each tick to `(0.5, y(i), 0.5)` using `CutsceneEasing.sampleFrame(i)` decomposed `(yaw, pitch)` AND push `frame.rollDeg()` into `PlayerShaderState.cutsceneRollDeg` (encoded in `worldDay` bits `0..7` while `isCutscene == true`, consumed by Phase 6G's `composite7.fsh` 2D UV roll rotation!) (Paper `teleport_duration = 1` smoothly interpolates 20Hz → client frame rate!).
+  - **Tick `200` (Phase 2 end → Phase 3 impact black screen, `50t` = `2500ms`):** Set `overlayState = 1, cutsceneRollDeg = 0f` + vanilla `\uE000` black screen, stop sounds, snap camera rail to `(3.0, 21.0, 1.5, yaw=15f, pitch=90f)`.
+  - **Tick `250` (Phase 3 title card, `100t` = `5000ms`):** Clear black screen, compute `var f = CutsceneEasing.composeUpstreamCamera(83f, 5f, 100f)`, snap camera rail to `(3.0, 21.0, 1.5, f.yaw(), f.pitch())` AND set `PlayerShaderState.cutsceneRollDeg = f.rollDeg()` (synced via `worldDay` bits `0..7` so Iris `composite7.fsh` tilts the view sideways onto the carpet!), send Adventure Title: main `"The Backrooms"` (`NamedTextColor.WHITE`), subtitle `"A Mod By "` (`WHITE`) + `"SpacePotato"` (`GOLD`), times `(fadeIn=0ms, stay=5000ms, fadeOut=0ms)`.
+  - **Tick `350` (Phase 4 reset, `40t` = `2000ms`):** Set `overlayState = 1, cutsceneRollDeg = 0f` + vanilla `\uE000` black screen; remove camera rail, set `GameMode.SURVIVAL`, teleport to `(1.5, 22.0, 1.5)`, grant `flashlight_off` in slot 0, mark `SessionStore` `ACTIVE`.
+  - **Tick `390`:** Clear `isCutscene = false, cutsceneRollDeg = 0f, overlayState = 0`, remove cutscene lock.
 - **`/casttothebackrooms <targets>`:** Using Paper's Bukkit scheduler (NOT raw threads!), at `200t` (`10,000ms`): enable noclip (`SPECTATOR` / no-gravity visual shake) + play `theback:noescape` (`1.0, 1.0`); at `206t` (`10,300ms`): **stash Overworld inventory into `SessionStore(ENTERING_FALL)` and clear inventory FIRST** (exact upstream `suffocationTimer = 40` parity!), THEN trigger `startFallCutscene(target)`!
 
 - [ ] **Step 3: Run `CutsceneTimelineTest` and verify PASS**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.cutscene.CutsceneTimelineTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.cutscene.CutsceneTimelineTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
 
 ```powershell
 git add theback-plugin/src/main/java/com/theback/cutscene/ theback-plugin/src/main/java/com/theback/command/CastToTheBackroomsCommand.java theback-plugin/src/test/java/com/theback/cutscene/
-git commit -m "feat: implement exact 4-phase Level 0 Fall Cutscene and /casttothebackrooms"
+git commit -m "feat: implement exact 4-phase Level 0 Fall Cutscene with Iris roll channel and /casttothebackrooms"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.cutscene.CutsceneTimelineTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.cutscene.CutsceneTimelineTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] `CutsceneEasing` composes left-multiplied `R_y(cameraRotZ) * R_x(rotX) * R_y(rotY + 180)` and clamps entity pitch to `[-90°, 90°]` (Phase 3 looks nearly horizontally across the room, NOT 83° straight into the floor!).
@@ -271,21 +354,21 @@ double tMaxX = (Math.abs(dx) < 1e-7) ? Double.POSITIVE_INFINITY
     : ((dx > 0.0) ? ((bx + 1.0 - eyeX) * stepDistX) : ((eyeX - bx) * stepDistX));
 ```
 (Identical for Y and Z; advance whichever axis has minimum `tMax` using `<=` tie-breaking!)
-Place 2 leased lights per lit player using **reserved flashlight levels** (preventing Phase 6C double-lighting!): one near-beam light (`level=11` at ~4m or hit-1, ignored by Iris `shadow.vsh`) and one impact light (**`level=13`** at the last air block before solid hit, or `12m` in open space — mapped to `mc_Entity = 103` in Phase 6C so teammates see your beam while your own Iris shader skips `103` within `2.5m` of your local cone!), owned by `"flashlight:" + uuid`. Release all leases immediately on toggle OFF, quit, death, or level change.
+Place 2 leased lights per lit player using **reserved flashlight levels + owner-aware client filtering** (preventing Phase 6C double-lighting WITHOUT fragile proximity skips!): one near-beam light (`level=11` at ~4m or hit-1, ignored by Iris `shadow.vsh`) and one impact light (**`level=13`** at the last air block before solid hit, or `12m` in open space — mapped to `mc_Entity = 103` in Phase 6C!), owned by `"flashlight:" + uuid`. **Owner-aware packet filter:** whenever ONLY `player` holds a flashlight lease on `impactPos` (`LightLeaseRegistry.countFlashlightOwnersAt(impactPos) == 1`), send client-only `player.sendBlockChange(impactPos, LIGHT[level=11])` to `player` alone (so `player`'s Iris shader skips their own impact lease while teammates still receive `level=13`); whenever a teammate ALSO leases `impactPos` (`countFlashlightOwnersAt > 1`) or `player` aims away while a teammate still leases it, send `level=13` to `player` so nearby teammate beams ALWAYS illuminate the wall! Release all leases immediately on toggle OFF, quit, death, or level change.
 
 - [ ] **Step 3: Run `FlashlightDdaTest` and verify PASS**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.flashlight.FlashlightDdaTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.flashlight.FlashlightDdaTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
 
 ```powershell
 git add theback-plugin/src/main/java/com/theback/flashlight/ theback-plugin/src/test/java/com/theback/flashlight/
-git commit -m "feat: implement NaN-free 3D DDA FlashlightManager with F-key swap toggle and wet refusal"
+git commit -m "feat: implement NaN-free 3D DDA FlashlightManager with owner-aware filtering and F-key toggle"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.flashlight.FlashlightDdaTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.flashlight.FlashlightDdaTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] `flashlight_off` uses `CARROT_ON_A_STICK` and `flashlight_on` uses `WARPED_FUNGUS_ON_A_STICK` (distinct base IDs for Iris `heldItemId`!).
@@ -331,7 +414,7 @@ Assert:
 
 - [ ] **Step 3: Run `FlickerEngineTest` and verify PASS**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.flicker.FlickerEngineTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.flicker.FlickerEngineTest } finally { Pop-Location }`
 Expected: PASS (including `< 5 ms` transition benchmark!).
 
 - [ ] **Step 4: Commit**
@@ -341,7 +424,7 @@ git add theback-plugin/src/main/java/com/theback/flicker/ theback-plugin/src/tes
 git commit -m "feat: implement chunk-section FixtureIndex and FlickerEngine with exact per-fixture blackout parity"
 ```
 
-**Task Test:** `./gradlew test --tests com.theback.flicker.FlickerEngineTest` exits `0` (including `< 5 ms` 2,000-fixture blackout benchmark).
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.flicker.FlickerEngineTest } finally { Pop-Location }` exits `0` (including `< 5 ms` 2,000-fixture blackout benchmark).
 
 **Task Review Checklist:**
 - [ ] `FLUORESCENT` latches `blackout=true` permanently in L0 when `level0-permanent-blackout-latch=true`; `THIN_FLUORESCENT` recovers; `TINY_FLUORESCENT` ignores blackout/flicker.
@@ -352,7 +435,7 @@ git commit -m "feat: implement chunk-section FixtureIndex and FlickerEngine with
 
 ## Phase 3 Test Gate
 
-1. `cd theback-plugin; ./gradlew test jar verifyJarBudget` → ALL tests PASS (`WorldDayCodecTest`, `SessionStoreTest`, `CutsceneTimelineTest`, `FlashlightDdaTest`, `FlickerEngineTest`), jar `< 5 MB`.
+1. `Push-Location theback-plugin; try { ./gradlew test jar verifyJarBudget } finally { Pop-Location }` → ALL tests PASS (`WorldDayCodecTest`, `SessionStoreTest`, `CutsceneTimelineTest`, `FlashlightDdaTest`, `FlickerEngineTest`), jar `< 5 MB`.
 2. **Real `1.21.11` Vanilla Client Verification:**
    - Suffocate in sand in Overworld → `theback:glitch` plays → at `40t` inventory stashes & clears → full 4-phase Fall Cutscene plays → Phase 3 camera gazes horizontally across the corridor (`CutsceneEasing.composeUpstreamCamera(83, 5, 100)`) with `"The Backrooms"` / `"A Mod By SpacePotato"` → wakes up at `(1.5, 22, 1.5)` holding `flashlight_off`.
    - Press `F` and Right-Click → toggles `flashlight_off ↔ flashlight_on` with click sound and moving beam light.

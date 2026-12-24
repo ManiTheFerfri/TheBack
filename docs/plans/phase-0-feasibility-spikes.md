@@ -25,30 +25,36 @@
 
 **Upstream References:** None (toolchain setup; `upstream/` must be at `0c46c8301fc512c318ac93e23b669355b7d4b180`).
 
-- [ ] **Step 1: Write `tools/check-env.ps1` (failing test before `.tools/glslangValidator.exe` exists)**
+- [ ] **Step 1: Write `tools/check-env.ps1` and `tools/check-env.sh` (failing test before `.tools/glslangValidator.exe` exists)**
 
+`tools/check-env.ps1`:
 ```powershell
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+$PSNativeCommandUseErrorActionPreference = $true
 
 $javaVer = (& java -version 2>&1 | Select-Object -First 1)
-if ($javaVer -notmatch 'version "25\.') { throw "Expected Java 25, got: $javaVer" }
+if ($LASTEXITCODE -ne 0 -or $javaVer -notmatch 'version "25\.') { throw "Expected Java 25 (exit=$LASTEXITCODE), got: $javaVer" }
 
 $nodeVer = (& node -v)
-if ($nodeVer -notmatch '^v24\.') { throw "Expected Node v24.x, got: $nodeVer" }
+if ($LASTEXITCODE -ne 0 -or $nodeVer -notmatch '^v24\.') { throw "Expected Node v24.x (exit=$LASTEXITCODE), got: $nodeVer" }
 
 $glslang = Join-Path $PSScriptRoot "..\.tools\glslangValidator.exe"
 if (-not (Test-Path $glslang)) { throw "Missing $glslang" }
 $glslVer = (& $glslang --version 2>&1 | Select-Object -First 1)
-if ([string]::IsNullOrWhiteSpace($glslVer)) { throw "glslangValidator --version returned empty output" }
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($glslVer)) {
+    throw "glslangValidator --version failed (exit=$LASTEXITCODE, output='$glslVer')"
+}
 
 $upstreamHead = (& git -C (Join-Path $PSScriptRoot "..\upstream") rev-parse HEAD).Trim()
-if ($upstreamHead -ne "0c46c8301fc512c318ac93e23b669355b7d4b180") {
-    throw "Unexpected upstream HEAD: $upstreamHead"
+if ($LASTEXITCODE -ne 0 -or $upstreamHead -ne "0c46c8301fc512c318ac93e23b669355b7d4b180") {
+    throw "Unexpected upstream HEAD (exit=$LASTEXITCODE): $upstreamHead"
 }
 
 Write-Host "ENV_OK: $javaVer | Node $nodeVer | $glslVer | upstream=$upstreamHead"
 ```
+
+Create matching POSIX `tools/check-env.sh` (`#!/usr/bin/env bash`, `set -euo pipefail`, verifying `java -version` `25.`, `node -v` `v24.`, `command -v glslangValidator` + non-empty `glslangValidator --version`, and `upstream` `HEAD == 0c46c8301fc512c318ac93e23b669355b7d4b180`), and mark executable (`git update-index --chmod=+x tools/check-env.sh`).
 
 - [ ] **Step 2: Run `tools/check-env.ps1` and verify it fails on missing `.tools/glslangValidator.exe`**
 
@@ -74,20 +80,21 @@ Copy-Item $exe.FullName ".tools/glslangValidator.exe" -Force
 Remove-Item -Recurse -Force ".tools/glslang-extract", $zip
 ```
 
-- [ ] **Step 4: Run `tools/check-env.ps1` and verify PASS**
+- [ ] **Step 4: Run `tools/check-env.ps1` and validate `tools/check-env.sh` syntax**
 
-Run: `pwsh -File tools/check-env.ps1`
-Expected: `ENV_OK: java version "25.0.2" ... | Node v24.22.1 | Glslang Version: ... | upstream=0c46c8301fc512c318ac93e23b669355b7d4b180`
+Run: `pwsh -File tools/check-env.ps1; if (Get-Command bash -ErrorAction SilentlyContinue) { bash -n tools/check-env.sh; if ($LASTEXITCODE -ne 0) { throw "check-env.sh syntax error" } }`
+Expected: `ENV_OK: java version "25.0.2" ... | Node v24.22.1 | Glslang Version: ... | upstream=0c46c8301fc512c318ac93e23b669355b7d4b180` and zero syntax errors in `tools/check-env.sh`.
 
-- [ ] **Step 5: Commit `tools/check-env.ps1` (NEVER commit `.tools/`)**
+- [ ] **Step 5: Commit `tools/check-env.ps1` and `tools/check-env.sh` (NEVER commit `.tools/`)**
 
 ```powershell
 git status --short
-git add tools/check-env.ps1
-git commit -m "chore: add environment verification script for Java 25, Node 24, and glslangValidator"
+git add tools/check-env.ps1 tools/check-env.sh
+git update-index --chmod=+x tools/check-env.sh
+git commit -m "chore: add PowerShell and Bash environment verification scripts for Java 25, Node 24, and glslangValidator"
 ```
 
-**Task Test:** `pwsh -File tools/check-env.ps1` exits `0` and prints `ENV_OK:`.
+**Task Test:** `pwsh -File tools/check-env.ps1` exits `0` and prints `ENV_OK:`, and `bash -n tools/check-env.sh` (when Bash is available) exits `0`.
 
 **Task Review Checklist:**
 - [ ] `.tools/glslangValidator.exe` is NOT tracked by git (`git status --ignored` confirms `.tools/` ignored).
@@ -131,28 +138,32 @@ In `run/spike1/spike-plugin/src/main/java/com/theback/spike/Spike1Plugin.java`:
 1. Bind a stub `ChunkGenerator` (flat `GOLD_BLOCK` floor at `y=19`, `GLASS` ceiling at `y=25`) to `theback:level0` via `WorldCreator.ofKey(NamespacedKey.fromString("theback:level0"))` (or `PluginBootstrap` + `bukkit.yml` generator if Paper loads datapack stems prior to `onEnable` — record the exact binding mechanism that works cleanly!).
 2. On `/spike1 light`: place `minecraft:light[level=15]` at `(0, 21, 0)` with `block.setBlockData(lightData, true)`, read `world.getBlockAt(3, 21, 0).getLightFromBlocks()` on next tick (expect `12`!). Then restore `AIR`, read on next tick (expect `0`!). Log `LIGHT_API_RESULT=<onLight>,<offLight>`.
 3. On `/spike1 worldday <value>`: compute `long day = Integer.parseInt(args[1]); player.setPlayerTime(day * 24000L + 6000L, false);` and schedule a 20-tick repeating task re-asserting `setPlayerTime`. Also register a `PlayerCommandPreprocessEvent` listener cancelling `/time` in `theback:level0`.
-4. Test `/spike1 worldday 1310725` (`levelId=1, lightState=0, overlayState=0, glitchTimer=0, warpAngle=5` — bits `20..22 = 1`, `18 = 0`, `0..7 = 5`, `0x100005 = 1048581`; also test bit 18 set `0x140005 = 1310725` and max 23-bit `8388607`).
+4. Test ALL THREE `/spike1 worldday` inputs and verify each decoded bit pattern:
+   - `1048581` (`0x100005`): `levelId=1` (bits `20..22 = 1`), **`flashlightOn=0` (bit `18` clear)**, `lightState=0`, `overlayState=0`, `glitchTimer=0`, `warpAngle=5` (bits `0..7 = 5`).
+   - `1310725` (`0x140005`): `levelId=1` (bits `20..22 = 1`), **`flashlightOn=1` (bit `18` set)**, `lightState=0`, `overlayState=0`, `glitchTimer=0`, `warpAngle=5`.
+   - `8388607` (`0x7FFFFF`): all 23 bits `0..22` set (`1`).
 
-- [ ] **Step 3: Boot Paper `26.4` (or `26.3`) with Java 25 + ViaBackwards `v5.x` + Spike 1**
+- [ ] **Step 3: Boot Paper `26.4` (or `26.3`) with Java 25 + ViaBackwards `v5.x` + BetterModel `3.7+` + Spike 1**
 
 1. Verify zero datapack codec errors in `logs/latest.log`.
 2. Verify `theback:level0` generates our stub `ChunkGenerator` blocks (`GOLD_BLOCK` at `y=19`) AND has `has_skylight = false` (`skyLight == 0` under open air).
-3. Run `/spike1 light` and verify `LIGHT_API_RESULT=12,0`.
-4. Connect a real **`1.21.11` Fabric + Sodium + Iris** client (with Task 0.3's minimal `worldDay` debug shader active!) through ViaBackwards `v5.x` to the `26.x` server:
+3. Run `/spike1 light`: verify `LIGHT_API_RESULT=12,0`. If `API_SET_BLOCK_DATA` leaves stale light (`!= 12,0`), immediately test the candidate Moonrise/NMS light-engine call in `/spike1 light-nms` and record `LIGHT_NMS_RESULT=12,0` (`paperLightPropagation = "PAPER_NMS_ENGINE"`).
+4. Install BetterModel `3.7+` (`namespace: theback_models`) with one minimal test `.bbmodel` rig (e.g. a 2-bone cube or `walker.geo.json` smoke model) and verify spawning/rendering a BetterModel `EntityTracker` on a `Husk` carrier through the `1.21.11` ViaBackwards client BEFORE locking `paperTarget` (confirming zero packet/entity-metadata errors like BetterModel `2.x` `#445`).
+5. Connect a real **`1.21.11` Fabric + Sodium + Iris** client (with Task 0.3's minimal `worldDay` debug shader active!) through ViaBackwards `v5.x` to the `26.x` server:
    - Teleport to `theback:level0`.
-   - Verify whether Iris's `dimension.properties` matches `theback:level0` OR falls back to `*` (`world_fallback/`).
-   - Run `/spike1 worldday 1310725` and `/spike1 worldday 8388607` — verify visually on the Iris debug bar that `worldDay` matches **every single bit** and `worldTime == 6000` (does NOT drift or reset to 0).
+   - Verify whether Iris's `dimension.properties` matches `theback:level0` OR falls back to root `shaders/`.
+   - Run `/spike1 worldday 1048581` (`0x100005`, bit 18 clear), `/spike1 worldday 1310725` (`0x140005`, bit 18 set), and `/spike1 worldday 8388607` (`0x7FFFFF`) — verify visually on the Iris debug bar that `worldDay` matches **every single bit** for all three inputs and `worldTime == 6000` (does NOT drift or reset to 0).
    - Run `/time set 0` as op — verify cancellation + heartbeat preserves `worldDay`.
 
-- [ ] **Step 4: Repeat Steps 3.1–3.4 on Paper `1.21.11` running on Java 25 + ViaVersion `5.13.2+`**
+- [ ] **Step 4: Repeat Steps 3.1–3.5 on Paper `1.21.11` running on Java 25 + ViaVersion `5.13.2+` + BetterModel `3.7+`**
 
 1. Confirm Paper `1.21.11` boots cleanly on Java 25.0.2 LTS (no JVM crash/ASM failure).
-2. Connect native `1.21.11` Iris client directly AND connect a `26.x` client via ViaVersion `5.13.2+`.
+2. Connect native `1.21.11` Iris client directly AND connect a `26.x` client via ViaVersion `5.13.2+` (verifying BetterModel `3.7+` rig rendering on both!).
 3. Compare results against Step 3 and decide `paperTarget`:
-   - If Paper `26.x` + ViaBackwards passed 100% of checks (zero dimension/worldDay/BetterModel breakage for `1.21.11` Iris clients), choose `26.4` (or `26.3`).
-   - If ViaBackwards broke ANY of `worldDay`, `dimension.properties` + fallback, or BetterModel packets for `1.21.11` Iris clients, choose `1.21.11` (Java 25).
+   - If Paper `26.x` + ViaBackwards passed 100% of checks (zero dimension, `worldDay`, light, or BetterModel `3.7+` rig breakage for `1.21.11` Iris clients), choose `26.4` (or `26.3`).
+   - If ViaBackwards broke ANY of `worldDay`, `dimension.properties` + fallback, or BetterModel `3.7+` rig rendering for `1.21.11` Iris clients, choose `1.21.11` (Java 25).
 
-**Task Test:** Server log shows zero datapack errors, `LIGHT_API_RESULT=12,0`, and real `1.21.11` Iris client screenshot shows exact decoded `worldDay` bits (`0x140005` and `0x7FFFFF`) + `worldTime == 6000`.
+**Task Test:** Server log shows zero datapack errors; light propagation passes either `LIGHT_API_RESULT=12,0` (when `paperLightPropagation == "API_SET_BLOCK_DATA"`) OR `LIGHT_NMS_RESULT=12,0` via the chosen NMS light-engine method (when `paperLightPropagation == "PAPER_NMS_ENGINE"`); BetterModel `3.7+` test rig renders cleanly on the `1.21.11` client; and real `1.21.11` Iris client screenshots show exact decoded `worldDay` bits for `1048581` (`0x100005`, bit 18 clear), `1310725` (`0x140005`, bit 18 set), and `8388607` (`0x7FFFFF`) + `worldTime == 6000`.
 
 **Task Review Checklist:**
 - [ ] `has_fixed_time` is `false` (NEVER `true`).
@@ -245,7 +256,7 @@ Zero `.csh`, zero `bufferObject.*`, zero `image.*`, zero `CUSTOM_IMAGES`/`SSBO`/
 
 **Interfaces:**
 - Consumes: BetterModel `3.7+` jar (Java 25), `upstream/src/main/resources/assets/spb-revamped/textures/block/pbr/{bricks,crate}/*_normal.png`, `upstream/src/main/resources/assets/spb-revamped/geo/entity/{skin_walker_final_default,walker}.geo.json`.
-- Produces: Verified answers for `upstreamNormalHandedness`, `betterModelLegacySupport`, `thinColliderBlock`, `poleColliderBlock`, and `decalTripwireThresholdPerChunk`.
+- Produces: Verified answers for `upstreamNormalHandedness`, `betterModelLegacySupport`, `thinColliderBlock`, `poleColliderStrategy`, and `decalTripwireThresholdPerChunk`.
 
 **Upstream References:** `project.md` §4.2, §8.1, §8.3, §9.1, §9.3, §14 (Phase 0 Spike 3).
 
@@ -266,11 +277,11 @@ Run against `bricks`, `crate`, `concrete`, `road`, `pavement`, `floor_tiling`. R
 4. Send `[CoreTestPack, BetterModelPack]` with `ResourcePackRequest.resourcePackRequest().packs(coreInfo, bmInfo).replace(false).required(true).build()` on `PlayerJoinEvent`. Verify on real `1.21.11` client that BOTH custom `note_block` textures AND BetterModel entity rigs render simultaneously with zero override conflict!
 5. Verify BetterModel `3.7+` Java API (`kr.toxicity.model.api.BetterModel`, `EntityTracker`, `RenderedBone`, `BetterModel.limb("steve")` live-skin player-limb model + `transition` animation!) on an invisible Paper `Husk` `Mob` carrier: drive 16 bones (SkinWalker) and 34 bones (Walker) at 20 TPS for 60 seconds; record the exact `RenderedBone` transform-mutation method name from the installed BetterModel `3.7+` jar (`javap`), server MSPT (`< 2ms` delta), and client FPS.
 
-- [ ] **Step 3: Benchmark `note_block` client prediction, `BARRIER` colliders & `ItemDisplay` chunk density**
+- [ ] **Step 3: Benchmark `note_block` client prediction, `BARRIER` / narrow-AABB colliders & `ItemDisplay` chunk density**
 
-1. Place a `note_block[instrument=harp,note=1,powered=false]` (valid in `1.21.x` AND `26.x`). Cancel `NotePlayEvent`, `BlockPhysicsEvent`, and right-click `PlayerInteractEvent` + call `player.sendBlockChange(loc, data)`. Verify right-clicking or placing adjacent blocks produces ZERO sound, ZERO note particle, and ZERO visual revert.
+1. Place a `note_block[instrument=custom_head,note=1,powered=true]` (our reserved mob-head carrier pool, valid in `1.21.x` AND `26.x`). Cancel `NotePlayEvent`, `BlockPhysicsEvent`, and right-click `PlayerInteractEvent` inside Backrooms worlds + call `player.sendBlockChange(loc, data)`. Verify right-clicking or placing adjacent blocks produces ZERO sound, ZERO note particle, and ZERO visual revert, while Overworld `note_block`s remain 100% playable and vanilla!
 2. Place 64 and 128 `ItemDisplay` decals in a single `16×16` chunk; measure FPS in vanilla `1.21.11` and Sodium + Iris `1.21.11`. Set `decalTripwireThresholdPerChunk` (e.g. `64`) for when `generate.mjs` / `CarrierRegistry` prefers `minecraft:tripwire` over `ItemDisplay`.
-3. Verify `BARRIER` + `ItemDisplay` renders cleanly with zero Overworld pollution (`thinColliderBlock = "BARRIER"`, `poleColliderBlock = "BARRIER"` — NEVER override vanilla `END_ROD` [light 14 + particles], `LIGHTNING_ROD` [attracts L324 lightning + redstone], or `WAXED_COPPER_GRATE`!).
+3. Verify `BARRIER` + `ItemDisplay` renders cleanly with zero Overworld pollution (`thinColliderBlock = "BARRIER"`) AND validate narrow `4×16×4` / `6×16×6` px server-side AABB horizontal pushback (`poleColliderStrategy = "NARROW_AABB_PUSHBACK"`, `AIR` world block — zero invisible 16px `BARRIER` snagging beside poles and NEVER override vanilla `END_ROD`, `LIGHTNING_ROD`, or `WAXED_COPPER_GRATE`!).
 
 **Task Test:** `node tools/check-normal-handedness.mjs` prints unambiguous correlation sign across all 6 height-enabled PBR sets; BetterModel `3.7+` renders both test rigs alongside stacked Core pack on `1.21.11` client with zero console errors.
 
@@ -295,11 +306,11 @@ Run against `bricks`, `crate`, `concrete`, `road`, `pavement`, `floor_tiling`. R
 
 - [ ] **Step 1: Write `docs/phase-0-decisions.json` with exact empirical values (all 10 keys populated, zero `"TBD"`)**
 - [ ] **Step 2: Write `docs/phase-0-spike-report.md` summarizing measured numbers (MSPT, FPS, light readings, `worldDay` bit verification, normal correlation, BetterModel version, exact Paper build number) and embedding proof screenshots from `docs/screenshots/phase-0/`**
-- [ ] **Step 3: Validate `docs/phase-0-decisions.json` schema with Node**
+- [ ] **Step 3: Validate `docs/phase-0-decisions.json` schema with Node (strict allowlist + type check — rejects `null`, `"TBD"`, and `"|"`)**
 
 Run:
 ```powershell
-node -e "const d=JSON.parse(require('fs').readFileSync('docs/phase-0-decisions.json','utf8')); const req=['paperTarget','datapackFormat','paperLightPropagation','worldDayCrossVersion','irisCustomTextureMode','upstreamNormalHandedness','betterModelLegacySupport','thinColliderBlock','poleColliderBlock','decalTripwireThresholdPerChunk']; for(const k of req){ if(d[k]===undefined || String(d[k]).includes('|')) throw new Error('Unresolved decision: '+k); } console.log('DECISIONS_LOCKED_OK', d);"
+node -e "const d=JSON.parse(require('fs').readFileSync('docs/phase-0-decisions.json','utf8')); const enums={paperTarget:['26.4','26.3','1.21.11'],paperLightPropagation:['API_SET_BLOCK_DATA','PAPER_NMS_ENGINE'],worldDayCrossVersion:['NATIVE_WORLDDAY','FALLBACK_WORLDTIME_NON_SUNLIT'],irisCustomTextureMode:['CUSTOM_TEXTURE_GLOBAL','TEXTURE_STAGE_NAMED'],upstreamNormalHandedness:['OPENGL_PLUS_Y','DIRECTX_MINUS_Y'],betterModelLegacySupport:['NATIVE_BETTERMODEL','GENERATED_LEGACY_OVERLAY'],thinColliderBlock:['BARRIER'],poleColliderStrategy:['NARROW_AABB_PUSHBACK']}; for(const [k,allowed] of Object.entries(enums)){ const v=d[k]; if(typeof v!=='string'||v==='TBD'||v.includes('|')||!allowed.includes(v)) throw new Error('Invalid decision '+k+'='+JSON.stringify(v)); } if(!Array.isArray(d.datapackFormat)||d.datapackFormat.length!==2||!d.datapackFormat.every(n=>Number.isInteger(n)&&n>=0)) throw new Error('Invalid datapackFormat: '+JSON.stringify(d.datapackFormat)); if(!Number.isInteger(d.decalTripwireThresholdPerChunk)||d.decalTripwireThresholdPerChunk<=0) throw new Error('Invalid decalTripwireThresholdPerChunk: '+JSON.stringify(d.decalTripwireThresholdPerChunk)); console.log('DECISIONS_LOCKED_OK', d);"
 ```
 Expected: `DECISIONS_LOCKED_OK { ... }`
 

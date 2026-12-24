@@ -15,7 +15,8 @@
 - Modify: `shaderpack/shaders/deferred1.fsh` (add `#else // GL41_COMPAT` lighting branch: Iris lightmap tinted per-level — L0 warm yellow `(1.0, 0.9412, 0.3922)`, L2 cool blue `(1.0, 1.0, 1.275)`, L1 industrial `(0.612, 0.612, 0.612)`, Poolrooms `(0.6125, 0.6125, 0.8925)` — + local LabPBR specular highlight + **1-tap 2D top-down L0 ceiling/wall shadowmap occlusion** [NO SSBO `emitters[]` DDA — `bufferObject.0` is stripped in GL 4.1!] + **full dual-cone flashlight** using `transpose(mat3(gbufferPreviousModelView))`!)
 - Modify: `shaderpack/shaders/composite2.fsh` (add `#else // GL41_COMPAT` procedural animated sky-flock bird silhouettes so Infinite Field still has swooping birds with ZERO SSBO or `birdMaskImg`!)
 - Modify: `shaderpack/shaders/shaders.properties` (add Iris `profile.CINEMA`, `profile.HIGH` in Cinema pack and `profile.MEDIUM`, `profile.PERFORMANCE` in Compat pack; strip `CUSTOM_IMAGES`/`SSBO`/`COMPUTE_SHADERS`/`REVERSED_CULLING`, `voxelizeLightBlocks`, `shadow.culling = reversed`, `image.*`, `bufferObject.*`, and all `.csh` files automatically when emitting `Compat-GL41`!)
-- Modify: `shaderpack/build-shaders.mjs` (outputs `shaderpack/build/TheBack-Shaders-Cinema-GL43.zip` and `shaderpack/build/TheBack-Shaders-Compat-GL41.zip`, asserts each `< 15 MB`, asserts `Compat-GL41` contains ZERO `.csh`, ZERO `.gsh`, ZERO `bufferObject`, ZERO `image.`, ZERO `voxelizeLightBlocks`, ZERO `shadow.culling = reversed`, ZERO `#version 430`!)
+- Modify: `shaderpack/build-shaders.mjs` (emits `#version 430 core` + **`#define GL43_CINEMA`** in every shipped Cinema entry stub and `#version 410 core` + **`#define GL41_COMPAT`** in every shipped Compat entry stub so included `/program/*.glsl` files select their pack branches natively in Iris without external defines; outputs `shaderpack/build/TheBack-Shaders-Cinema-GL43.zip` and `shaderpack/build/TheBack-Shaders-Compat-GL41.zip`, asserts each `< 15 MB`, asserts `Compat-GL41` contains ZERO `.csh`, ZERO `.gsh`, ZERO `bufferObject`, ZERO `image.`, ZERO `voxelizeLightBlocks`, ZERO `shadow.culling = reversed`, ZERO `#version 430`, ZERO `GL43_CINEMA`!)
+- Modify: `tools/glsl-matrix-check.mjs` (compiles **BOTH** the source matrix AND the extracted entry stubs from `TheBack-Shaders-Cinema-GL43.zip` and `TheBack-Shaders-Compat-GL41.zip` **without injecting external `GL43_CINEMA`/`GL41_COMPAT` defines**, proving the packaged zips themselves activate the right branches and compile with `0 errors, 0 warnings`!)
 - Create: `shaderpack/test/shader-zips.test.mjs`
 
 **Interfaces:**
@@ -29,9 +30,9 @@ Assert:
 2. `Compat-GL41.zip` contains:
    - **ZERO** `.csh` files and **ZERO** `.gsh` files.
    - **ZERO** occurrences of `bufferObject.`, `image.`, `CUSTOM_IMAGES`, `SSBO`, `COMPUTE_SHADERS`, `REVERSED_CULLING`, `voxelizeLightBlocks`, `shadow.culling = reversed`, `#version 430`, `imageStore`, `atomicAdd`, `imageAtomicOr`.
-   - Every `.vsh`/`.fsh` begins with `#version 410 core`.
+   - Every `.vsh`/`.fsh` entry stub begins with `#version 410 core` followed immediately by `#define GL41_COMPAT` (and ZERO occurrences of `GL43_CINEMA`).
    - GPL-3.0 & SpacePotato/Herr Chaos/MetaOne credit header in `shaders.properties`.
-3. `Cinema-GL43.zip` contains `begin.csh`, `shadowcomp.csh`, `composite2.csh`, `image.voxelImg` (`r32ui`) & `image.birdMaskImg` (`r8`, 2 `<= 16`), `bufferObject.0` and `bufferObject.1` (indices `<= 12`), and every shader begins with `#version 430 core`.
+3. `Cinema-GL43.zip` contains `begin.csh`, `shadowcomp.csh`, `composite2.csh`, `image.voxelImg` (`r32ui`) & `image.birdMaskImg` (`r8`, 2 `<= 16`), `bufferObject.0` (`16384`) and `bufferObject.1` (`262144`, indices `<= 12`), and every `.vsh`/`.fsh`/`.csh` entry stub begins with `#version 430 core` followed immediately by `#define GL43_CINEMA`.
 4. **ZERO** legacy `gl_Vertex`, `gl_ModelViewMatrix`, `gl_MultiTexCoord0`, `ftransform`, `gl_FragColor` in EITHER zip!
 
 - [ ] **Step 2: Implement the GL 4.1 fallback branches, Iris profile presets (with `// [values]` GLSL option annotations!), and dual-zip packaging in `shaderpack/build-shaders.mjs`**
@@ -74,25 +75,25 @@ git commit -m "feat(shaders): build Compat GL4.1 pack, Iris presets, and full du
 - Create: `docs/visual-qa-matrix.md`
 - Create: `docs/screenshots/phase-6/` (real Iris `1.21.11` screenshots from BOTH `Cinema-GL43` and `Compat-GL41`, launched with `-Dshaders.debug.save=true`!)
 
-- [ ] **Step 1: Capture and verify ALL 16 mandatory real-client scenes in `Cinema-GL43` AND key scenes in `Compat-GL41`**
+- [ ] **Step 1: Capture and verify ALL 16 mandatory real-client scenes in BOTH `Cinema-GL43` AND `Compat-GL41` (`32` pack-specific captures total, matching `project.md:803-805`!)**
 
-Every row in `docs/visual-qa-matrix.md` must link a real screenshot in `docs/screenshots/phase-6/` and confirm `0` Iris errors in `logs/latest.log`:
+Every row in `docs/visual-qa-matrix.md` must have two columns — **`Cinema-GL43` (`docs/screenshots/phase-6/cinema/<file>`)** AND **`Compat-GL41` (`docs/screenshots/phase-6/compat/<file>`)** — confirming pack-specific visual correctness, live `R` reload, and `0` Iris errors in `logs/latest.log` for BOTH packs:
 1. `01-overworld-clean.png` — Overworld untouched (no VHS, no corrupted blocks)
-2. `02-level0-fluorescent-shadows.png` — Warm yellow `(1.0, 0.9412, 0.3922)` glow + crisp 3D maze-wall shadows + seamless carpet/bricks + clean VHS
+2. `02-level0-fluorescent-shadows.png` — Warm yellow `(1.0, 0.9412, 0.3922)` glow + 3D voxel shadows (`Cinema`) / 2D `vWorldPos.y >= 25.0` shadow fallback (`Compat`) + seamless carpet/bricks + clean VHS
 3. `03-level0-blackout-flashlight.png` — Blackout pitch dark + dual-cone slerped flashlight + zero wall bleed
-4. `04-level0-emergency-light.png` — Lever ON rotating red `50°` searchlights + pure red bloom
-5. `05-level0-cutscene-title.png` — Fall Cutscene Phase 3 (decomposed horizontal corridor gaze + sideways roll, clean exposure)
+4. `04-level0-emergency-light.png` — Lever ON rotating red `50°` searchlights (`Cinema`) / red emissive emergency glow (`Compat`) + pure red bloom
+5. `05-level0-cutscene-title.png` — Fall Cutscene Phase 3 (decomposed horizontal corridor gaze + Iris `cutsceneRollRad` sideways tilt, clean exposure)
 6. `06-level1-concrete-puddles-mist.png` — 8×8 seamless concrete + `20×` HDR puddles + `Y=21.75` drifting mist
 7. `07-level1-blackout-smiler-glitch.png` — Blackout + glowing Smiler + glitch distortion/pixelation
 8. `08-level2-blue-tubes-warp.png` — HDR cool blue thin tubes + `/backroomsevent warp` Z-twist corridor
 9. `09-poolrooms-noon-water-shafts.png` — Noon sky + 7×7 PCF shadows + water refraction/SSR/caustics + 150-step sun shafts
-10. `10-poolrooms-sunset-midnight.png` — Sunset orange/cyan water glow & midnight stars
-11. `11-inffield-grass-birds-fog.png` — Shell-raymarched green 3D grass + white fog + boid birds
-12. `12-level324-cones-puddles-grass.png` — 9 gas-station cones + ground haze + rust 3D grass excluding road & gas station + dry interior
-13. `13-level324-lightning-flash.png` — Lightning bolt bypassing black distance fog (`lightningBoltPosition.w > 0.5`)
-14. `14-respawn-youcantescape-static.png` — `you_cant_escape.png` RGB split + entity `StaticTimer` on player model
-15. `15-skinwalker-jumpscare.png` — `CreepyFace1` / `CreepyFace2` + flash
-16. `16-compat-gl41-level0-poolrooms.png` — `TheBack-Shaders-Compat-GL41.zip` loaded cleanly with `R` live-reload (0 errors!)
+10. `10a-poolrooms-sunset.png` — Poolrooms sunset orange sky + cyan water glow (`timeOfDay = 0.25`)
+11. `10b-poolrooms-midnight.png` — Poolrooms midnight dark sky + `stars.png` (`timeOfDay = 0.50`)
+12. `11-inffield-grass-birds-fog.png` — Shell-raymarched green 3D grass + white fog + SSBO boid birds (`Cinema`) / procedural sky-flock birds (`Compat`)
+13. `12-level324-cones-puddles-grass.png` — 9 gas-station cones + ground haze + rust 3D grass excluding road & gas station + dry interior
+14. `13-level324-lightning-flash.png` — Lightning bolt bypassing black distance fog (`lightningBoltPosition.w > 0.5`)
+15. `14-respawn-youcantescape-static.png` — `you_cant_escape.png` RGB split + entity `StaticTimer` on local player model
+16. `15-skinwalker-jumpscare.png` — `CreepyFace1` / `CreepyFace2` + flash
 
 - [ ] **Step 2: Commit Visual QA Matrix & Screenshots**
 
@@ -101,23 +102,23 @@ git add docs/visual-qa-matrix.md docs/screenshots/phase-6/
 git commit -m "docs: record verified Phase 6 Iris 1.21.11 Cinema GL4.3 and Compat GL4.1 Visual QA matrix"
 ```
 
-**Task Test:** `Test-Path docs/visual-qa-matrix.md` AND `(Get-ChildItem docs/screenshots/phase-6/*.png).Count -ge 16`.
+**Task Test:** `Test-Path docs/visual-qa-matrix.md` AND `(Get-ChildItem docs/screenshots/phase-6/cinema/*.png).Count -ge 16` AND `(Get-ChildItem docs/screenshots/phase-6/compat/*.png).Count -ge 16`.
 
 **Task Review Checklist:**
-- [ ] All 16 required screenshots are captured from real Iris `1.21.11` (zero fabricated or unverified claims!).
-- [ ] Every scene verified with zero `Iris` errors in `logs/latest.log` (`-Dshaders.debug.save=true`).
-- [ ] `R` live-reload works cleanly on both `Cinema-GL43` and `Compat-GL41`.
+- [ ] All 16 scenes are captured and verified independently for BOTH `Cinema-GL43` (`cinema/`) AND `Compat-GL41` (`compat/`) (`>= 32` real Iris `1.21.11` screenshots total, zero fabricated claims!).
+- [ ] Sunset (`10a-poolrooms-sunset.png`) and midnight (`10b-poolrooms-midnight.png`) have separate verified captures in both packs.
+- [ ] Every scene verified with zero `Iris` errors in `logs/latest.log` (`-Dshaders.debug.save=true`), and `R` live-reload works cleanly on both packs.
 
 ---
 
 ## Phase 6H Test Gate
 
-1. `node shaderpack/build-shaders.mjs && node --test shaderpack/test/*.test.mjs && pwsh -File tools/glsl-matrix-check.ps1` → exits `0` (`0 errors, 0 warnings`).
+1. `node shaderpack/build-shaders.mjs && node --test shaderpack/test/*.test.mjs && pwsh -File tools/glsl-matrix-check.ps1` → exits `0` (`0 errors, 0 warnings` across both source matrix and packaged zips).
 2. Both `TheBack-Shaders-Cinema-GL43.zip` and `TheBack-Shaders-Compat-GL41.zip` are `< 15 MB`.
-3. `(Get-ChildItem docs/screenshots/phase-6/*.png).Count -ge 16`.
+3. `(Get-ChildItem docs/screenshots/phase-6/cinema/*.png).Count -ge 16` AND `(Get-ChildItem docs/screenshots/phase-6/compat/*.png).Count -ge 16`.
 
 ## Phase 6H Review Gate
 
-- [ ] All 16 rows in `docs/visual-qa-matrix.md` are verified with real Iris `1.21.11` screenshots (`-Dshaders.debug.save=true` clean, live `R` reload clean!).
+- [ ] All 16 scenes × 2 packs (`32` cells) in `docs/visual-qa-matrix.md` are verified with real Iris `1.21.11` screenshots (`-Dshaders.debug.save=true` clean, live `R` reload clean!).
 - [ ] Zero invented CRT scanlines, tracking bars, or dark vignette active by default.
 - [ ] All 17 upstream shader bugs in `project.md` §11.6 match their exact documented ruling.

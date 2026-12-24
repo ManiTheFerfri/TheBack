@@ -76,7 +76,7 @@ class PluginBuildContractTest {
 
 - [ ] **Step 3: Generate Gradle wrapper (or verify `./gradlew`), implement slim `TheBackBootstrap.java` & `TheBackPlugin.java`, run test & `verifyJarBudget`**
 
-Run: `cd theback-plugin; ./gradlew test jar verifyJarBudget`
+Run: `Push-Location theback-plugin; try { ./gradlew test jar verifyJarBudget } finally { Pop-Location }`
 Expected: `BUILD SUCCESSFUL`, jar size `~2.8–3.5 MB` (`< 5 MB`).
 
 - [ ] **Step 4: Commit**
@@ -86,7 +86,7 @@ git add LICENSE theback-plugin/
 git commit -m "chore: scaffold GPL-3.0 TheBack Paper plugin with Java 25 Gradle build and structure bundling"
 ```
 
-**Task Test:** `cd theback-plugin; ./gradlew test jar verifyJarBudget` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test jar verifyJarBudget } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] Plugin jar is `< 5 MB` and contains zero `.png` or `.ogg` files.
@@ -150,7 +150,7 @@ Every `dimension/*.json` uses a flat void placeholder (`"type": "minecraft:flat"
 
 - [ ] **Step 3: Implement `DatapackInstaller.java` and run `DatapackSchemaTest`**
 
-Run: `cd theback-plugin; ./gradlew test --tests com.theback.datapack.DatapackSchemaTest`
+Run: `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.datapack.DatapackSchemaTest } finally { Pop-Location }`
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
@@ -160,7 +160,7 @@ git add datapack/ theback-plugin/src/main/java/com/theback/datapack/ theback-plu
 git commit -m "feat: add 1.21.11/26.x custom dimensions, biomes, and damage types datapack"
 ```
 
-**Task Test:** `cd theback-plugin; ./gradlew test --tests com.theback.datapack.DatapackSchemaTest` exits `0`.
+**Task Test:** `Push-Location theback-plugin; try { ./gradlew test --tests com.theback.datapack.DatapackSchemaTest } finally { Pop-Location }` exits `0`.
 
 **Task Review Checklist:**
 - [ ] ZERO `dimension_type` files contain `"fixed_time"` or `"has_fixed_time": true`.
@@ -190,7 +190,7 @@ Run:
 ```powershell
 New-Item -ItemType Directory -Force resourcepack/test | Out-Null
 Set-Content resourcepack/package.json '{"name":"theback-resourcepack","private":true,"type":"module","dependencies":{"archiver":"^7.0.1","pngjs":"^7.0.0"}}'
-cd resourcepack; npm install
+Push-Location resourcepack; try { npm install } finally { Pop-Location }
 ```
 *(If npm times out, run `npm install --proxy http://127.0.0.1:10808`.)*
 
@@ -201,9 +201,7 @@ Assert against `resourcepack/carrier-manifest.json`:
 2. `drawing_marker` has `carrierType === "WORLDGEN_MARKER"` and `runtimeStateCount === 0`.
 3. Total runtime visual states across the other 73 blocks === **`333`** (or exact deduplicated count with explicit `dedupOf` aliases for `thin_fluorescent_light` and `one_sided_shelf` `stuff=5` excluded because `ModBlocks.ONE_SIDED_SHELF` uses `DoubleSidedShelfBlock` `0..4`).
 4. **Zero duplicate carrier states** across all `note_block` and waxed copper allocations.
-5. **FORBIDDEN INSTRUMENT CHECK:** Every `note_block` carrier instrument MUST be in the exact 23-element `1.21.x`-common allowlist:
-   `["harp","basedrum","snare","hat","bass","flute","bell","guitar","chime","xylophone","iron_xylophone","cow_bell","didgeridoo","bit","banjo","pling","zombie","skeleton","creeper","dragon","wither_skeleton","piglin","custom_head"]`
-   — **ZERO** `trumpet`, `trumpet_exposed`, `trumpet_weathered`, `trumpet_oxidized`!
+5. **FORBIDDEN INSTRUMENT & OVERWORLD-SAFE NOTE_BLOCK CHECK:** Every `note_block` carrier MUST use ONLY the 5 rarest mob-head instruments common to `1.21.x` and `26.x` (`["custom_head","wither_skeleton","dragon","piglin","creeper"]`), strictly `powered === "true"`, and strictly `note ∈ [1..24]` (NEVER `note === "0"`, NEVER `powered === "false"`, NEVER melodic instruments `harp`..`pling`, and **ZERO** `trumpet*` instruments!). Because vanilla `assets/minecraft/blockstates/note_block.json` applies globally across dimensions, reserving `powered=true, note>=1` on mob-head instruments guarantees 100% of freshly placed and melodic Overworld note blocks retain vanilla rendering!
 6. **ZERO OVERWORLD POLLUTION CHECK:** No carrier block is any of `barrel`, `diorite_stairs`, `iron_bars`, `sea_lantern`, `white_concrete`, `red_carpet`, `green_carpet`, `oak_planks`, `stone`, `dirt`, `glass`.
 7. Every one of the 10 PBR blocks has exact `(enableHeight, depthMultiplier, zoom, resolution)` matching `SPBRevampedClient.java:181-192`.
 8. Every `mc_Entity` ID matches the master table in `docs/plans/PLAN.md` §Shared Contracts (B) with zero collisions (e.g., `pool_sky = 15`, `ceiling_light = 16`, `pool_tiles = 18`, `emergency_light(red=true) = 19`, `emergency_light(red=false) = 20`, `plastic = 22`, `floor_tiling = 26`, `fluorescent_light(on) = 100`, `fluorescent_light(off/blackout) = 101`, `carpet = 200`, `ceiling_tile = 201`, `concrete11 = 202`, `bricks = 203`, `wooden_crate = 204`, `road = 205`, `pavement = 206`).
@@ -211,7 +209,7 @@ Assert against `resourcepack/carrier-manifest.json`:
 - [ ] **Step 3: Implement `resourcepack/build-manifest.mjs`**
 
 Deterministic allocation rules inside `build-manifest.mjs`:
-- **Category A (23 full cubes, 25 states)** + **Category B (`wooden_crate`, 1 state)** + **Category D full-cube lights (`fluorescent_light` [2], `ceiling_light` [1], `emergency_light` [24] = 27 states)** = **53 `note_block` states** total (allocated sequentially starting from `instrument="harp", note=0, powered=false`, strictly within the 23 common instruments — `53` used out of `1,150`!).
+- **Category A (23 full cubes, 25 states)** + **Category B (`wooden_crate`, 1 state)** + **Category D full-cube lights (`fluorescent_light` [2], `ceiling_light` [1], `emergency_light` [24] = 27 states)** = **53 `note_block` states** total, allocated sequentially strictly from **`powered="true"`, `note ∈ [1..24]` on the 5 rarest mob-head instruments (`custom_head`, `wither_skeleton`, `dragon`, `piglin`, `creeper` = `120` states; `53` used out of `120`)** — leaving ALL `powered=false`, ALL `note=0` (even on mob-head blocks!), and ALL 16 melodic Overworld instruments (`harp`..`pling`) 100% vanilla!
   - Notice `fluorescent_light` has 3 boolean properties (`on, copy, blackout`) → 8 NBT combinations, mapped cleanly onto **2** runtime visual states: `lit` (`on=true && blackout=false`, `mc_Entity=100`, emissive `_s` alpha `< 255`) and `unlit` (`on=false || blackout=true`, `mc_Entity=101`, non-emissive `_s` alpha `255`). Record the exact NBT-property-to-visual-state map right inside `carrier-manifest.json` so `PaletteTranslator` (Phase 2) is 100% data-driven!
 - **Category C (`pool_sky`, 1 state):** `minecraft:tinted_glass` (`mc_Entity=15`).
 - **Category D non-full lights (`thin_fluorescent_light` [24 vis], `tiny_fluorescent_light` [2 vis]):** `DISPLAY_WITH_COLLIDER` (`BARRIER` collider + leased `minecraft:light` in adjacent air / self when non-solid; models rotated per `facing`/`face` with lit vs unlit emissive `_s`!).
@@ -220,7 +218,7 @@ Deterministic allocation rules inside `build-manifest.mjs`:
   - `slope` → `minecraft:waxed_weathered_cut_copper_stairs` (preserves `facing`, `half`, `waterlogged`; ignores vanilla `shape` by pointing all `shape` variants to the exact rotated Blockbench `slope.json` model!).
 - **Category F (17 colliding non-full blocks):**
   - `new_stairs` → `minecraft:waxed_exposed_cut_copper_stairs` (maps `facing` with the **exact N/S & E/W opposite swap** from `NewStairs.java:56-65` so stairs physically climb in the exact upstream direction!).
-  - `power_pole`, `power_pole_top`, `pole` → `DISPLAY_WITH_COLLIDER` using `poleColliderBlock` from `docs/phase-0-decisions.json` (`power_pole` uses a smooth 32-sided cylinder model replacing `warp_solid.fsh` raymarched cylinder SDF!).
+  - `power_pole`, `power_pole_top`, `pole` → `DISPLAY_WITH_COLLIDER` with **`collider = "NARROW_AABB"`** (`narrowHalfWidth = 0.1875` [`6×16×6` px] for `power_pole`/`power_pole_top`, `0.125` [`4×16×4` px] for `pole`; honors `poleColliderStrategy = "NARROW_AABB_PUSHBACK"` from `docs/phase-0-decisions.json` — world block remains `AIR` and Phase 2's `NarrowPoleCollisionListener` enforces exact narrow horizontal collision without full-block `BARRIER` snagging; `power_pole` uses a smooth 32-sided cylinder model replacing `warp_solid.fsh` raymarched cylinder SDF!).
   - Remaining 13 (`chain_fence`, `pipe`, `pipe_middle`, `big_pipe`, `big_pipe_middle`, `pipe_corner`, `pool_tile_wall`, `red_metal_casing`, `pillar`, `lamp`, `window`, `double_sided_shelf`, `one_sided_shelf`) → `DISPLAY_WITH_COLLIDER` (`BARRIER` for full/14px shelves/pillars/pipes/lamps; `thinColliderBlock` for `chain_fence`, `window`, `red_metal_casing`). Store exact `VoxelShape` pixel bounds, sound group, and LabPBR glossy reflection strength (`pillar=1`, `red_metal_casing=10`, `window=1`).
 - **Category G (24 non-colliding blocks, 135 states):** `DISPLAY_NONCOLLIDING` (with optional `tripwire` carrier pool pre-reserved for chunks exceeding `decalTripwireThresholdPerChunk`).
 - **Category H (`drawing_marker`):** `WORLDGEN_MARKER` (0 runtime states).
@@ -347,12 +345,12 @@ Assert:
    - `v1_21_9_plus`: `min_format: [69, 0]`, `max_format: [120, 0]` (headroom past `26.4.1`'s `104.0`!) + GPL-3.0/SpacePotato credit in description.
    - `v1_21_4_to_8`: `pack_format: 64`, `supported_formats: [46, 64]`.
    - `Legacy`: `pack_format: 34`, `supported_formats: [34, 42]`.
-3. `assets/theback/sounds.json` has all **65** upstream keys, `light_blink` has **8 unique entries** (zero `light_blink8` duplicates!), and `assets/minecraft/sounds.json` silences ONLY `block.wood.step` and `block.copper.step` (with `"replace": true, "sounds": [{"name": "theback:silence", "volume": 0.0}]`) for Overworld-safe footsteps on `note_block` and waxed-copper carriers!
+3. `assets/theback/sounds.json` has all **65** upstream keys PLUS two unmuted Overworld replay events — **`theback:vanilla_wood_step`** (referencing vanilla `minecraft:step/wood1..6`) and **`theback:vanilla_copper_step`** (referencing vanilla `minecraft:block/copper/step1..6`) — `light_blink` has **8 unique entries** (zero `light_blink8` duplicates!), and `assets/minecraft/sounds.json` silences ONLY `block.wood.step` and `block.copper.step` (with `"replace": true, "sounds": [{"name": "theback:silence", "volume": 0.0}]`) so Backrooms floors never double-play while Phase 4's `FootstepManager` replays the audible `theback:vanilla_wood_step` / `theback:vanilla_copper_step` events in the Overworld!
 4. `resourcepack/sound-durations.json` has positive `durationMs > 0` for all 15 looping ambience tracks (`ambience`, `water_pipe`, `gas_pipe`, `level2_warp_creaking_loop`, `poolrooms_ambience_noon`, `poolrooms_ambience_sunset`, `smiler_laugh`, `smiler_glitch`, `infinite_grass_ambience`, `wind_tunnel_ambience`, `fluorescent_light`, `fluorescent_light2`, `emergency_light_alarm`, `skinwalker_chase`, `falling`).
 5. `v1_21_9_plus` & `v1_21_4_to_8` contain standalone **`assets/theback/items/*.json`** referenced via `DataComponentTypes.ITEM_MODEL` (`theback:flashlight_off`, `theback:flashlight_on`, `theback:backshroom`, `theback:canned_food`, all 30 `theback:smiler_{1..3}_a{01..10}`, plus all `theback:prop/*` `ItemDisplay` models) — ZERO collision with `assets/minecraft/items/*`!
 6. `Legacy` contains `assets/minecraft/models/item/{carrot_on_a_stick,warped_fungus_on_a_stick,paper,mushroom_stew,cooked_beef}.json` with matching `custom_model_data` `overrides` (sorted ascending by `custom_model_data` from `carrier-manifest.json`'s `"items"` table, strictly `< 50000`!).
 7. `assets/theback/font/overlays.json` defines exact private-use Unicode glyphs (`\uE000` black screen, `\uE001` `you_cant_escape`, `\uE002` `creepy_face1`, `\uE003` `creepy_face2`, `\uE010..\uE020` 17-step stamina gauge frames).
-8. `assets/minecraft/blockstates/note_block.json` maps the **53 allocated custom states** to their `theback:block/*` models AND maps **all remaining unallocated `(instrument, note, powered)` states** cleanly to **`minecraft:block/note_block`** (so Overworld `note_block`s NEVER turn into purple-black missing textures!), with ZERO `trumpet*` instruments allocated to custom blocks (in `v1_21_9_plus`, map `trumpet*` states to `minecraft:block/note_block` as well so `26.1+` copper note blocks in the Overworld render vanilla!).
+8. `assets/minecraft/blockstates/note_block.json` maps ONLY the **53 allocated `powered=true, note∈[1..24]` mob-head states** (`custom_head`, `wither_skeleton`, `dragon`, `piglin`, `creeper`) to their `theback:block/*` models AND maps **every other `(instrument, note, powered)` state** (including 100% of `powered=false`, `note=0`, all 16 melodic instruments, and `26.1+` `trumpet*` instruments in `v1_21_9_plus`) cleanly to **`minecraft:block/note_block`** — preserving vanilla Overworld note-block visuals and preventing missing-texture cubes!
 
 - [ ] **Step 2: Implement `resourcepack/ogg-duration.mjs`**
 
@@ -369,7 +367,7 @@ Pure Node Ogg Vorbis parser (~45 lines):
 4. Generate custom item definitions:
    - `1.21.4+` (`v1_21_9_plus` & `v1_21_4_to_8`): standalone `assets/theback/items/*.json` referenced directly via `DataComponentTypes.ITEM_MODEL` (`theback:flashlight_off`, `theback:flashlight_on`, `theback:backshroom`, `theback:canned_food`, `theback:prop/<id>`, `theback:smiler_<v>_a<f>`) — ZERO collision with vanilla items or BetterModel!
    - `Legacy` (`1.21.0–1.21.3`): `assets/minecraft/models/item/{carrot_on_a_stick,warped_fungus_on_a_stick,paper,mushroom_stew,cooked_beef}.json` with sorted `custom_model_data` overrides matching the deterministic CMD IDs stored in `carrier-manifest.json` (`1000..1999`, leaving `>= 50000` exclusively for BetterModel!).
-5. Copy all 143 `.ogg` files into `assets/theback/sounds/` (keeping the 4 unused `.ogg`s out of the zip or documented — copy all 139 referenced `.ogg`s, log the 4 upstream-unreferenced `.ogg`s cleanly), rewrite `sounds.json` with deduplicated `light_blink8`, compute `resourcepack/sound-durations.json`, copy `lang/en_us.json` remapped to `theback` + exact death messages (`death.attack.acid`, `death.attack.smiler`, `death.attack.skin_walker`).
+5. Copy all 143 `.ogg` files into `assets/theback/sounds/` (keeping the 4 unused `.ogg`s out of the zip or documented — copy all 139 referenced `.ogg`s, log the 4 upstream-unreferenced `.ogg`s cleanly), rewrite `assets/theback/sounds.json` with deduplicated `light_blink8` PLUS the two unmuted Overworld replay events (`vanilla_wood_step` → `minecraft:step/wood1..6`, `vanilla_copper_step` → `minecraft:block/copper/step1..6`), compute `resourcepack/sound-durations.json`, copy `lang/en_us.json` remapped to `theback` + exact death messages (`death.attack.acid`, `death.attack.smiler`, `death.attack.skin_walker`).
 6. Build all 3 zips (`zlib: { level: 6 }`) and write `checksums.json` with SHA-1 hashes.
 
 - [ ] **Step 4: Run generator and test**
@@ -384,7 +382,7 @@ git add resourcepack/ogg-duration.mjs resourcepack/generate.mjs resourcepack/tes
 git commit -m "feat: build multi-version 1:1 resource pack pipeline with font overlays and Ogg duration index"
 ```
 
-**Task Test:** `node --test resourcepack/test/resourcepack.test.mjs` exits `0` AND `cd theback-plugin; ./gradlew test jar verifyJarBudget` still passes with `carrier-manifest.json` + `sound-durations.json` bundled (`< 5 MB`).
+**Task Test:** `node --test resourcepack/test/resourcepack.test.mjs` exits `0` AND `Push-Location theback-plugin; try { ./gradlew test jar verifyJarBudget } finally { Pop-Location }` still passes with `carrier-manifest.json` + `sound-durations.json` bundled (`< 5 MB`).
 
 **Task Review Checklist:**
 - [ ] All 3 zips are `<= 150 MB` and have exact `pack.mcmeta` ranges (`[69,0]..[120,0]`, `[46,64]`, `[34,42]`).
@@ -429,7 +427,7 @@ Expected: PASS.
 
 - [ ] **Step 3: Implement `resourcepack/build-bettermodel-legacy.mjs` (if `GENERATED_LEGACY_OVERLAY`)**
 
-Reads BetterModel's generated `1.21.4+` output zip (`assets/theback_models/items/*.json`) and emits `resourcepack/build/BetterModel-Legacy.zip` (`pack_format: 34`, `supported_formats: [34, 42]`, mapping `theback_models` models into `leather_horse_armor.json` CMD `>= 50000` overrides).
+Reads BetterModel's generated `1.21.4+` output zip (`models/build/TheBack-BetterModel-Pack.zip`, produced reproducibly by Phase 8's `models/export-bettermodel-pack.{ps1,sh}`, containing `assets/theback_models/items/*.json`) and emits `resourcepack/build/BetterModel-Legacy.zip` (`pack_format: 34`, `supported_formats: [34, 42]`, mapping `theback_models` models into `leather_horse_armor.json` CMD `>= 50000` overrides).
 
 - [ ] **Step 4: Commit**
 
@@ -451,7 +449,7 @@ git commit -m "feat: add deterministic BetterModel .bbmodel builder for SkinWalk
 
 Run all checks in one chain:
 ```powershell
-node resourcepack/build-manifest.mjs && node resourcepack/pack-pbr.mjs && node resourcepack/generate.mjs && node models/build-bbmodels.mjs && node --test resourcepack/test/*.test.mjs models/test/*.test.mjs && cd theback-plugin && ./gradlew test jar verifyJarBudget
+node resourcepack/build-manifest.mjs && node resourcepack/pack-pbr.mjs && node resourcepack/generate.mjs && node models/build-bbmodels.mjs && node --test resourcepack/test/*.test.mjs models/test/*.test.mjs && Push-Location theback-plugin; try { ./gradlew test jar verifyJarBudget } finally { Pop-Location }
 ```
 Expected: ALL unit tests PASS, plugin jar `< 5 MB`, all 3 Core RP zips `<= 150 MB`, zero warnings/errors.
 
