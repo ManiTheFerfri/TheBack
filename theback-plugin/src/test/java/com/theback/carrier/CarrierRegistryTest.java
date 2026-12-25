@@ -119,6 +119,22 @@ class CarrierRegistryTest {
                 registry.resolveStateId("spb-revamped:big_pipe", Map.of("facing", "up"))
         );
 
+        // omitted on/copy/blackout default to upstream on=true, copy=false, blackout=false
+        assertEquals(lit, registry.resolveStateId("spb-revamped:fluorescent_light", Map.of()));
+        assertEquals(tinyLit, registry.resolveStateId("spb-revamped:tiny_fluorescent_light", Map.of()));
+        assertEquals(thinEastLit, registry.resolveStateId("spb-revamped:thin_fluorescent_light",
+                Map.of("face", "ceiling", "facing", "east")));
+        assertEquals(thinUpAlias, registry.resolveStateId("spb-revamped:thin_fluorescent_light",
+                Map.of("face", "ceiling", "facing", "up")));
+
+        // emergency_light defaults red_light=false when omitted (face/facing still required)
+        int emergWhite = registry.resolveStateId("spb-revamped:emergency_light",
+                Map.of("face", "wall", "facing", "north", "red_light", "false"));
+        assertEquals(emergWhite, registry.resolveStateId("spb-revamped:emergency_light",
+                Map.of("face", "wall", "facing", "north")));
+        assertThrows(IllegalArgumentException.class,
+                () -> registry.resolveStateId("spb-revamped:emergency_light", Map.of()));
+
         // waterlogged ignored for visual stateId resolution
         assertEquals(
                 registry.resolveStateId("spb-revamped:concrete9slab", Map.of("type", "bottom")),

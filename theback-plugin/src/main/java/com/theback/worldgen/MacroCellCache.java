@@ -1,0 +1,62 @@
+package com.theback.worldgen;
+
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.LoadingCache;
+
+import java.time.Duration;
+import java.util.Objects;
+import java.util.function.Function;
+
+/**
+ * Single-flight Caffeine cache of generated {@link VirtualStructureWorld} macro cells.
+ * Concurrent callers requesting the same {@link MacroCellKey} share a single computation.
+ */
+public final class MacroCellCache {
+    private final LoadingCache<MacroCellKey, VirtualStructureWorld> cache;
+
+    public MacroCellCache(
+            int maxSize,
+            int expireMinutes,
+            Function<MacroCellKey, VirtualStructureWorld> loader
+    ) {
+        if (maxSize <= 0) {
+            throw new IllegalArgumentException("maxSize must be > 0, got " + maxSize);
+        }
+        if (expireMinutes <= 0) {
+            throw new IllegalArgumentException("expireMinutes must be > 0, got " + expireMinutes);
+        }
+        Objects.requireNonNull(loader, "loader");
+
+        this.cache = Caffeine.newBuilder()
+                .maximumSize(maxSize)
+                .expireAfterAccess(Duration.ofMinutes(expireMinutes))
+                .build(loader::apply);
+    }
+
+    public VirtualStructureWorld get(MacroCellKey key) {
+        Objects.requireNonNull(key, "key");
+        return cache.get(key);
+    }
+
+    public VirtualStructureWorld get(String levelId, int mx, int mz) {
+        return get(new MacroCellKey(levelId, mx, mz));
+    }
+
+    public VirtualStructureWorld getIfPresent(MacroCellKey key) {
+        Objects.requireNonNull(key, "key");
+        return cache.getIfPresent(key);
+    }
+
+    public void invalidate(MacroCellKey key) {
+        Objects.requireNonNull(key, "key");
+        cache.invalidate(key);
+    }
+
+    public void invalidateAll() {
+        cache.invalidateAll();
+    }
+
+    public long estimatedSize() {
+        return cache.estimatedSize();
+    }
+}

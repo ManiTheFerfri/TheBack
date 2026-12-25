@@ -294,10 +294,20 @@ public final class CarrierRegistry {
             return exact;
         }
 
+        // Upstream EmergencyLightBlock defaults red_light=false (keep face/facing required)
+        if ("spb-revamped:emergency_light".equals(upstreamBlockId) && !cleaned.containsKey("red_light")) {
+            Map<String, String> withDefault = new TreeMap<>(cleaned);
+            withDefault.put("red_light", "false");
+            Integer resolved = propMap.get(formatSortedProps(withDefault));
+            if (resolved != null) {
+                return resolved;
+            }
+        }
+
         // Handle nbtRules (fluorescent_light, tiny_fluorescent_light, thin_fluorescent_light)
         Map<String, String> nbtRules = nbtRuleVisualByBlock.get(upstreamBlockId);
         if (nbtRules != null) {
-            String on = cleaned.getOrDefault("on", "false");
+            String on = cleaned.getOrDefault("on", "true");
             String copy = cleaned.getOrDefault("copy", "false");
             String blackout = cleaned.getOrDefault("blackout", "false");
             String nbtKey = "blackout=" + blackout + ",copy=" + copy + ",on=" + on;
