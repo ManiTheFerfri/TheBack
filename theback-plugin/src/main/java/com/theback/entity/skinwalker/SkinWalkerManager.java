@@ -22,6 +22,7 @@ import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameMode;
 import org.bukkit.Input;
 import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
 import org.bukkit.SoundCategory;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
@@ -38,9 +39,12 @@ import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInputEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.world.WorldUnloadEvent;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.BoundingBox;
@@ -68,6 +72,7 @@ import java.util.random.RandomGenerator;
  */
 public final class SkinWalkerManager implements Listener {
     public static final String BETTER_MODEL_PLUGIN = "BetterModel";
+    public static final NamespacedKey PREV_GAMEMODE_KEY = new NamespacedKey("theback", "skinwalker_prev_gamemode");
 
     private static final Key OVERLAYS_FONT = Key.key("theback", "overlays");
     private static final Component JUMPSCARE_BLACK_TITLE = Component.text("\uE000").font(OVERLAYS_FONT);
@@ -98,6 +103,7 @@ public final class SkinWalkerManager implements Listener {
     private SkinWalkerAi activeAi;
     private boolean done;
     private boolean releaseDispatched;
+    private boolean restoringCamera;
     private boolean alteredLevel0Lights;
     private int lastPushedOverlay = SkinWalkerState.OVERLAY_NONE;
 
@@ -433,6 +439,13 @@ public final class SkinWalkerManager implements Listener {
 
         UUID targetUuid = target.getUniqueId();
         SkinWalkerRig rig = createRig(husk, target, targetUuid);
+        if (rig == SkinWalkerRig.NOOP) {
+            if (husk.isValid()) {
+                husk.remove();
+            }
+            this.logger.warning("BetterModel unavailable or SkinWalker rig failed to attach; capture aborted");
+            return false;
+        }
         this.state.resetForNewCapture(targetUuid, Math.max(1, world.getPlayers().size()));
         this.activeEntity = husk;
         this.activeAi = new SkinWalkerAi(husk, this.state, rig, this.visibilityTracker, this.svcBridge, this.random);
@@ -449,6 +462,7 @@ public final class SkinWalkerManager implements Listener {
         pushOverlay(target, SkinWalkerState.OVERLAY_JUMPSCARE_BLACK);
 
         this.svcBridge.setMuted(targetUuid, true);
+        target.getPersistentDataContainer().set(PREV_GAMEMODE_KEY, PersistentDataType.STRING, this.prevGameMode.name());
         target.setGameMode(GameMode.SPECTATOR);
         target.setSpectatorTarget(husk);
         return true;
@@ -620,9 +634,15 @@ public final class SkinWalkerManager implements Listener {
         }
         pushOverlay(player, SkinWalkerState.OVERLAY_NONE);
         if (player.getSpectatorTarget() != null) {
-            player.setSpectatorTarget(null);
+            this.restoringCamera = true;
+            try {
+                player.setSpectatorTarget(null);
+            } finally {
+                this.restoringCamera = false;
+            }
         }
         GameMode restoreMode = this.prevGameMode != null ? this.prevGameMode : GameMode.SURVIVAL;
+        player.getPersistentDataContainer().remove(PREV_GAMEMODE_KEY);
         player.setGameMode(restoreMode);
         if (playReleaseSound) {
             player.playSound(player.getLocation(), SkinWalkerState.SOUND_RELEASE, SoundCategory.HOSTILE, 1.0f, 1.0f);
@@ -833,6 +853,9 @@ public final class SkinWalkerManager implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onStopSpectating(PlayerStopSpectatingEntityEvent event) {
+        if (this.restoringCamera) {
+            return;
+        }
         Player player = event.getPlayer();
         if (!isPlayerCaptured(player.getUniqueId()) || this.state.isBeginRelease() || player.isDead()) {
             return;
@@ -886,6 +909,35 @@ public final class SkinWalkerManager implements Listener {
         }
         event.setCancelled(true);
         recordAttemptAndSend(player, SkinWalkerState.AttemptType.INVENTORY);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        Player player = event.getPlayer();
+        if (player.getUniqueId().equals(this.capturedPlayerUuid)) {
+            return;
+        }
+        PersistentDataContainer pdc = player.getPersistentDataContainer();
+        String savedModeName = pdc.get(PREV_GAMEMODE_KEY, PersistentDataType.STRING);
+        if (savedModeName == null) {
+            return;
+        }
+        GameMode restoreMode;
+        try {
+            restoreMode = GameMode.valueOf(savedModeName);
+        } catch (IllegalArgumentException ex) {
+            restoreMode = GameMode.SURVIVAL;
+        }
+        if (player.getSpectatorTarget() != null) {
+            this.restoringCamera = true;
+            try {
+                player.setSpectatorTarget(null);
+            } finally {
+                this.restoringCamera = false;
+            }
+        }
+        player.setGameMode(restoreMode);
+        pdc.remove(PREV_GAMEMODE_KEY);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

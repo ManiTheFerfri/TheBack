@@ -281,6 +281,40 @@ class WalkerPhysicsTest {
         assertEquals(idle.z + WalkerPhysics.STEP_IN_FRONT * scale, walking.z, EPS);
     }
 
+    @Test
+    void initialPitchMatchesIdentityRotationAndHipOffsetsDifferFromRestOffsets() {
+        WalkerPhysics physics = new WalkerPhysics();
+        assertEquals(0.0, physics.getYawDeg(), EPS);
+        assertEquals(-90.0, physics.getPitchDeg(), EPS);
+        assertEquals(0.0, physics.getRollDeg(), EPS);
+
+        Quaternionf initialRoot = WalkerPhysics.computeRootBoneQuaternion(
+                (float) physics.getYawDeg(),
+                (float) physics.getPitchDeg(),
+                (float) physics.getRollDeg()
+        );
+        assertEquals(0.0f, initialRoot.x, 1.0e-6f);
+        assertEquals(0.0f, initialRoot.y, 1.0e-6f);
+        assertEquals(0.0f, initialRoot.z, 1.0e-6f);
+        assertEquals(1.0f, initialRoot.w, 1.0e-6f);
+
+        List<Vector3d> hips = WalkerPhysics.getLegHipOffsets();
+        assertEquals(6, hips.size());
+        assertVectorEquals(new Vector3d(0.15625, 0.4375, 0.296875), hips.get(0));
+        assertVectorEquals(new Vector3d(-0.15625, 0.4375, 0.296875), hips.get(1));
+        assertVectorEquals(new Vector3d(0.21875, 0.4375, 0.046875), hips.get(2));
+        assertVectorEquals(new Vector3d(-0.21875, 0.4375, 0.046875), hips.get(3));
+        assertVectorEquals(new Vector3d(0.15625, 0.4375, -0.265625), hips.get(4));
+        assertVectorEquals(new Vector3d(-0.15625, 0.4375, -0.265625), hips.get(5));
+
+        for (int i = 0; i < WalkerPhysics.LEG_COUNT; i++) {
+            Vector3d hip = WalkerPhysics.getLegHipOffset(i);
+            Vector3d rest = WalkerPhysics.getLegRestOffset(i);
+            assertTrue(hip.distanceSquared(rest) > 1.0,
+                    "Expected hip offset " + hip + " to be distinct from foot rest offset " + rest);
+        }
+    }
+
     private static void assertVectorEquals(Vector3d expected, Vector3d actual) {
         assertEquals(expected.x, actual.x, EPS, "x mismatch: expected " + expected + " actual " + actual);
         assertEquals(expected.y, actual.y, EPS, "y mismatch: expected " + expected + " actual " + actual);

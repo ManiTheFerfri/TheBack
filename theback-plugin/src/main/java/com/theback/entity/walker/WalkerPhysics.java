@@ -56,6 +56,17 @@ public final class WalkerPhysics {
             new Vector3d(-3.875, 0.0, -3.875)
     );
 
+    // Exact base_leg1..base_leg6 pivots from models/walker.bbmodel converted via invertXZ() / 16.0
+    // into entity-local coords (+Z forward, +X left — matching LEG_REST_OFFSETS and BetterModel).
+    private static final List<Vector3d> LEG_HIP_OFFSETS = List.of(
+            new Vector3d(0.15625, 0.4375, 0.296875),   // base_leg1: [-2.5, 7, -4.75]
+            new Vector3d(-0.15625, 0.4375, 0.296875),  // base_leg2: [2.5, 7, -4.75]
+            new Vector3d(0.21875, 0.4375, 0.046875),   // base_leg3: [-3.5, 7, -0.75]
+            new Vector3d(-0.21875, 0.4375, 0.046875),  // base_leg4: [3.5, 7, -0.75]
+            new Vector3d(0.15625, 0.4375, -0.265625),  // base_leg5: [-2.5, 7, 4.25]
+            new Vector3d(-0.15625, 0.4375, -0.265625)  // base_leg6: [2.5, 7, 4.25]
+    );
+
     private static final double[][] LEG_SEGMENT_LENGTHS = {
             {0.7, 0.93, 1.98, 1.92, 2.0},
             {0.7, 0.93, 1.98, 1.92, 2.0},
@@ -70,6 +81,13 @@ public final class WalkerPhysics {
     private double yawDeg;
     private double pitchDeg;
     private double rollDeg;
+
+    public WalkerPhysics() {
+        Vector3d initialYpr = computeYawPitchRollDeg(0.0, 0.0, 0.0);
+        this.yawDeg = initialYpr.x;
+        this.pitchDeg = initialYpr.y;
+        this.rollDeg = initialYpr.z;
+    }
 
     /**
      * Abstraction over world block raycasting returning the hit position if a collider was hit.
@@ -142,6 +160,18 @@ public final class WalkerPhysics {
 
     public static Vector3d getLegRestOffset(int legIndex0Based) {
         return new Vector3d(LEG_REST_OFFSETS.get(legIndex0Based));
+    }
+
+    public static List<Vector3d> getLegHipOffsets() {
+        List<Vector3d> copy = new ArrayList<>(LEG_HIP_OFFSETS.size());
+        for (Vector3d offset : LEG_HIP_OFFSETS) {
+            copy.add(new Vector3d(offset));
+        }
+        return Collections.unmodifiableList(copy);
+    }
+
+    public static Vector3d getLegHipOffset(int legIndex0Based) {
+        return new Vector3d(LEG_HIP_OFFSETS.get(legIndex0Based));
     }
 
     public static double[] getLegSegmentLengths(int legIndex0Based) {

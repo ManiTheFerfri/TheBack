@@ -136,6 +136,7 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
         speakingTimeMap.keySet().retainAll(onlineIds);
         lastSpokeMsMap.keySet().retainAll(onlineIds);
         accumulators.keySet().retainAll(onlineIds);
+        mutedFlags.keySet().retainAll(onlineIds);
         for (UUID key : decoders.keySet()) {
             if (!onlineIds.contains(key)) {
                 removePlayerDecoder(key);
@@ -146,13 +147,28 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
     private void onServerStart(VoicechatServerStartedEvent event) {
         this.shuttingDown = false;
         this.serverApi = event.getVoicechat();
+        if (this.flagRefreshTask == null && plugin.isEnabled()) {
+            if (Bukkit.isPrimaryThread()) {
+                startFlagRefreshTask();
+            } else {
+                try {
+                    Bukkit.getScheduler().runTask(plugin, () -> {
+                        if (!shuttingDown && this.flagRefreshTask == null && plugin.isEnabled()) {
+                            startFlagRefreshTask();
+                        }
+                    });
+                } catch (IllegalPluginAccessException ignored) {
+                    // Plugin disabled concurrently between check and schedule.
+                }
+            }
+        }
     }
 
     private void onServerStop(VoicechatServerStoppedEvent event) {
         this.shuttingDown = true;
         this.serverApi = null;
         stopFlagRefreshTask();
-        closeAll();
+        closeAll(false);
     }
 
     private void onPlayerDisconnect(PlayerDisconnectedEvent event) {
@@ -164,7 +180,6 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
         removePlayerDecoder(uuid);
         accumulators.remove(uuid);
         clipBuffer.removePlayer(uuid);
-        mutedFlags.remove(uuid);
         allowCaptureFlags.remove(uuid);
         speakingTimeMap.remove(uuid);
         lastSpokeMsMap.remove(uuid);
@@ -419,6 +434,10 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
      * Stops all active audio players, closes all Opus codecs, and clears transient voice state.
      */
     public void closeAll() {
+        closeAll(true);
+    }
+
+    private void closeAll(boolean clearMutes) {
         for (UUID key : activePlaybacks.keySet()) {
             stopChannel(key);
         }
@@ -429,7 +448,9 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
         clipBuffer.clear();
         speakingTimeMap.clear();
         lastSpokeMsMap.clear();
-        mutedFlags.clear();
+        if (clearMutes) {
+            mutedFlags.clear();
+        }
         allowCaptureFlags.clear();
     }
 

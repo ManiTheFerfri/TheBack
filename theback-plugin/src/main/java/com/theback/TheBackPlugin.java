@@ -554,6 +554,7 @@ public final class TheBackPlugin extends JavaPlugin {
         }
         if (svcBridge != null) {
             svcBridge.shutdown();
+            svcBridge.clearDesiredMutes();
         }
         if (deathAndVoidListener != null) {
             deathAndVoidListener.cleanupAll();

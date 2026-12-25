@@ -4,6 +4,7 @@ import org.bukkit.Location;
 
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -67,17 +68,36 @@ public interface SvcBridge {
 
     final class DelegatingSvcBridge implements SvcBridge {
         private final AtomicReference<SvcBridge> delegate = new AtomicReference<>(NOOP);
+        private final ConcurrentHashMap<UUID, Boolean> desiredMutes = new ConcurrentHashMap<>();
+        private final Object muteLock = new Object();
 
         public void setDelegate(SvcBridge delegate) {
             Objects.requireNonNull(delegate, "delegate");
             if (delegate == this) {
                 throw new IllegalArgumentException("DelegatingSvcBridge cannot delegate to itself");
             }
-            this.delegate.set(delegate);
+            synchronized (muteLock) {
+                this.delegate.set(delegate);
+                if (delegate != NOOP) {
+                    desiredMutes.forEach((playerId, muted) -> {
+                        if (Boolean.TRUE.equals(muted)) {
+                            delegate.setMuted(playerId, true);
+                        }
+                    });
+                }
+            }
         }
 
         public void clearDelegate() {
-            this.delegate.set(NOOP);
+            synchronized (muteLock) {
+                this.delegate.set(NOOP);
+            }
+        }
+
+        public void clearDesiredMutes() {
+            synchronized (muteLock) {
+                this.desiredMutes.clear();
+            }
         }
 
         public SvcBridge getDelegate() {
@@ -101,7 +121,16 @@ public interface SvcBridge {
 
         @Override
         public void setMuted(UUID playerId, boolean muted) {
-            this.delegate.get().setMuted(playerId, muted);
+            synchronized (muteLock) {
+                if (playerId != null) {
+                    if (muted) {
+                        desiredMutes.put(playerId, Boolean.TRUE);
+                    } else {
+                        desiredMutes.remove(playerId);
+                    }
+                }
+                this.delegate.get().setMuted(playerId, muted);
+            }
         }
 
         @Override

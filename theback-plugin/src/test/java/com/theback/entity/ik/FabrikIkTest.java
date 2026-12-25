@@ -204,6 +204,25 @@ class FabrikIkTest {
     }
 
     @Test
+    void collinearReachableTargetsConvergeForBendAndTargetReachingChains() {
+        Vector3d base = new Vector3d(0.0, 0.0, 0.0);
+
+        BendReachingIKChain bendChain = new BendReachingIKChain(0.7, 0.93, 1.98, 1.92, 2.0);
+        Vector3d bendTarget = new Vector3d(0.0, -1.0, 0.0);
+        bendChain.solve(bendTarget, base);
+        assertTrue(bendChain.getEndJoint().distance(bendTarget) <= IKChain.TOLERANCE,
+                () -> "BendReachingIKChain collinear distance " + bendChain.getEndJoint().distance(bendTarget));
+        assertSegmentLengths(bendChain);
+
+        TargetReachingIKChain targetChain = new TargetReachingIKChain(0.65, 0.9, 1.1, 0.9);
+        Vector3d target = new Vector3d(0.0, 1.0, 1.0);
+        targetChain.solve(target, base);
+        assertTrue(targetChain.getEndJoint().distance(target) <= IKChain.TOLERANCE,
+                () -> "TargetReachingIKChain collinear distance " + targetChain.getEndJoint().distance(target));
+        assertSegmentLengths(targetChain);
+    }
+
+    @Test
     void serverLimbParabolaTimingOnStepAdjacentLockAndTeleportSnap() {
         // Pure parabola sampling
         Vector3d oldTarget = new Vector3d(0.0, 1.0, 0.0);

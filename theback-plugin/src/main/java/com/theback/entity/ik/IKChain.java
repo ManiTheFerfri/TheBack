@@ -15,7 +15,10 @@ public class IKChain {
     public static final int MAX_ITERATIONS = 10;
     public static final double TOLERANCE = 0.01;
     protected static final double EPSILON_SQ = 1.0e-12;
+    private static final double COLLINEAR_EPS = 1.0e-4;
+    private static final double COLLINEAR_BEND_FACTOR = 0.25;
     private static final Vector3d FALLBACK_UP = new Vector3d(0.0, 1.0, 0.0);
+    private static final Vector3d FALLBACK_ALT_AXIS = new Vector3d(1.0, 0.0, 0.0);
 
     protected final List<IKSegment> segments;
     protected Vector3d endJoint = new Vector3d();
@@ -73,10 +76,13 @@ public class IKChain {
         for (int iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
             this.lastIterationCount++;
             if (this.isTargetTooFar(target)) {
-                this.iterate(target, base);
+                this.extendFully(target, base);
                 break;
             }
 
+            if (iteration == 0) {
+                this.perturbIfCollinear(target, base);
+            }
             this.iterate(target, base);
 
             if (this.areStoppingConditionsMet(target)) {
@@ -159,6 +165,91 @@ public class IKChain {
 
     public static boolean inRange(Vector3d a, Vector3d b, double radius) {
         return a.distanceSquared(b) <= radius * radius;
+    }
+
+    /**
+     * Breaks 1D collinear singularities (where all joints, {@code endJoint}, and a reachable
+     * {@code target} lie along the same line from {@code base}) by bending interior joints
+     * off-axis along a stable perpendicular vector so FABRIK can fold and converge.
+     */
+    private void perturbIfCollinear(Vector3d target, Vector3d base) {
+        int segCount = this.segments.size();
+        if (segCount < 2) {
+            return;
+        }
+
+        Vector3d axis = this.findCollinearAxis(target, base);
+        if (axis == null) {
+            return;
+        }
+
+        double epsSq = COLLINEAR_EPS * COLLINEAR_EPS;
+        if (perpendicularDistanceSq(target, base, axis) >= epsSq) {
+            return;
+        }
+        for (int i = 1; i < segCount; i++) {
+            if (perpendicularDistanceSq(this.segments.get(i).pos, base, axis) >= epsSq) {
+                return;
+            }
+        }
+        if (perpendicularDistanceSq(this.endJoint, base, axis) >= epsSq) {
+            return;
+        }
+
+        Vector3d ref = Math.abs(axis.dot(FALLBACK_UP)) > 0.99 ? FALLBACK_ALT_AXIS : FALLBACK_UP;
+        Vector3d perp = safeNormalize(
+                axis.y * ref.z - axis.z * ref.y,
+                axis.z * ref.x - axis.x * ref.z,
+                axis.x * ref.y - axis.y * ref.x,
+                FALLBACK_ALT_AXIS
+        );
+
+        for (int i = 1; i < segCount; i++) {
+            double arch = Math.sin(Math.PI * i / segCount);
+            double offset = this.segments.get(i - 1).length * this.scale * COLLINEAR_BEND_FACTOR * arch;
+            this.segments.get(i).pos.fma(offset, perp);
+        }
+    }
+
+    private Vector3d findCollinearAxis(Vector3d target, Vector3d base) {
+        double dx = target.x - base.x;
+        double dy = target.y - base.y;
+        double dz = target.z - base.z;
+        double lenSq = dx * dx + dy * dy + dz * dz;
+        if (lenSq >= EPSILON_SQ && Double.isFinite(lenSq)) {
+            double invLen = 1.0 / Math.sqrt(lenSq);
+            return new Vector3d(dx * invLen, dy * invLen, dz * invLen);
+        }
+        for (int i = 1; i < this.segments.size(); i++) {
+            Vector3d p = this.segments.get(i).pos;
+            dx = p.x - base.x;
+            dy = p.y - base.y;
+            dz = p.z - base.z;
+            lenSq = dx * dx + dy * dy + dz * dz;
+            if (lenSq >= EPSILON_SQ && Double.isFinite(lenSq)) {
+                double invLen = 1.0 / Math.sqrt(lenSq);
+                return new Vector3d(dx * invLen, dy * invLen, dz * invLen);
+            }
+        }
+        dx = this.endJoint.x - base.x;
+        dy = this.endJoint.y - base.y;
+        dz = this.endJoint.z - base.z;
+        lenSq = dx * dx + dy * dy + dz * dz;
+        if (lenSq >= EPSILON_SQ && Double.isFinite(lenSq)) {
+            double invLen = 1.0 / Math.sqrt(lenSq);
+            return new Vector3d(dx * invLen, dy * invLen, dz * invLen);
+        }
+        return null;
+    }
+
+    private static double perpendicularDistanceSq(Vector3d point, Vector3d base, Vector3d unitAxis) {
+        double dx = point.x - base.x;
+        double dy = point.y - base.y;
+        double dz = point.z - base.z;
+        double cx = dy * unitAxis.z - dz * unitAxis.y;
+        double cy = dz * unitAxis.x - dx * unitAxis.z;
+        double cz = dx * unitAxis.y - dy * unitAxis.x;
+        return cx * cx + cy * cy + cz * cz;
     }
 
     public static Vector3d safeNormalize(Vector3d vec, Vector3d fallback) {

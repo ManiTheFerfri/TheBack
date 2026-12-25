@@ -424,6 +424,16 @@ public final class SkinWalkerAi {
         return mode != GameMode.CREATIVE && mode != GameMode.SPECTATOR;
     }
 
+    private boolean isSameWorld(Entity entity) {
+        World carrierWorld = this.carrier.getWorld();
+        return entity != null && carrierWorld != null && carrierWorld.equals(entity.getWorld());
+    }
+
+    private boolean isSameWorld(Location location) {
+        World carrierWorld = this.carrier.getWorld();
+        return location != null && carrierWorld != null && carrierWorld.equals(location.getWorld());
+    }
+
     private List<Player> getPlayersWithin(double maxDist) {
         World world = this.carrier.getWorld();
         Location origin = this.carrier.getLocation();
@@ -483,7 +493,7 @@ public final class SkinWalkerAi {
                 return false;
             }
             LivingEntity current = carrier.getTarget();
-            if (current instanceof Player p && isTargetable(p)) {
+            if (current instanceof Player p && isTargetable(p) && isSameWorld(p)) {
                 lastKnownTargetLocation = p.getLocation().clone();
                 return true;
             }
@@ -503,13 +513,13 @@ public final class SkinWalkerAi {
         public boolean shouldStayActive() {
             LivingEntity current = carrier.getTarget();
             return state.isTrueForm() && !state.isBeginReveal()
-                    && current instanceof Player p && isTargetable(p);
+                    && current instanceof Player p && isTargetable(p) && isSameWorld(p);
         }
 
         @Override
         public void tick() {
             LivingEntity current = carrier.getTarget();
-            if (current != null && current.isValid()) {
+            if (current != null && current.isValid() && isSameWorld(current)) {
                 lastKnownTargetLocation = current.getLocation().clone();
             }
         }
@@ -546,7 +556,7 @@ public final class SkinWalkerAi {
         @Override
         public boolean shouldStayActive() {
             return !state.isTrueForm() && !state.isBeginReveal()
-                    && carrier.getTarget() instanceof Player p && isTargetable(p);
+                    && carrier.getTarget() instanceof Player p && isTargetable(p) && isSameWorld(p);
         }
 
         @Override
@@ -572,10 +582,10 @@ public final class SkinWalkerAi {
                 return false;
             }
             LivingEntity target = carrier.getTarget();
-            if (target instanceof Player p && isTargetable(p)) {
+            if (target instanceof Player p && isTargetable(p) && isSameWorld(p)) {
                 return true;
             }
-            return lastKnownTargetLocation != null;
+            return lastKnownTargetLocation != null && isSameWorld(lastKnownTargetLocation);
         }
 
         @Override
@@ -590,7 +600,7 @@ public final class SkinWalkerAi {
             }
             LivingEntity target = carrier.getTarget();
             Pathfinder pathfinder = carrier.getPathfinder();
-            if (target instanceof Player p && isTargetable(p)) {
+            if (target instanceof Player p && isTargetable(p) && isSameWorld(p)) {
                 lastKnownTargetLocation = p.getLocation().clone();
                 lookAtEntity(p);
                 boolean moving = pathfinder != null && pathfinder.moveTo(p, ATTACK_SPEED);
@@ -605,12 +615,16 @@ public final class SkinWalkerAi {
                         carrier.setVelocity(new Vector(dir.getX(), currentVel.getY(), dir.getZ()));
                     }
                 }
-                if (distSq <= ATTACK_RANGE_SQ && attackCooldown <= 0) {
+                if (distSq <= ATTACK_RANGE_SQ && attackCooldown <= 0 && carrier.hasLineOfSight(p)) {
                     carrier.swingMainHand();
                     carrier.attack(p);
                     attackCooldown = 20;
                 }
             } else if (lastKnownTargetLocation != null) {
+                if (!isSameWorld(lastKnownTargetLocation)) {
+                    lastKnownTargetLocation = null;
+                    return;
+                }
                 if (pathfinder != null) {
                     pathfinder.moveTo(lastKnownTargetLocation, LAST_KNOWN_SPEED);
                 }
@@ -714,7 +728,8 @@ public final class SkinWalkerAi {
 
         @Override
         public boolean shouldStayActive() {
-            if (state.isTrueForm() || state.isBeginReveal() || target == null || !isTargetable(target)) {
+            if (state.isTrueForm() || state.isBeginReveal() || target == null || !isTargetable(target)
+                    || !isSameWorld(target)) {
                 return false;
             }
             return carrier.getLocation().distanceSquared(target.getLocation()) >= FOLLOW_MIN_DIST * FOLLOW_MIN_DIST;
@@ -735,7 +750,8 @@ public final class SkinWalkerAi {
 
         @Override
         public void tick() {
-            if (this.target == null) {
+            if (this.target == null || !isSameWorld(this.target)) {
+                stopNavigation();
                 return;
             }
             double distSq = carrier.getLocation().distanceSquared(this.target.getLocation());

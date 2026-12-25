@@ -222,11 +222,16 @@ class SmilerLogicTest {
         assertEquals(23.375, SmilerInstance.displayCenterY(22.0), 1e-9);
         assertEquals(23.7, SmilerInstance.eyeY(22.0), 1e-9);
 
-        // Spawn offset is 15m horizontal and block-centered
+        // Spawn offset is 14m horizontal and block-centered so worst-case diagonals stay inside keep-alive range
         double[] spawnPos = SmilerManager.computeSpawnPosition(10.0, 22.0, 5.0, 0.0);
         assertEquals(10.5, spawnPos[0], 1e-9);
         assertEquals(22.0, spawnPos[1], 1e-9);
-        assertEquals(20.5, spawnPos[2], 1e-9);
+        assertEquals(19.5, spawnPos[2], 1e-9);
+        assertTrue(SmilerInstance.isInKeepAliveRange(10.0, 22.0, 5.0, spawnPos[0], spawnPos[1], spawnPos[2]));
+
+        // Worst-case fractional player position on 45-degree diagonal stays inside the 15m keep-alive sphere
+        double[] diagSpawn = SmilerManager.computeSpawnPosition(10.01, 22.0, 5.01, Math.PI / 4.0);
+        assertTrue(SmilerInstance.isInKeepAliveRange(10.01, 22.0, 5.01, diagSpawn[0], diagSpawn[1], diagSpawn[2]));
     }
 
     @Test
@@ -327,9 +332,18 @@ class SmilerLogicTest {
         assertTrue(SmilerInstance.isInKeepAliveRange(15.0, 22.0, 0.0, sx, sy, sz));
         assertTrue(SmilerInstance.isInActiveRange(15.0, 22.0, 0.0, sx, sy, sz));
 
-        // Slightly outside dist == 15.0: outside both
+        // Active range uses exact box bounds expand(15, 1, 15): corner (14, 0, 14) is inside active range,
+        // while outside the spherical keep-alive range (distSq = 392 > 225)
+        assertTrue(SmilerInstance.isInActiveRange(14.0, 22.0, 14.0, sx, sy, sz));
+        assertFalse(SmilerInstance.isInKeepAliveRange(14.0, 22.0, 14.0, sx, sy, sz));
+
+        // Slightly outside dist == 15.0 horizontally: outside both
         assertFalse(SmilerInstance.isInKeepAliveRange(15.01, 22.0, 0.0, sx, sy, sz));
         assertFalse(SmilerInstance.isInActiveRange(15.01, 22.0, 0.0, sx, sy, sz));
+
+        // Slightly outside vertical band |dy| == 1.01: kept alive, outside active range
+        assertTrue(SmilerInstance.isInKeepAliveRange(0.0, 23.01, 0.0, sx, sy, sz));
+        assertFalse(SmilerInstance.isInActiveRange(0.0, 23.01, 0.0, sx, sy, sz));
 
         // Boundary |dy| == 1.0 directly next to Smiler: inside both
         assertTrue(SmilerInstance.isInKeepAliveRange(0.0, 23.0, 2.0, sx, sy, sz));
@@ -341,9 +355,9 @@ class SmilerLogicTest {
         assertTrue(SmilerInstance.isInKeepAliveRange(0.0, 23.25, 2.0, sx, sy, sz));
         assertFalse(SmilerInstance.isInActiveRange(0.0, 23.25, 2.0, sx, sy, sz));
 
-        // Diagonal sphere boundary: dx = 15.0, |dy| = 1.0 -> distSq = 226.0 > 225.0: outside both
+        // Box corner vs sphere boundary: dx = 15.0, |dy| = 1.0 -> inside box, outside sphere (distSq = 226.0 > 225.0)
         assertFalse(SmilerInstance.isInKeepAliveRange(15.0, 23.0, 0.0, sx, sy, sz));
-        assertFalse(SmilerInstance.isInActiveRange(15.0, 23.0, 0.0, sx, sy, sz));
+        assertTrue(SmilerInstance.isInActiveRange(15.0, 23.0, 0.0, sx, sy, sz));
 
         // Exact 3D sphere boundary with |dy| > 1.0: dy = 9.0, dz = 12.0 -> dist = 15.0
         assertTrue(SmilerInstance.isInKeepAliveRange(0.0, 31.0, 12.0, sx, sy, sz));

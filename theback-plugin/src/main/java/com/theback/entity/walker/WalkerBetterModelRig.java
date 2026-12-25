@@ -66,7 +66,16 @@ public final class WalkerBetterModelRig implements WalkerRig {
                 String boneName = "segment" + (segIdx + 1) + "_leg" + legNum;
                 RenderedBone segmentBone = tracker.bone(boneName);
                 if (segmentBone != null) {
-                    segmentBone.addPositionModifier(bone -> true, existing -> new Vector3f(state.pos.get()));
+                    // BetterModel 3.9.0 computes child bone display position as bone.group.getPosition() + modifierOutput
+                    // (since defaultFrame = bone - parent telescopes with parent.after and root.group.getPosition(), and
+                    // legN parents are unrotated/unscaled with no position modifier). Subtract the baked model-space
+                    // pivot (origin.invertXZ() / 16) to convert BoneTransformMath's absolute entity-local position to an offset.
+                    Vector3f bakedRestPos = new Vector3f(segmentBone.getGroup().getPosition());
+                    state.pos.set(new Vector3f(bakedRestPos));
+                    segmentBone.addPositionModifier(
+                            bone -> true,
+                            existing -> new Vector3f(existing).add(state.pos.get()).sub(bakedRestPos)
+                    );
                     segmentBone.addLocalRotModifier(bone -> true, existing -> new Quaternionf(state.rot.get()));
                 }
             }

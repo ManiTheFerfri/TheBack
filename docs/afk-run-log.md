@@ -372,6 +372,32 @@
   - `models/skin_walker_disguise.bbmodel` has the baked `11s` `transition` animation without BetterModel `BoneTags`, so `SkinWalkerBetterModelRig` binds `PlayerLimb` mappers onto the 6 base bones with fallback to `BetterModel.limb("steve")`; outer-layer live rendering needs live-client verification.
   - `WalkerPhysics` preserves upstream `WalkerEntity.getFacingTarget` repulsion weighting and `world +Z` `stepInFront` offset for parity.
 
+### Phase 5 PR #9 CodeRabbit Review Fixes
+- **Review:** `6509771595` (`2026-12-25T18:54:14Z`) — `3 Major` + `12 Minor` inline + `2 Minor` additional + `2` architecture notes (`1` Major fixed, `1` Minor SVC voice-collection scope noted as known trade-off).
+- **Fixes Applied (all 15 inline + 2 additional + Arch #1):**
+  - Inline #1 (`docs/afk-run-log.md:384`): Updated Smiler QA expectation to match decaying `glitchTimer < 0.25f`.
+  - Inline #2 (`SimpleVoiceChatPlugin.java:167`) + Additional #1: Preserved capture-owned `mutedFlags` across voice disconnect (`closeAll(boolean clearMutes)`), and restarted `flagRefreshTask` on in-place `onServerStart`.
+  - Inline #3–#4 (`IKChain.java:76,80`): Called `extendFully(target, base)` on unreachable targets, added collinear off-axis perturbation, and added collinear regression tests in `FabrikIkTest`.
+  - Inline #5 (**Major**, `SkinWalkerAi.java:608`): Gated melee attack on `carrier.hasLineOfSight(p)`.
+  - Inline #6 (`SkinWalkerAi.java:717`): Added same-world guard before `distanceSquared` across target goals.
+  - Inline #7 (`SkinWalkerBetterModelRig.java:217`, `WalkerBetterModelRig.java:69`): Subtracted `bakedRestPos` (BetterModel `3.9.0` `invertXZ() / 16` telescoping offsets) in position modifiers.
+  - Inline #8 (**Major**, `SkinWalkerManager.java:435`): Aborted capture and removed spawned Husk when `createRig` returns `SkinWalkerRig.NOOP`.
+  - Inline #9 (`SkinWalkerManager.java:837`): Added `restoringCamera` guard so manager-owned `setSpectatorTarget(null)` is allowed on `forceRelease` / `cleanupAll`.
+  - Arch #1 (**Major**, `SkinWalkerManager.java`): Persisted `theback:skinwalker_prev_gamemode` PDC before entering Spectator and restored on `PlayerJoinEvent` if server restarted mid-capture.
+  - Inline #10 (`SmilerInstance.java:168`): Switched `isInActiveRange` to box bounds (`expand(15, 1, 15)`), keeping spherical `isInKeepAliveRange`.
+  - Inline #11 (`SmilerManager.java:257`) + Additional #2: Set `SPAWN_DISTANCE = 14.0` so block-centered diagonal stays inside the `15.0m` keep-alive sphere; rejected cancelled `ItemDisplay` spawns if `!isValid() || isDead()`.
+  - Inline #12 (**Major**, `datapack/data/minecraft/tags/damage_type/bypasses_cooldown.json`): Added `{"values": ["theback:smiler"]}` so glitch damage applies every tick; updated `DatapackSchemaTest` (`19 -> 20`).
+  - Inline #13 (`WalkerController.java:263`, `WalkerPhysics.java`): Transformed `base_leg1..6` `LEG_HIP_OFFSETS` from `models/walker.bbmodel` for chain bases (keeping `restOffset` for foot targets/ground probing).
+  - Inline #14 (`WalkerPhysics.java:71`): Initialized `pitchDeg = -90.0` matching identity facing rotation.
+  - Inline #15 (`SvcBridge.java`, `TheBackPlugin.java:693`): Retained `desiredMutes` in `DelegatingSvcBridge` and replayed them on `setDelegate` (cleared in `onDisable()`).
+  - Arch #2 (**Minor**, noted): SVC `ClipRingBuffer` buffers eligible players' audio by sender UUID without restricting collection to the encounter world or retaining the original audience — documented as a known trade-off for Phase 5 parity with upstream SkinWalker voice mimicry.
+- **Post-fix Verification Gate:**
+  - `.\gradlew.bat test shadowJar verifyJarBudget --offline --no-daemon`: **PASS** (`BUILD SUCCESSFUL in 24s`)
+  - **JUnit:** `265/265` pass across `29` suites (`0` skipped, `0` failures, `0` errors)
+  - **Jar Budget:** `TheBack-plugin-0.1.0.jar = 2424536 bytes (2.312 MB < 5 MB)`, `caffeineEntries=711`, `jomlEntries=0`
+  - **Parity Gate:** `PARITY_GATE_PASS: 120/120 Fabric reference + 120/120 deterministic golden matched 100%`
+  - **Live Headless Paper `1.21.11-133` `SelfTest` (NO BetterModel, NO SVC):** `SELFTEST: PASS (all 6 Backrooms dimensions verified, light 0->12->0 confirmed)`, `NoClassDefFoundError=0`, `ClassNotFoundException=0`, `ERROR/SEVERE=0`, `[TheBack] WARN=0`, `bypasses_cooldown.json` auto-installed cleanly (`{"values": ["theback:smiler"]}`), `THEBACK_CLASSES=295 NON_ISOLATED=287 LEAK_HITS=0`, `run/selftest/` removed.
+
 ---
 
 ---
@@ -381,7 +407,7 @@
 *(Consolidated checklist of every verification step requiring a live GUI Minecraft / Iris client.)*
 
 ### Phase 5 — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
-- [ ] **Smiler (`Billboard.VERTICAL` `2.75m`):** Run `/backroomsevent blackout` in Level 1 or `/spb summon smiler`; verify cylindrical vertical billboarding, `30t` fade-in, `Brightness(15, 15)` emissive glow, LOS glitch audio + `theback:smiler` damage starting at `20t` and stopping immediately on break, and `20t` stare dispel with flashlight ON.
+- [ ] **Smiler (`Billboard.VERTICAL` `2.75m`):** Run `/backroomsevent blackout` in Level 1 or `/spb summon smiler`; verify cylindrical vertical billboarding, `30t` fade-in, `Brightness(15, 15)` emissive glow, LOS glitch audio + `theback:smiler` damage starting at `20t` (`>= 0.25f`) and stopping when the decaying `glitchTimer` falls below `0.25f` (not immediately when LOS breaks), and `20t` stare dispel with flashlight ON.
 - [ ] **Walker (BetterModel `3.9.0` 52-bone rig + 6-leg IK):** With BetterModel `3.9.0` + generated pack installed, run `/spb summon walker`, hold a `BONE` in main hand, and verify 6-leg parabolic gait, wall/ceiling climbing via 26-ray tilt, fullbright `eyes`, `walker_footstep` sounds, and `< 2 ms` MSPT overhead.
 - [ ] **SkinWalker (2 clients, with & without Simple Voice Chat):** Run `/skinwalker <p1>` (and test organic L0 capture after 2 intercoms); verify `<p1>` gets the full 14s jumpscare (`overlayState 3/4/5` + `\uE000`/`\uE002`/`\uE003`), spectator camera lock, chat/command locks, and `t=100/135/300` taunts; verify `<p2>` sees live Mojang skin on `skin_walker_disguise` (note outer layers!) -> `220t` `transition` reveal (bone cracks, flicker, blackout, `skin_walker_final` 4-leg spider IK + chase audio) -> `1200t` release restoring `<p1>` cleanly, plus a 2nd `/skinwalker` capture and null-safe `/release`.
 - [ ] **Optional Simple Voice Chat `0.8×` demonize voice:** With SVC installed, record `<p1>` speaking, verify normal playback while disguised and demonized + `0.8×` pitch-down in true form, and confirm loud voice (`dbToPerc >= 0.8`) triggers `FinalFormIdleGoal` notice.

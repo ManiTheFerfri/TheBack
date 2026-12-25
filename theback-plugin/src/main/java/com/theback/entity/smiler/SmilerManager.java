@@ -64,7 +64,7 @@ public final class SmilerManager implements Listener {
     public static final float GLITCH_DAMAGE_THRESHOLD = 0.25f;
     public static final float GLITCH_DAMAGE_AMOUNT = 1.0f;
 
-    public static final double SPAWN_DISTANCE = 15.0;
+    public static final double SPAWN_DISTANCE = 14.0;
     public static final int LEVEL1_SPAWN_CHANCE_DENOMINATOR = 10;
     public static final int LEVEL324_SPAWN_DELAY_TICKS = 80;
     public static final double LEVEL324_MIN_DIST_SQ = 10000.0;
@@ -245,8 +245,9 @@ public final class SmilerManager implements Listener {
     }
 
     /**
-     * Computes a block-centered spawn position {@code 15m} horizontally away from the player at
-     * {@code angleRadians}.
+     * Computes a block-centered spawn position {@code 14m} horizontally away from the player at
+     * {@code angleRadians}, inset so worst-case diagonal block centering ({@code <= 0.7071m})
+     * stays within the {@code 15m} keep-alive radius.
      */
     public static double[] computeSpawnPosition(double px, double py, double pz, double angleRadians) {
         double dx = Math.sin(angleRadians) * SPAWN_DISTANCE;
@@ -291,6 +292,9 @@ public final class SmilerManager implements Listener {
             entity.setPersistent(false);
             entity.setItemStack(null);
         });
+        if (display == null || !display.isValid() || display.isDead()) {
+            return null;
+        }
 
         String worldKey = worldKeyOf(world);
         SmilerInstance instance = new SmilerInstance(variant, worldKey, floorX, floorY, floorZ, display);
@@ -300,7 +304,7 @@ public final class SmilerManager implements Listener {
 
     /**
      * Hook for {@code WorldEventScheduler.setSmilerSpawner(Predicate<World>)}.
-     * Attempts a {@code 1/10} Smiler spawn per player in Level 1 at a {@code 15m} non-solid offset.
+     * Attempts a {@code 1/10} Smiler spawn per player in Level 1 at a {@code 14m} non-solid offset.
      *
      * @return {@code true} if at least one Smiler spawned
      */

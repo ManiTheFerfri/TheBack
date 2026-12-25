@@ -295,6 +295,78 @@ class VoiceDspTest {
         SvcBridge.NOOP.shutdown();
     }
 
+    @Test
+    void delegatingSvcBridgeReplaysActiveMuteStateOnNewDelegate() {
+        UUID mutedPlayer = UUID.randomUUID();
+        UUID unmutedPlayer = UUID.randomUUID();
+        SvcBridge.DelegatingSvcBridge bridge = new SvcBridge.DelegatingSvcBridge();
+
+        // Record mute state while delegating to NOOP, plus a mute-then-unmute pair.
+        bridge.setMuted(mutedPlayer, true);
+        bridge.setMuted(unmutedPlayer, true);
+        bridge.setMuted(unmutedPlayer, false);
+
+        java.util.Map<UUID, Boolean> firstDelegateMutes = new java.util.HashMap<>();
+        SvcBridge firstDelegate = new RecordingMuteBridge(firstDelegateMutes);
+        bridge.setDelegate(firstDelegate);
+        assertEquals(Boolean.TRUE, firstDelegateMutes.get(mutedPlayer));
+        assertFalse(firstDelegateMutes.containsKey(unmutedPlayer));
+
+        // Simulate voicechat disable + re-enable: shutdown/clearDelegate must preserve active mutes.
+        bridge.shutdown();
+        bridge.clearDelegate();
+
+        java.util.Map<UUID, Boolean> reattachedDelegateMutes = new java.util.HashMap<>();
+        SvcBridge reattachedDelegate = new RecordingMuteBridge(reattachedDelegateMutes);
+        bridge.setDelegate(reattachedDelegate);
+        assertEquals(Boolean.TRUE, reattachedDelegateMutes.get(mutedPlayer));
+        assertFalse(reattachedDelegateMutes.containsKey(unmutedPlayer));
+
+        // Releasing mute removes it from replay state for future delegates.
+        bridge.setMuted(mutedPlayer, false);
+        assertEquals(Boolean.FALSE, reattachedDelegateMutes.get(mutedPlayer));
+
+        java.util.Map<UUID, Boolean> thirdDelegateMutes = new java.util.HashMap<>();
+        bridge.setDelegate(new RecordingMuteBridge(thirdDelegateMutes));
+        assertTrue(thirdDelegateMutes.isEmpty());
+    }
+
+    private static final class RecordingMuteBridge implements SvcBridge {
+        private final java.util.Map<UUID, Boolean> mutes;
+
+        RecordingMuteBridge(java.util.Map<UUID, Boolean> mutes) {
+            this.mutes = mutes;
+        }
+
+        @Override
+        public boolean isAvailable() {
+            return true;
+        }
+
+        @Override
+        public double getSpeakingTime(UUID playerId) {
+            return 0.0;
+        }
+
+        @Override
+        public boolean isSpeaking(UUID playerId) {
+            return false;
+        }
+
+        @Override
+        public void setMuted(UUID playerId, boolean muted) {
+            mutes.put(playerId, muted);
+        }
+
+        @Override
+        public void playClipAt(UUID capturedPlayer, org.bukkit.Location pos, boolean trueForm) {
+        }
+
+        @Override
+        public void stopChannel(UUID entityId) {
+        }
+    }
+
     private static final class FixedIndexRng implements RandomGenerator {
         private final int value;
         int lastBound = -1;

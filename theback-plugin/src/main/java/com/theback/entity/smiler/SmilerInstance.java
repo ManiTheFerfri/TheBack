@@ -151,9 +151,9 @@ public final class SmilerInstance {
     }
 
     /**
-     * Checks whether a player position lies within the active {@code 15m} range and {@code 1m}
-     * vertical band around a Smiler at {@code (smilerX, smilerY, smilerZ)} (matching upstream
-     * {@code expand(15, 1, 15)} for stare/LOS checks).
+     * Checks whether a player position lies within the active {@code 15m x 1m x 15m} box around
+     * a Smiler at {@code (smilerX, smilerY, smilerZ)} (matching upstream {@code expand(15, 1, 15)}
+     * for stare/LOS checks).
      */
     public static boolean isInActiveRange(
             double playerX, double playerY, double playerZ,
@@ -162,10 +162,9 @@ public final class SmilerInstance {
         double dx = playerX - smilerX;
         double dy = playerY - smilerY;
         double dz = playerZ - smilerZ;
-        if (Math.abs(dy) > ACTIVE_RANGE_VERTICAL) {
-            return false;
-        }
-        return (dx * dx + dy * dy + dz * dz) <= ACTIVE_RANGE_SQ;
+        return Math.abs(dx) <= ACTIVE_RANGE_HORIZONTAL
+                && Math.abs(dy) <= ACTIVE_RANGE_VERTICAL
+                && Math.abs(dz) <= ACTIVE_RANGE_HORIZONTAL;
     }
 
     /**

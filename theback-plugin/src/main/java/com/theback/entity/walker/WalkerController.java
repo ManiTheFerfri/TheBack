@@ -260,7 +260,8 @@ public final class WalkerController implements Listener {
                 limb.setTarget(bestHit);
             }
 
-            Vector3d baseWorldPos = walker.physics.computeRotatedLimbOffset(pos, restOffset, SCALE, false);
+            Vector3d hipOffset = WalkerPhysics.getLegHipOffset(i);
+            Vector3d baseWorldPos = walker.physics.computeRotatedLimbOffset(pos, hipOffset, SCALE, false);
             chain.solve(limb.getPos(), baseWorldPos);
 
             List<Vector3d> joints = chain.getJoints();
