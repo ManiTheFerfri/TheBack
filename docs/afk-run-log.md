@@ -490,6 +490,24 @@
   - Arch note: Added `EXTRA_COMBOS` (`POM_STEPS=32, CRATE_FALLBACK=1`) in `tools/glsl-matrix-check.mjs`.
 - **Post-fix Verification Gate:** `node shaderpack/build-shaders.mjs` (`Cinema-GL43=3780965 B`, `Compat-GL41=3772262 B`), `node --test shaderpack/test/properties.test.mjs shaderpack/test/shader-zips.test.mjs` (`10/10` pass), `pwsh -File tools/glsl-matrix-check.ps1` (`GLSL_MATRIX_PASS: 542 shader variants compiled with 0 errors, 0 warnings`), `LEGACY_COUNT=0`, `THEBACK_STAGE_COUNT=0`, `PREAMBLE_UNIFORM_COUNT=0`, `PREAMBLE_IN_COUNT=0`, `INCLUDED_VERSION_COUNT=0`.
 
+### Phase 6 (6E–6H) PR #11 Merged
+- **PR:** https://github.com/ManiTheFerfri/TheBack/pull/11 (`merge commit a9f77d9`, fixes commit `893d869`)
+- **CodeRabbit Review:** Real review completed (`6510400511`, `0 BLOCKER, 0 MAJOR, 10 Minor` inline + `1 Trivial` arch note) in `7m49s`; ALL findings addressed, verified (`10/10` Node tests, `542` GLSL variants clean), replied on all 10 inline threads + summary posted, merged cleanly.
+
+---
+
+## Phase 7 — Cross-Version Hardening, Performance & Failure-Mode Testing
+- **Branch:** `phase/7-cross-version-hardening` (rebased onto `main` @ `a9f77d9`)
+- **Status:** `DONE` (Stage 3 independent review `PASS` with `0 BLOCKER, 0 MAJOR, 5 MINOR`; 2 polish fixes applied; live cross-version checks queued under `PENDING_HUMAN_VISUAL_QA` in `docs/cross-version-qa.md`)
+- **Deliverables:**
+  - `ResourcePackStatusListener.java` (tracks all 5 pack UUID slots, ignores unrelated UUIDs & disabled config, handles all 5 failure statuses, `EventPriority.NORMAL`, `kickedPlayers` duplicate-kick guard, `PlayerQuitEvent` cleanup, wired into `TheBackPlugin`).
+  - `MacroCellCache.java`: exposed `cleanUp()` for deterministic Caffeine eviction tests.
+  - `ProtocolPackSelectorTest.java`: protocol routing (`767/768`, `769/772`, `773..776`), BetterModel-Legacy fallback, SHA-1 fail-closed validation, 5×5 failure status matrix + duplicate-kick guard.
+  - `MultiPlayerLoadTest.java`: 20 concurrent moving flashlights × 100 ticks (`< 2.0 ms`, `0` leaked leases), 2,000 L0 + 2,000 L1 simultaneous flicker/blackout (`< 5.0 ms` with intermediate tick 1/2 assertions), 8-thread 1,000-chunk exploration bound `<= 32` + canonical block equality after eviction reload, and 10-player `party-mode` single-claim.
+  - `ConfigReloadAndRestartTest.java`: mid-session restart (`5 ACTIVE`, `2 ENTERING_FALL`, `1 escaping` once) and hot-reloadable vs boot-only `/spb reload` warnings.
+  - `docs/cross-version-qa.md`: honest `PENDING_HUMAN_VISUAL_QA` ledger covering `1.21.1`, `1.21.4`, `1.21.11`, `26.x`, pack-decline/bad-hash UX, and Overworld cleanliness `(a)/(b)/(c)`.
+- **Verification Gate:** `.\gradlew.bat test shadowJar verifyJarBudget --offline --no-daemon` (`303/303` JUnit across `32` suites, `0` skipped/failures/errors, jar `2,433,429 B (2.321 MB < 5 MB)`, `caffeineEntries=711`, `jomlEntries=0`), `PARITY_GATE_PASS: 120/120 Fabric reference + 120/120 deterministic golden matched 100%`.
+
 ---
 
 ---
@@ -497,6 +515,9 @@
 ## Pending Human Visual QA Ledger
 
 *(Consolidated checklist of every verification step requiring a live GUI Minecraft / Iris client.)*
+
+### Phase 7 — Live Cross-Version Checks (`PENDING_HUMAN_VISUAL_QA`)
+- [ ] See [`docs/cross-version-qa.md`](cross-version-qa.md): live client checks for `1.21.1` (ViaBackwards + Legacy + BetterModel-Legacy), `1.21.4` (`v1_21_4_to_8`), `1.21.11` (Vanilla + `Cinema-GL43` + `Compat-GL41`), `26.x` (ViaVersion `5.13.2+`, zero `trumpet*`), pack-decline/bad-hash GUI prompts, and Overworld cleanliness `(a)/(b)/(c)`.
 
 ### Phase 6G — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
 - [ ] **Bloom, VHS, warp, glitch, SkinWalker head & respawn static:** Verify Overworld stays 100% clean (zero bloom/CA/barrel/grain), 5-octave bloom on L0/L2/emergency lights, post-bloom L324 9 gas-station cones (incl. over `overlayState == 1` black screen), `1.4286×` barrel zoom + 51-tap motion blur skipping hand, overlays `1..5` (`you_cant_escape`, `creepy_face1/2`), L2 Z-twist warp, L324 green-wool glitch (`4.0`), SkinWalker `_s.b == 254/255` head distortion/shimmer, and respawn `overlayState == 6` player `StaticTimer`.
