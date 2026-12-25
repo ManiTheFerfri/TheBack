@@ -24,11 +24,13 @@ repositories {
 dependencies {
     compileOnly("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
     implementation("com.github.ben-manes.caffeine:caffeine:3.2.0")
-    implementation("org.joml:joml:1.10.8")
+    compileOnly("org.joml:joml:1.10.8")
     compileOnly("com.viaversion:viaversion-api:5.13.2")
     compileOnly("de.maxhenkel.voicechat:voicechat-api:2.5.27")
     compileOnly("io.github.toxicity188:bettermodel-bukkit-api:3.9.0")
 
+    testImplementation("io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT")
+    testImplementation("org.joml:joml:1.10.8")
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
@@ -46,7 +48,6 @@ tasks.shadowJar {
     archiveBaseName.set("TheBack-plugin")
     archiveClassifier.set("")
     relocate("com.github.benmanes.caffeine", "com.theback.libs.caffeine")
-    relocate("org.joml", "com.theback.libs.joml")
     minimize {
         exclude(dependency("com.github.ben-manes.caffeine:caffeine:.*"))
     }
@@ -104,7 +105,8 @@ tasks.register("verifyJarBudget") {
         val requiredEntries = listOf(
             "data/spb-revamped/structures/level0/megaroom1.nbt",
             "data/spb-revamped/structures/level324/gas_station.nbt",
-            "data/spb-revamped/loot_tables/crate_loot_table.json"
+            "data/spb-revamped/loot_tables/crate_loot_table.json",
+            "carrier-manifest.json"
         )
 
         var caffeineCount = 0
@@ -134,7 +136,7 @@ tasks.register("verifyJarBudget") {
                         hasNodeFactory = true
                     }
                 }
-                if (name.startsWith("com/theback/libs/joml/")) {
+                if (name.startsWith("com/theback/libs/joml/") || name.startsWith("org/joml/")) {
                     jomlCount++
                 }
             }
@@ -149,6 +151,10 @@ tasks.register("verifyJarBudget") {
         }
         check(caffeineCount > 0 && hasBoundedLocalCache && hasNodeFactory) {
             "Relocated Caffeine reflective classes missing (entries=$caffeineCount, BoundedLocalCache=$hasBoundedLocalCache, NodeFactory=$hasNodeFactory)"
+        }
+
+        check(jomlCount == 0) {
+            "org.joml must not be bundled/relocated (Paper 1.21.11 provides org.joml:joml:1.10.8 at runtime); found $jomlCount entries"
         }
 
         val mb = String.format("%.3f", actualBytes / (1024.0 * 1024.0))

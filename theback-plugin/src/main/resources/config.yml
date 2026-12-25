@@ -1,0 +1,53 @@
+# Boot-only (requires server restart)
+world:
+  exit-spawn-radius: 300               # Default 300 (upstream server.properties backrooms-exit-spawn-radius)
+  rng-mode: parallel-deterministic     # parallel-deterministic | source-replay
+  macro-cache-max-size: 256
+  macro-cache-expire-minutes: 10
+  level324:
+    fix-road-alignment: true           # true = floorMod(x,1000)<8 on roads AND poles; false = upstream bug
+    enable-level1-entrance: false      # true restores commented-out stairwell324_1 in Level 1
+
+# Hot-reloadable via /spb reload (and /spb gamerule stuck_in_the_backrooms <true|false>)
+gameplay:
+  stuck-in-the-backrooms: false        # replaces upstream custom GameRule (Paper cannot register custom vanilla GameRules)
+
+resource-pack:
+  enabled: true
+  require-pack: true
+  core-v1-21-9-plus-url: ""
+  core-v1-21-9-plus-sha1: ""
+  core-v1-21-4-to-8-url: ""
+  core-v1-21-4-to-8-sha1: ""
+  core-legacy-url: ""
+  core-legacy-sha1: ""
+  bettermodel-url: ""
+  bettermodel-sha1: ""
+  bettermodel-legacy-url: ""
+  bettermodel-legacy-sha1: ""
+
+transitions:
+  party-mode: false                    # false = solo default; true = fixed multi-player party transfer
+  enable-level1-to-level324: false     # upstream route is commented out; opt-in here
+  level324-green-wool-ramp: false      # false = instant y-64 (upstream server); true = glitch-ramp y-65
+
+events:
+  initial-delay-ticks: 1800
+  level0-permanent-blackout-latch: true  # true = 1:1 upstream permanent L0 fluorescent latch; false = 600t timed + lights_on
+
+overworld:
+  note-block-carrier-guard: true        # true = Phase 2 NoteBlockCarrierGuard keeps Overworld note blocks on the vanilla model (zero carrier pollution); false = accept the visual leak
+
+mechanics:
+  stamina-backrooms-only: true         # false = upstream global stamina
+  flashlight-swap-offhand-toggle: true # F key toggles flashlight when held in either hand
+  death-auto-respawn-ticks: 80         # 4.0s matching upstream DeathScreenMixin
+  flicker-active-radius-chunks: 6      # chunk radius around online players ticked by FlickerEngine
+
+entities:
+  skinwalker:
+    capture-without-svc: true          # random fallback when Simple Voice Chat is not installed
+    require-min-players: 2             # upstream: players.size() > 1
+
+diagnostics:
+  self-test-on-startup: false          # set true in CI headless Paper self-test runs
