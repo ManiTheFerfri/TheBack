@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -25,7 +26,7 @@ import java.util.function.Supplier;
  */
 public final class SpbCommand implements BasicCommand {
     public static final String ADMIN_PERMISSION = "theback.admin";
-    private static final List<String> ADMIN_SUBCOMMANDS = List.of("info", "reload", "selftest", "reset", "leave", "gamerule");
+    private static final List<String> ADMIN_SUBCOMMANDS = List.of("info", "reload", "selftest", "reset", "leave", "gamerule", "summon");
     private static final List<String> PLAYER_SUBCOMMANDS = List.of("leave");
 
     private final String version;
@@ -37,6 +38,7 @@ public final class SpbCommand implements BasicCommand {
     private final Consumer<CommandSender> selfTestRunner;
     private final Function<Player, Boolean> leaveHandler;
     private final java.util.function.Predicate<Player> leaveBlocked;
+    private final BiFunction<Player, String, Boolean> summonHandler;
 
     public SpbCommand(
             String version,
@@ -89,7 +91,33 @@ public final class SpbCommand implements BasicCommand {
                 reloadHandler,
                 selfTestRunner,
                 leaveHandler,
-                leaveBlocked
+                leaveBlocked,
+                null
+        );
+    }
+
+    public SpbCommand(
+            String version,
+            LevelManager levelManager,
+            LightLeaseRegistry lightLeaseRegistry,
+            Supplier<TheBackConfig> configSupplier,
+            Supplier<TheBackConfig.ReloadResult> reloadHandler,
+            Consumer<CommandSender> selfTestRunner,
+            Function<Player, Boolean> leaveHandler,
+            java.util.function.Predicate<Player> leaveBlocked,
+            BiFunction<Player, String, Boolean> summonHandler
+    ) {
+        this(
+                version,
+                levelManager,
+                Objects.requireNonNull(levelManager, "levelManager")::getWorld,
+                lightLeaseRegistry,
+                configSupplier,
+                reloadHandler,
+                selfTestRunner,
+                leaveHandler,
+                leaveBlocked,
+                summonHandler
         );
     }
 
@@ -129,6 +157,21 @@ public final class SpbCommand implements BasicCommand {
             Function<Player, Boolean> leaveHandler,
             java.util.function.Predicate<Player> leaveBlocked
     ) {
+        this(version, levelManager, worldLookup, lightLeaseRegistry, configSupplier, reloadHandler, selfTestRunner, leaveHandler, leaveBlocked, null);
+    }
+
+    SpbCommand(
+            String version,
+            LevelManager levelManager,
+            Function<BackroomsLevelId, World> worldLookup,
+            LightLeaseRegistry lightLeaseRegistry,
+            Supplier<TheBackConfig> configSupplier,
+            Supplier<TheBackConfig.ReloadResult> reloadHandler,
+            Consumer<CommandSender> selfTestRunner,
+            Function<Player, Boolean> leaveHandler,
+            java.util.function.Predicate<Player> leaveBlocked,
+            BiFunction<Player, String, Boolean> summonHandler
+    ) {
         this.version = Objects.requireNonNull(version, "version");
         this.levelManager = Objects.requireNonNull(levelManager, "levelManager");
         this.worldLookup = Objects.requireNonNull(worldLookup, "worldLookup");
@@ -138,6 +181,7 @@ public final class SpbCommand implements BasicCommand {
         this.selfTestRunner = Objects.requireNonNull(selfTestRunner, "selfTestRunner");
         this.leaveHandler = leaveHandler;
         this.leaveBlocked = Objects.requireNonNull(leaveBlocked, "leaveBlocked");
+        this.summonHandler = summonHandler;
     }
 
     @Override
@@ -169,6 +213,7 @@ public final class SpbCommand implements BasicCommand {
             case "selftest" -> handleSelfTest(sender);
             case "reset" -> handleReset(sender, args);
             case "gamerule" -> handleGameRule(sender, args);
+            case "summon" -> handleSummon(sender, args);
             default -> sendUsage(sender);
         }
     }
@@ -203,6 +248,9 @@ public final class SpbCommand implements BasicCommand {
             if (args.length == 3 && "stuck_in_the_backrooms".equalsIgnoreCase(args[1])) {
                 return filterPrefix(List.of("true", "false"), args[2].toLowerCase(Locale.ROOT));
             }
+        }
+        if ("summon".equals(sub) && args.length == 2) {
+            return filterPrefix(List.of("walker", "smiler"), args[1].toLowerCase(Locale.ROOT));
         }
         return List.of();
     }
@@ -294,7 +342,7 @@ public final class SpbCommand implements BasicCommand {
             return;
         }
         if (leaveBlocked.test(player)) {
-            player.sendMessage("You cannot leave while entering the Backrooms.");
+            player.sendMessage("You cannot leave right now.");
             return;
         }
         if (leaveHandler != null) {
@@ -338,8 +386,33 @@ public final class SpbCommand implements BasicCommand {
         sender.sendMessage("stuck_in_the_backrooms set to " + value + ".");
     }
 
+    private void handleSummon(CommandSender sender, String[] args) {
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage("Only players can use /spb summon.");
+            return;
+        }
+        if (args.length != 2) {
+            sender.sendMessage("Usage: /spb summon <walker|smiler>");
+            return;
+        }
+        String kind = args[1].toLowerCase(Locale.ROOT);
+        if (!"walker".equals(kind) && !"smiler".equals(kind)) {
+            sender.sendMessage("Unknown entity type: " + args[1] + " (expected walker or smiler)");
+            return;
+        }
+        if (summonHandler == null) {
+            player.sendMessage("Entity summoning is not available.");
+            return;
+        }
+        if (!Boolean.TRUE.equals(summonHandler.apply(player, kind))) {
+            player.sendMessage("Could not summon " + kind + " at your location.");
+            return;
+        }
+        player.sendMessage("Summoned " + kind + " at your location.");
+    }
+
     private static void sendUsage(CommandSender sender) {
-        sender.sendMessage("Usage: /spb <info|reload|selftest|reset <level>|leave|gamerule stuck_in_the_backrooms [true|false]>");
+        sender.sendMessage("Usage: /spb <info|reload|selftest|reset <level>|leave|gamerule stuck_in_the_backrooms [true|false]|summon <walker|smiler>>");
     }
 
     static boolean hasAdminPermission(CommandSender sender) {

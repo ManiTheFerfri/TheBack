@@ -345,6 +345,33 @@
   - Arch #3 (`TransitionService.java`): Distinguished arrival in Overworld under pending restore/quarantine from staying in Infinite Field when logging `escapeToOverworld(false)`.
   - Post-fix verification: **`219/219` JUnit pass** across `24` suites, jar **`2,263,429 B (2.159 MB < 5 MB)`**, `caffeineEntries=711`, `jomlEntries=0`, `PARITY_GATE_PASS: 120/120 + 120/120`, live headless Paper `1.21.11-133` **`SELFTEST: PASS`** (`0` `ERROR`/`Exception`/`[TheBack]` `WARN`).
 
+### Phase 4 PR #8 Merged
+- **PR:** https://github.com/ManiTheFerfri/TheBack/pull/8 (`merge commit b14407c`, fixes commit `765ebcd`)
+- **CodeRabbit Review:** Real review completed (`6509190913`, `2 Major`, `10 Minor` inline + `1 Minor` additional + `3` arch notes); ALL findings addressed, verified (`219/219` JUnit, `PARITY_GATE_PASS`, live Paper `SELFTEST: PASS`), replied on all 12 inline threads + summary posted, merged cleanly.
+
+---
+
+## Phase 5 — Entities (SkinWalker, Smiler, Walker), Server-Side FABRIK IK & Optional SVC
+- **Branch:** `phase/5-entities-ik-svc` (branched from `main` @ `b14407c`, PR #9 pending)
+- **Timestamp:** `2026-12-25T18:36Z`
+- **Status:** `DONE` (all 5 tasks + wiring passed Stage 3 independent reviews + full Gradle, parity, and live headless Paper `1.21.11-133` `SelfTest` boot **without** Simple Voice Chat or BetterModel installed; live-client entity/voice QA queued under `PENDING_HUMAN_VISUAL_QA`)
+- **Task Commits:**
+  - `07fc199` — **Task 5.1:** `IKSegment`, `IKChain` (`MAX_ITERATIONS=10`, `TOLERANCE=0.01`, stale-base fix, validation), `TargetReachingIKChain`, `BendReachingIKChain`, `ServerLimb` (`STEP_INCREMENT=0.3`, `a=2.0`, `adjacentIndices` bounds guard, micro-jitter guard, `5×` teleport snap), `BoneTransformMath` (`-180 + bodyYaw`, `180°` antiparallel guard), `SvcBridge` (`NOOP` singleton, `DelegatingSvcBridge`, `clearDelegate()`, self-delegation guard), `FabrikIkTest` (`8/8` pass).
+  - `019683f` — **Task 5.3:** `SmilerInstance` (`Display.Billboard.VERTICAL` `2.75m`, `y+1.375` center, `y+1.7` eye, zero-padded `theback:smiler_<1..3>_a<01..10>` / CMD `1101..1130`, `30t`/`20t` fade, `isInKeepAliveRange` sphere decoupling jump height from stare AABB), `SmilerManager` (`GlitchOwnershipTracker` preventing `TransitionService` clobber, server-authoritative `0<->80` `1.0f` `theback:smiler` damage at `>= 0.25f` without inverted `0.75f` latch, L1 blackout discard, L324 `80t` retry spawner, death/respawn reset, Creative/Spectator filter, unloaded-chunk guard), `SmilerLogicTest` (`8/8` pass).
+  - `b97da6b` — **Task 5.4:** `WalkerPhysics` (26 distinct unit rays, `3.0m` repulsion, `5.0m` `nlerp(0.6)` tilt, 9-ray ground fan, velocity `< 4.0`, clamped `roll` acos, exact 6 offsets & segment lengths), `WalkerRig`, isolated `WalkerBetterModelRig` (`BetterModel.model("walker")`, modifiers registered ONCE via `AtomicReference`, fullbright `eyes`), `WalkerController` (non-`Mob` marker `ArmorStand`, Creative+Survival `BONE` follow within `100m`, unloaded-chunk ray/teleport guards, `theback:walker_footstep` `HOSTILE 10.0f`), `WalkerPhysicsTest` (pass).
+  - `bf85afe` — **Task 5.5:** `VoiceDsp` (self-contained `highestAudioLevelDb` / `dbToPerc`, `applyStutter(500,1000)`, `reverse`, `bitCrush8`, iterative `demonizeVoice` depth cap `16`, `resamplePitch(0.8f)` `1.25×` length, `ClipRingBuffer` `40<frames<200` max `20` fixing outer-map-size overwrite), `SimpleVoiceChatPlugin` (UDP-thread-safe cached flags, `shuttingDown` TOCTOU guard, 4-arg `playClipAt(entityId, ...)` keying, `OpusEncoder` start/stop lock, late-packet `OpusDecoder` guard, mute discards partial clip, `api.fromServerLevel(world)`), `SvcBootstrap`, `VoiceDspTest` (pass).
+  - `06b6fc2` — **Task 5.2:** `SkinWalkerState` (exact `en_us.json` strings, capture preconditions + SVC `isSpeaking` reject & lowest `speakingTime`, `maxSuspicion`, `60->0` look delay, reveal `0/9/39/99/110/195/220`, release `1/80/105` resetting `releaseTick=0`, jumpscare `3/4/5/0`, `beingReleased` guards), `SkinWalkerRig`, isolated `SkinWalkerBetterModelRig` (`skin_walker_disguise` + `PlayerLimb` mappers / `limb("steve")` fallback, composed bone modifiers preserving `transition` keyframes, `skin_walker_final` torso/limb mappers excluding `head`/`headwear`, fullbright `headwear`), `SkinWalkerAi` (`removeAllGoals` without `setAI(false)`, clamped `MAX_HEALTH`, 2 target + 6 behavior goals, 4-leg IK, 4-arg `playClipAt`), `SkinWalkerManager` (captured-player death release, atomic `AsyncChatEvent` lock, `\uE000`/`\uE002`/`\uE003` Unicode Title frames), `SkinwalkerCommand` (`/skinwalker` + `/release`), `SkinWalkerStateMachineTest` (pass).
+  - **Phase 5 Wiring (`TheBackPlugin.java`, `SpbCommand.java`, `SimpleVoiceChatPlugin.java`):** `SvcBridge.DelegatingSvcBridge` + `PluginEnableEvent`/`PluginDisableEvent` (`attachSvcBridge()` catching `LinkageError | RuntimeException`), `SmilerManager` + `Level1Blackout` hook, `SkinWalkerManager` + `AmbienceScheduler`/actionBar/flashlight/transition/leave blocks, `WalkerController`, `/skinwalker`, `/release`, `/spb summon <walker|smiler>`, clean `onDisable()` teardown order. JDK 25 `javap -p -v` verified zero `kr.toxicity.model.api.*` / `de.maxhenkel.voicechat.*` references outside the 4 isolated adapter classes.
+- **Verification Gate Results:**
+  - `.\gradlew.bat test shadowJar verifyJarBudget --offline --no-daemon`: **PASS** (`BUILD SUCCESSFUL in 22s`)
+  - **JUnit:** `SUITES=29 TESTS=262 SKIPPED=0 FAILURES=0 ERRORS=0`
+  - **Jar Budget:** `TheBack-plugin-0.1.0.jar = 2419879 bytes (2.308 MB < 5 MB)`, `caffeineEntries=711`, `jomlEntries=0`
+  - **Parity Gate:** `PARITY_GATE_PASS: 120/120 Fabric reference + 120/120 deterministic golden matched 100%`
+  - **Live Headless Paper `1.21.11-133` `SelfTest` (NO BetterModel, NO Simple Voice Chat):** `NoClassDefFoundError=0`, `ClassNotFoundException=0`, `ERROR/SEVERE=0`, `Exception=0`, `[TheBack] WARN=0`, **`SELFTEST: PASS (all 6 Backrooms dimensions verified, light 0->12->0 confirmed)`**, `/skinwalker`, `/release`, `/spb` help confirmed; `run/selftest/` deleted.
+- **Design Notes:**
+  - `models/skin_walker_disguise.bbmodel` has the baked `11s` `transition` animation without BetterModel `BoneTags`, so `SkinWalkerBetterModelRig` binds `PlayerLimb` mappers onto the 6 base bones with fallback to `BetterModel.limb("steve")`; outer-layer live rendering needs live-client verification.
+  - `WalkerPhysics` preserves upstream `WalkerEntity.getFacingTarget` repulsion weighting and `world +Z` `stepInFront` offset for parity.
+
 ---
 
 ---
@@ -352,6 +379,12 @@
 ## Pending Human Visual QA Ledger
 
 *(Consolidated checklist of every verification step requiring a live GUI Minecraft / Iris client.)*
+
+### Phase 5 — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
+- [ ] **Smiler (`Billboard.VERTICAL` `2.75m`):** Run `/backroomsevent blackout` in Level 1 or `/spb summon smiler`; verify cylindrical vertical billboarding, `30t` fade-in, `Brightness(15, 15)` emissive glow, LOS glitch audio + `theback:smiler` damage starting at `20t` and stopping immediately on break, and `20t` stare dispel with flashlight ON.
+- [ ] **Walker (BetterModel `3.9.0` 52-bone rig + 6-leg IK):** With BetterModel `3.9.0` + generated pack installed, run `/spb summon walker`, hold a `BONE` in main hand, and verify 6-leg parabolic gait, wall/ceiling climbing via 26-ray tilt, fullbright `eyes`, `walker_footstep` sounds, and `< 2 ms` MSPT overhead.
+- [ ] **SkinWalker (2 clients, with & without Simple Voice Chat):** Run `/skinwalker <p1>` (and test organic L0 capture after 2 intercoms); verify `<p1>` gets the full 14s jumpscare (`overlayState 3/4/5` + `\uE000`/`\uE002`/`\uE003`), spectator camera lock, chat/command locks, and `t=100/135/300` taunts; verify `<p2>` sees live Mojang skin on `skin_walker_disguise` (note outer layers!) -> `220t` `transition` reveal (bone cracks, flicker, blackout, `skin_walker_final` 4-leg spider IK + chase audio) -> `1200t` release restoring `<p1>` cleanly, plus a 2nd `/skinwalker` capture and null-safe `/release`.
+- [ ] **Optional Simple Voice Chat `0.8×` demonize voice:** With SVC installed, record `<p1>` speaking, verify normal playback while disguised and demonized + `0.8×` pitch-down in true form, and confirm loud voice (`dbToPerc >= 0.8`) triggers `FinalFormIdleGoal` notice.
 
 ### Phase 4 — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
 - [ ] **Full Vanilla `1.21.11` Walkthrough (L0 → L1 → L2 → Poolrooms → InfGrass → Overworld):** Enter with armor + offhand + hotbar items, suffocate, complete Fall Cutscene, open a `wooden_crate` (`1..3` backshrooms / `1` canned food + barrel open/close sounds, no empty bowl on eating backshroom), sprint to stamina `0` (`tired` + exhaustion + auto-resume at `201`), confirm `JUMP_STRENGTH=0` & silent carpet fall, descend L0→L1→L2→`300m`→Poolrooms, verify acid water (`"burned in Acid!"`) hurts ONLY at `0.25`/`0.75`, enter dark exit (`totalLight==0`)→InfGrass→climb exit→verify full Overworld inventory restored.

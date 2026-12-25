@@ -144,12 +144,14 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
     }
 
     private void onServerStart(VoicechatServerStartedEvent event) {
+        this.shuttingDown = false;
         this.serverApi = event.getVoicechat();
     }
 
     private void onServerStop(VoicechatServerStoppedEvent event) {
         this.shuttingDown = true;
         this.serverApi = null;
+        stopFlagRefreshTask();
         closeAll();
     }
 
