@@ -94,10 +94,14 @@ public final class NoteBlockProtectionListener implements Listener {
 
         Player player = event.getPlayer();
         Location loc = block.getLocation();
-        BlockData snapshot = data.clone();
+        World world = loc.getWorld();
+        if (world == null) {
+            return;
+        }
         nextTickScheduler.accept(() -> {
-            if (player.isOnline()) {
-                player.sendBlockChange(loc, snapshot);
+            if (player.isOnline() && world.equals(player.getWorld())) {
+                Block current = loc.getBlock();
+                player.sendBlockChange(loc, (current != null ? current : block).getBlockData());
             }
         });
     }

@@ -323,9 +323,14 @@ class CarrierRegistryTest {
         BlockPhysicsEvent allocPhysics = new BlockPhysicsEvent(ws1Block, ws1Block.getBlockData());
         guard.onBlockPhysics(allocPhysics);
         assertTrue(allocPhysics.isCancelled());
-        assertFalse(ws1.powered);
+        assertFalse(((NoteBlock) ws1Block.getBlockData()).isPowered());
         assertEquals(1, overworld.soundsPlayed.get());
         assertEquals(1, overworld.particlesPlayed.get());
+
+        // Mutating a detached BlockData clone must not affect the stored fake world state
+        NoteBlock detached = (NoteBlock) ws1Block.getBlockData();
+        detached.setPowered(true);
+        assertFalse(((NoteBlock) ws1Block.getBlockData()).isPowered());
 
         // Second physics update while still powered does NOT replay rising-edge sound
         BlockPhysicsEvent repeatPhysics = new BlockPhysicsEvent(ws1Block, ws1Block.getBlockData());
@@ -370,7 +375,7 @@ class CarrierRegistryTest {
                 player, Action.RIGHT_CLICK_BLOCK, null, ch0Block, BlockFace.UP, EquipmentSlot.HAND);
         guard.onPlayerInteract(tuneInto);
         assertFalse(tuneInto.isCancelled());
-        assertFalse(ch0.powered);
+        assertFalse(((NoteBlock) ch0Block.getBlockData()).isPowered());
         assertTrue(guard.isLatchedPowered(ch0Block));
 
         // (e) Skull placed at y+1 above powered note_block[note=1] clears powered=false & seeds latch
@@ -381,7 +386,7 @@ class CarrierRegistryTest {
         BlockPlaceEvent placeEvent = new BlockPlaceEvent(
                 skullBlock, null, belowBlock, null, player, true, EquipmentSlot.HAND);
         guard.onBlockPlace(placeEvent);
-        assertFalse(belowData.powered);
+        assertFalse(((NoteBlock) belowBlock.getBlockData()).isPowered());
         assertTrue(guard.isLatchedPowered(belowBlock));
 
         // (f) Tuning AWAY from allocated (wither_skeleton, 4) -> unallocated (wither_skeleton, 5) while powered
@@ -396,12 +401,13 @@ class CarrierRegistryTest {
                 player, Action.RIGHT_CLICK_BLOCK, null, ws4Block, BlockFace.UP, EquipmentSlot.HAND);
         guard.onPlayerInteract(tuneAway);
         // Must NOT set powered=true synchronously while note is still allocated!
-        assertFalse(ws4.powered);
+        assertFalse(((NoteBlock) ws4Block.getBlockData()).isPowered());
         assertEquals(1, nextTick.size());
         // Simulate vanilla advancing note to 5 before next tick
-        ws4.note = 5;
+        ws4Block.setBlockData(new FakeNoteBlockState(
+                "wither_skeleton", 5, ((NoteBlock) ws4Block.getBlockData()).isPowered()).toProxy());
         nextTick.remove(0).run();
-        assertTrue(ws4.powered);
+        assertTrue(((NoteBlock) ws4Block.getBlockData()).isPowered());
         assertFalse(guard.isLatchedPowered(ws4Block));
 
         // (g) Stale wasPowered latch eviction sequence:
@@ -413,12 +419,14 @@ class CarrierRegistryTest {
         guard.onBlockPhysics(new BlockPhysicsEvent(latchBlock, latchBlock.getBlockData()));
         assertEquals(1, overworld.soundsPlayed.get());
 
-        latchData.note = 0;
+        latchBlock.setBlockData(new FakeNoteBlockState(
+                "wither_skeleton", 0, ((NoteBlock) latchBlock.getBlockData()).isPowered()).toProxy());
         overworld.setIndirectlyPowered(50, 64, 50, false);
         guard.onBlockPhysics(new BlockPhysicsEvent(latchBlock, latchBlock.getBlockData()));
         assertFalse(guard.isLatchedPowered(latchBlock));
 
-        latchData.note = 1;
+        latchBlock.setBlockData(new FakeNoteBlockState(
+                "wither_skeleton", 1, ((NoteBlock) latchBlock.getBlockData()).isPowered()).toProxy());
         overworld.setIndirectlyPowered(50, 64, 50, true);
         guard.onBlockPhysics(new BlockPhysicsEvent(latchBlock, latchBlock.getBlockData()));
         assertEquals(2, overworld.soundsPlayed.get());
@@ -721,7 +729,8 @@ class CarrierRegistryTest {
 
         Block blockAt(int x, int y, int z, Material initialType, FakeNoteBlockState nbState) {
             AtomicReference<Material> typeRef = new AtomicReference<>(initialType);
-            AtomicReference<BlockData> dataRef = new AtomicReference<>(nbState != null ? nbState.toProxy() : null);
+            AtomicReference<BlockData> dataRef = new AtomicReference<>(
+                    nbState != null ? nbState.toProxy().clone() : null);
             Block block = (Block) Proxy.newProxyInstance(
                     Block.class.getClassLoader(),
                     new Class<?>[]{Block.class},
@@ -736,9 +745,13 @@ class CarrierRegistryTest {
                             typeRef.set((Material) args[0]);
                             yield null;
                         }
-                        case "getBlockData" -> dataRef.get();
+                        case "getBlockData" -> {
+                            BlockData current = dataRef.get();
+                            yield current != null ? current.clone() : null;
+                        }
                         case "setBlockData" -> {
-                            dataRef.set((BlockData) args[0]);
+                            BlockData next = (BlockData) args[0];
+                            dataRef.set(next != null ? next.clone() : null);
                             yield null;
                         }
                         case "isBlockIndirectlyPowered" -> poweredMap.getOrDefault(x + "," + y + "," + z, false);

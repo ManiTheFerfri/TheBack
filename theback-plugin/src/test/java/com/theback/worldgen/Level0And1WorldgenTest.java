@@ -298,6 +298,120 @@ class Level0And1WorldgenTest {
     }
 
     @Test
+    void level0ThreeCellMega12ChainPlacesMegaOnlyOnWinnerAndFallsBackToMaze() {
+        int ax = Integer.MIN_VALUE;
+        int az = Integer.MIN_VALUE;
+        int bx = Integer.MIN_VALUE;
+        int bz = Integer.MIN_VALUE;
+        int cx = Integer.MIN_VALUE;
+        int cz = Integer.MIN_VALUE;
+
+        outer:
+        for (int mx = 2; mx <= 250; mx++) {
+            for (int mz = 2; mz <= 250; mz++) {
+                int candBx = mx + 1;
+                int candCx = mx + 2;
+                if (!Level0Synthesizer.wantsMega12(TEST_SEED, mx, mz)
+                        || !Level0Synthesizer.wantsMega12(TEST_SEED, candBx, mz)
+                        || !Level0Synthesizer.wantsMega12(TEST_SEED, candCx, mz)) {
+                    continue;
+                }
+                long pa = Level0Synthesizer.mix64(TEST_SEED, mx, mz);
+                long pb = Level0Synthesizer.mix64(TEST_SEED, candBx, mz);
+                long pc = Level0Synthesizer.mix64(TEST_SEED, candCx, mz);
+                if (!(pc > pb && pb > pa)) {
+                    continue;
+                }
+                if (Level0Synthesizer.hasActiveMega12(TEST_SEED, candCx, mz)
+                        && !Level0Synthesizer.hasActiveMega12(TEST_SEED, candBx, mz)
+                        && !Level0Synthesizer.hasActiveMega12(TEST_SEED, mx, mz)
+                        && !Level0Synthesizer.isNearMegaRooms(TEST_SEED, mx, mz)) {
+                    ax = mx;
+                    az = mz;
+                    bx = candBx;
+                    bz = mz;
+                    cx = candCx;
+                    cz = mz;
+                    break outer;
+                }
+            }
+        }
+        assertNotEquals(Integer.MIN_VALUE, ax,
+                "Expected a 3-cell wantsMega12 chain (C > B > A) with !isNearMegaRooms(A)");
+
+        Level0Synthesizer synth = new Level0Synthesizer(templates, registry, TEST_SEED);
+
+        // Winner C places its rolled megaroom1 or megaroom2 quad
+        RngSource cRng = RngSource.forMacroCell(TEST_SEED, cx, cz, Level0Synthesizer.SALT_L0_CELL);
+        assertEquals(1, cRng.nextBetweenInclusive(1, 2));
+        int cMegaType = cRng.nextBetweenInclusive(1, 6);
+        assertTrue(cMegaType == 1 || cMegaType == 2);
+        StructureTemplate cMegaTpl = templates.require("level0/megaroom" + cMegaType);
+        VirtualStructureWorld worldC = synth.synthesize(cx, cz);
+        int cOriginX = Level0Synthesizer.macroOriginX(cx);
+        int cOriginZ = Level0Synthesizer.macroOriginZ(cz);
+        VirtualStructureWorld expectedC = Level0Synthesizer.createMacroCellWorld(cx, cz);
+        expectedC.placeTemplate(cMegaTpl, cOriginX - 32, 18, cOriginZ - 32, BlockRotation.NONE, registry);
+        expectedC.placeTemplate(cMegaTpl, cOriginX, 18, cOriginZ - 32, BlockRotation.NONE, registry);
+        expectedC.placeTemplate(cMegaTpl, cOriginX - 32, 18, cOriginZ, BlockRotation.NONE, registry);
+        expectedC.placeTemplate(cMegaTpl, cOriginX, 18, cOriginZ, BlockRotation.NONE, registry);
+        int verifiedMegaBlocks = 0;
+        for (int y = 18; y <= 24; y++) {
+            for (int z = cOriginZ - 32; z < cOriginZ + 48; z++) {
+                for (int x = cOriginX - 32; x < cOriginX + 48; x++) {
+                    BlockEntry exp = expectedC.getBlock(x, y, z);
+                    if (exp.isAir() || exp.isWorldgenMarker()
+                            || "spb-revamped:fluorescent_light".equals(exp.blockId())) {
+                        continue;
+                    }
+                    assertEquals(exp.blockId(), worldC.getBlock(x, y, z).blockId(),
+                            "Winner cell C (" + cx + "," + cz + ") diverged from megaroom"
+                                    + cMegaType + " at (" + x + "," + y + "," + z + ")");
+                    verifiedMegaBlocks++;
+                }
+            }
+        }
+        assertTrue(verifiedMegaBlocks > 1_000,
+                "Winner cell C (" + cx + "," + cz + ") must place megaroom" + cMegaType
+                        + " quad, got " + verifiedMegaBlocks);
+
+        // Rejected cells B (isNearMegaRooms=true) and A (isNearMegaRooms=false, hasActiveMega12=false)
+        // must both fall back to Level0MazeGenerator with zero empty void and no megaroom1/2 quad.
+        for (int[] rejected : new int[][]{{bx, bz}, {ax, az}}) {
+            int rx = rejected[0];
+            int rz = rejected[1];
+            int originX = Level0Synthesizer.macroOriginX(rx);
+            int originZ = Level0Synthesizer.macroOriginZ(rz);
+
+            VirtualStructureWorld worldR = synth.synthesize(rx, rz);
+            VirtualStructureWorld expectedMaze = Level0Synthesizer.createMacroCellWorld(rx, rz);
+            RngSource bodyRng = RngSource.forMacroCell(TEST_SEED, rx, rz, Level0Synthesizer.SALT_L0_BODY);
+            new Level0MazeGenerator(16, 5, 5, originX, originZ, Level0Synthesizer.LEVEL_ID)
+                    .setup(expectedMaze, templates, registry, bodyRng);
+
+            int verifiedMazeBlocks = 0;
+            for (int y = 18; y <= 24; y++) {
+                for (int z = originZ - 32; z < originZ + 48; z++) {
+                    for (int x = originX - 32; x < originX + 48; x++) {
+                        BlockEntry exp = expectedMaze.getBlock(x, y, z);
+                        if (exp.isAir() || exp.isWorldgenMarker()
+                                || "spb-revamped:fluorescent_light".equals(exp.blockId())) {
+                            continue;
+                        }
+                        assertEquals(exp.blockId(), worldR.getBlock(x, y, z).blockId(),
+                                "Rejected cell (" + rx + "," + rz + ") diverged from maze fallback at ("
+                                        + x + "," + y + "," + z + ")");
+                        verifiedMazeBlocks++;
+                    }
+                }
+            }
+            assertTrue(verifiedMazeBlocks > 1_000,
+                    "Rejected cell (" + rx + "," + rz + ") must contain populated maze fallback, got "
+                            + verifiedMazeBlocks);
+        }
+    }
+
+    @Test
     void level0MazeChecksLimeWoolAtY4OnNorthWestOnly() {
         // Run A: 3x3 grid with path (0,0) -> (1,0) -> (1,1); East (-X) wall of (1,1) is untouched by DFS.
         // Place LIME_WOOL at y=4 on all 4 directions around (1,1) at (x=-16, z=-16).

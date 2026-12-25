@@ -27,6 +27,7 @@ import java.util.logging.Logger;
  */
 public final class LevelManager implements Listener {
     public static final NamespacedKey STUCK_PDC_KEY = new NamespacedKey("theback", "stuck_in_the_backrooms");
+    public static final NamespacedKey STUCK_CONFIG_PDC_KEY = new NamespacedKey("theback", "stuck_in_the_backrooms_config");
 
     private final Logger logger;
     private final Set<UUID> resettingWorldTime = ConcurrentHashMap.newKeySet();
@@ -136,10 +137,13 @@ public final class LevelManager implements Listener {
     }
 
     public void setStuckInTheBackrooms(boolean stuck) {
+        setStuckInTheBackrooms(stuck, getWorld(BackroomsLevelId.OVERWORLD));
+    }
+
+    public void setStuckInTheBackrooms(boolean stuck, World overworld) {
         this.stuckInTheBackrooms = stuck;
-        World overworld = getWorld(BackroomsLevelId.OVERWORLD);
         if (overworld != null) {
-            overworld.getPersistentDataContainer().set(STUCK_PDC_KEY, PersistentDataType.BYTE, (byte) (stuck ? 1 : 0));
+            writeStuckPdc(overworld.getPersistentDataContainer(), stuck, this.lastConfigStuck);
         }
     }
 
@@ -152,11 +156,39 @@ public final class LevelManager implements Listener {
         }
     }
 
-    private void loadStuckFlagFromOverworld(World overworld) {
-        PersistentDataContainer pdc = overworld.getPersistentDataContainer();
-        Byte stored = pdc.get(STUCK_PDC_KEY, PersistentDataType.BYTE);
-        if (stored != null) {
-            this.stuckInTheBackrooms = stored != 0;
+    void applyConfig(TheBackConfig config, World overworld) {
+        Objects.requireNonNull(config, "config");
+        boolean nextStuck = config.gameplay().stuckInTheBackrooms();
+        if (nextStuck != lastConfigStuck) {
+            lastConfigStuck = nextStuck;
+            setStuckInTheBackrooms(nextStuck, overworld);
         }
+    }
+
+    void loadStuckFlagFromOverworld(World overworld) {
+        PersistentDataContainer pdc = overworld.getPersistentDataContainer();
+        Byte storedOverride = pdc.get(STUCK_PDC_KEY, PersistentDataType.BYTE);
+        Byte storedYaml = pdc.get(STUCK_CONFIG_PDC_KEY, PersistentDataType.BYTE);
+        boolean currentYaml = this.lastConfigStuck;
+        if (storedYaml != null && (storedYaml != 0) == currentYaml) {
+            if (storedOverride != null) {
+                this.stuckInTheBackrooms = storedOverride != 0;
+            } else {
+                this.stuckInTheBackrooms = currentYaml;
+                pdc.set(STUCK_PDC_KEY, PersistentDataType.BYTE, toByte(currentYaml));
+            }
+            return;
+        }
+        this.stuckInTheBackrooms = currentYaml;
+        writeStuckPdc(pdc, currentYaml, currentYaml);
+    }
+
+    private static void writeStuckPdc(PersistentDataContainer pdc, boolean stuckOverride, boolean configYaml) {
+        pdc.set(STUCK_PDC_KEY, PersistentDataType.BYTE, toByte(stuckOverride));
+        pdc.set(STUCK_CONFIG_PDC_KEY, PersistentDataType.BYTE, toByte(configYaml));
+    }
+
+    private static byte toByte(boolean value) {
+        return (byte) (value ? 1 : 0);
     }
 }

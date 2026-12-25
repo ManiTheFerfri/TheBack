@@ -1,7 +1,7 @@
 # Boot-only (requires server restart)
 world:
   exit-spawn-radius: 300               # Default 300 (upstream server.properties backrooms-exit-spawn-radius)
-  rng-mode: parallel-deterministic     # parallel-deterministic | source-replay
+  rng-mode: parallel-deterministic     # live Paper servers must use parallel-deterministic; source-replay is ParitySnapshotTest-only
   macro-cache-max-size: 256
   macro-cache-expire-minutes: 10
   level324:

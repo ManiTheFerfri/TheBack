@@ -17,6 +17,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -29,6 +30,7 @@ public final class SpbCommand implements BasicCommand {
 
     private final String version;
     private final LevelManager levelManager;
+    private final Function<BackroomsLevelId, World> worldLookup;
     private final LightLeaseRegistry lightLeaseRegistry;
     private final Supplier<TheBackConfig> configSupplier;
     private final Supplier<TheBackConfig.ReloadResult> reloadHandler;
@@ -42,8 +44,29 @@ public final class SpbCommand implements BasicCommand {
             Supplier<TheBackConfig.ReloadResult> reloadHandler,
             Consumer<CommandSender> selfTestRunner
     ) {
+        this(
+                version,
+                levelManager,
+                Objects.requireNonNull(levelManager, "levelManager")::getWorld,
+                lightLeaseRegistry,
+                configSupplier,
+                reloadHandler,
+                selfTestRunner
+        );
+    }
+
+    SpbCommand(
+            String version,
+            LevelManager levelManager,
+            Function<BackroomsLevelId, World> worldLookup,
+            LightLeaseRegistry lightLeaseRegistry,
+            Supplier<TheBackConfig> configSupplier,
+            Supplier<TheBackConfig.ReloadResult> reloadHandler,
+            Consumer<CommandSender> selfTestRunner
+    ) {
         this.version = Objects.requireNonNull(version, "version");
         this.levelManager = Objects.requireNonNull(levelManager, "levelManager");
+        this.worldLookup = Objects.requireNonNull(worldLookup, "worldLookup");
         this.lightLeaseRegistry = Objects.requireNonNull(lightLeaseRegistry, "lightLeaseRegistry");
         this.configSupplier = Objects.requireNonNull(configSupplier, "configSupplier");
         this.reloadHandler = Objects.requireNonNull(reloadHandler, "reloadHandler");
@@ -130,7 +153,7 @@ public final class SpbCommand implements BasicCommand {
                 + ", stuck_in_the_backrooms=" + levelManager.isStuckInTheBackrooms()
                 + ", activeLightLeases=" + lightLeaseRegistry.activeLeaseCount());
         for (BackroomsLevelId level : BackroomsLevelId.allBackroomsLevels()) {
-            World world = levelManager.getWorld(level);
+            World world = worldLookup.apply(level);
             if (world == null) {
                 sender.sendMessage(" - " + level.levelId() + " (" + level.worldKey() + "): NOT LOADED");
             } else {
@@ -176,15 +199,18 @@ public final class SpbCommand implements BasicCommand {
             return;
         }
         BackroomsLevelId level = opt.get();
-        World world = levelManager.getWorld(level);
+        World world = worldLookup.apply(level);
         if (world != null && !world.getPlayers().isEmpty()) {
             sender.sendMessage("Cannot reset " + level.levelId() + ": " + world.getPlayers().size()
                     + " player(s) are currently inside.");
             return;
         }
+        String folderName = world != null && world.getWorldFolder() != null
+                ? world.getWorldFolder().getName()
+                : level.bukkitWorldName();
         sender.sendMessage("Live disk reset for " + level.levelId()
                 + " is not supported while the server is running. Stop the server and remove '"
-                + level.bukkitWorldName() + "' to regenerate cleanly.");
+                + folderName + "' to regenerate cleanly.");
     }
 
     private void handleLeave(CommandSender sender) {
@@ -196,12 +222,19 @@ public final class SpbCommand implements BasicCommand {
             player.sendMessage("You are not currently inside the Backrooms.");
             return;
         }
-        World overworld = levelManager.getWorld(BackroomsLevelId.OVERWORLD);
+        if (levelManager.isStuckInTheBackrooms()) {
+            player.sendMessage("stuck_in_the_backrooms is enabled; you cannot leave the Backrooms.");
+            return;
+        }
+        World overworld = worldLookup.apply(BackroomsLevelId.OVERWORLD);
         if (overworld == null) {
             player.sendMessage("Overworld is not loaded.");
             return;
         }
-        player.teleport(overworld.getSpawnLocation());
+        if (!player.teleport(overworld.getSpawnLocation())) {
+            player.sendMessage("Could not return you to the Overworld.");
+            return;
+        }
         player.sendMessage("Returned to the Overworld.");
     }
 

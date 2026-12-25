@@ -23,6 +23,7 @@ public record TheBackConfig(
         EntitiesConfig entities,
         DiagnosticsConfig diagnostics
 ) {
+    // source-replay is permitted here for ParitySnapshotTest / config unit tests; TheBackPlugin rejects it at live startup.
     public static final Set<String> VALID_RNG_MODES = Set.of("parallel-deterministic", "source-replay");
     private static final Pattern SHA1_HEX_PATTERN = Pattern.compile("^[0-9a-fA-F]{40}$");
 

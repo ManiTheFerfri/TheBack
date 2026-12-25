@@ -70,6 +70,7 @@ public final class TheBackPlugin extends JavaPlugin {
 
         saveDefaultConfig();
         TheBackConfig config = TheBackConfig.load(getConfig());
+        validateRuntimeRngMode(config.world().rngMode());
         this.activeConfig = config;
 
         installBundledDatapack();
@@ -234,6 +235,14 @@ public final class TheBackPlugin extends JavaPlugin {
             case LEVEL324 -> level324Generator.propsForChunk(cx, cz);
             case OVERWORLD -> List.of();
         };
+    }
+
+    static void validateRuntimeRngMode(String rngMode) {
+        if ("source-replay".equals(rngMode)) {
+            throw new IllegalStateException(
+                    "world.rng-mode: source-replay is supported only by ParitySnapshotTest; "
+                            + "live Paper servers must use parallel-deterministic");
+        }
     }
 
     private TheBackConfig.ReloadResult reloadActiveConfig() {

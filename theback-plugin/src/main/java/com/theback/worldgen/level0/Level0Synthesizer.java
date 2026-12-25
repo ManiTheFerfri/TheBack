@@ -238,7 +238,12 @@ public final class Level0Synthesizer {
                 if (!isNearMegaRooms(seed, mx, mz)) {
                     int megaType = cellRng.nextBetweenInclusive(1, 6);
                     if (megaType == 1 || megaType == 2) {
-                        placeMegaRoomQuad(world, "level0/megaroom" + megaType, x, z);
+                        if (hasActiveMega12(seed, mx, mz)) {
+                            placeMegaRoomQuad(world, "level0/megaroom" + megaType, x, z);
+                        } else {
+                            Level0MazeGenerator maze = new Level0MazeGenerator(16, 5, 5, x, z, LEVEL_ID);
+                            maze.setup(world, templates, registry, bodyRng);
+                        }
                     } else {
                         placeTemplate(world, "level0/megaroom" + megaType, x - 16, 18, z - 16, BlockRotation.NONE);
                         Level0MazeGenerator maze = new Level0MazeGenerator(16, 5, 5, x, z, LEVEL_ID);
