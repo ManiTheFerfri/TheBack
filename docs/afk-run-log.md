@@ -413,6 +413,12 @@
 - **Stage 3 Review Fixes (`0 BLOCKER, 2 MAJOR, 5 MINOR`):** Near-zero `w` guard in `gbuffers_line`; `safeNormalize` helper preventing `NaN` normals in `colortex1.rgb`; `spawnSync` capturing `stderr` on exit `0` + `#version` placement/uniqueness check in `glsl-matrix-check.mjs`; sunlit fallback `oIdx` parity in `worldday_decode.glsl`; `vaUV2`/`unpackLightmap` clamps; Compat line-1 comment + `return;` after `discard;` in `gbuffers_hand.fsh.glsl`.
 - **Verification Gate:** `node shaderpack/build-shaders.mjs` (`Cinema-GL43=3730388 B`, `Compat-GL41=3730225 B`), `node --test shaderpack/test/properties.test.mjs` (`6/6` pass), `pwsh -File tools/glsl-matrix-check.ps1` (`GLSL_MATRIX_PASS: 164 shader variants compiled with 0 errors, 0 warnings`), `LEGACY_TOKEN_COUNT=0`.
 
+### Slice 6B — LabPBR 1.3 Surface, Multi-Block World-Space PBR & 75-Step POM
+- **Status:** `DONE` (Stage 3 independent review findings fixed, live Iris `1.21.11` check queued under `PENDING_HUMAN_VISUAL_QA`)
+- **Deliverables:** `shaderpack/shaders/lib/accurateuv_pbr.glsl` (`POM_STEPS ∈ {0,32,75}`, `CRATE_FALLBACK ∈ {0,1}`, all 8 terrain PBR specs `200..206, 26`, OpenGL `+Y` without double-flipping `floor_tiling`, tangent Z reconstruction ignoring `_n.b` AO, height read from `_n.a`, `1.0 - dist * 5.0` self-shadowing), updated `gbuffers_terrain.{vsh,fsh}.glsl` (uniform-flow `dFdx`/`dFdy` + `textureGrad`, `< 0.1` PBR vs `< 0.4` non-PBR discard, fullbright `matId == 100`), updated `gbuffers_entities.{vsh,fsh}.glsl` (single-tile LabPBR decode, `_s.b` porosity sentinels `250->22, 251->23, 252->25, 253->19, else 4`, SkinWalker `254` stays `4`), and `POM_STEPS` / `CRATE_FALLBACK` variants in `tools/glsl-matrix-check.mjs`.
+- **Stage 3 Review Fixes (`0 BLOCKER, 1 MAJOR, 5 MINOR`):** Added `vHasTangent` + orthonormal fallback basis preventing rank-1 degenerate TBN when `at_tangent` is missing/zero/collinear; moved implicit-derivative `texture()` fetches above `discard` in `gbuffers_entities.fsh.glsl`; re-orthogonalized `B = safeNormalize(cross(N, T) * vTangentSign)`; passed `vPlayerPos` for cancellation-free `viewRayWorld`; cached `nTap` in POM loop avoiding duplicate `normals` fetch. (`POM_STEPS == 32` miss-hole parity noted for Medium preset live QA.)
+- **Verification Gate:** `node shaderpack/build-shaders.mjs` (`Cinema-GL43=3734318 B`, `Compat-GL41=3734155 B`), `node --test shaderpack/test/properties.test.mjs` (`6/6` pass), `pwsh -File tools/glsl-matrix-check.ps1` (`GLSL_MATRIX_PASS: 204 shader variants compiled with 0 errors, 0 warnings`), `LEGACY_TOKEN_COUNT=0`.
+
 ---
 
 ---
@@ -420,6 +426,9 @@
 ## Pending Human Visual QA Ledger
 
 *(Consolidated checklist of every verification step requiring a live GUI Minecraft / Iris client.)*
+
+### Phase 6B — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
+- [ ] **Multi-block PBR, `floor_tiling` handedness & 75-step POM:** Verify L0 `carpet_block` (`1.25×` normal-only) & `bricks` (`5×5` POM, no block-edge seam), L1 `concrete11` (`8×8` POM), L324 `road`/`pavement`/`floor_tiling` (confirm no double-flip on `floor_tiling` lighting orientation), `wooden_crate` (`depthMult=0.90` miss discard at `CRATE_FALLBACK=0` & Medium `POM_STEPS=32`), and `ItemDisplay` LabPBR props (`chain_fence`, `pillar`, `window`, `red_metal_casing`, `emergency_light`, `thin/tiny_fluorescent_light`) with unblended `colortex1..5`.
 
 ### Phase 6A — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
 - [ ] **Iris `1.21.11` skeleton load & 3× `R` reload:** Load `TheBack-Shaders-Cinema-GL43.zip` (and `Compat-GL41`) with `enableDebugOptions=true` in `config/iris.properties`; verify zero Iris errors/warnings in `logs/latest.log`, crisp untouched Overworld/Nether/End via `overworld/`, and all 6 Backrooms dimensions rendering cleanly with zero black/pink missing buffers.

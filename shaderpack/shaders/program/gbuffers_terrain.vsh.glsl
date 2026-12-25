@@ -4,7 +4,15 @@ out vec2 vUV0;
 out vec2 vLmCoord;
 out vec2 vLightLevels;
 out vec4 vColor;
+out vec3 vPlayerPos;
+out vec3 vWorldPos;
+out vec3 vWorldNormal;
 out vec3 vNormalVS;
+out vec3 vTangentVS;
+flat out float vHasTangent;
+flat out float vTangentSign;
+flat out vec2 vSpriteMin;
+flat out vec2 vSpriteSize;
 flat out int vBlockId;
 
 void main() {
@@ -12,9 +20,34 @@ void main() {
     vLightLevels = clamp(floor(vec2(vaUV2) / 16.0), 0.0, 15.0);
     vLmCoord = (vLightLevels + 0.5) / 16.0;
     vColor = vaColor;
-    vNormalVS = safeNormalize(normalMatrix * vaNormal);
+
+    vec2 halfSize = abs(vaUV0 - mc_midTexCoord);
+    vSpriteMin = mc_midTexCoord - halfSize;
+    vSpriteSize = max(halfSize * 2.0, vec2(1e-6));
+
+    vec3 playerPos = vaPosition + chunkOffset;
+    vPlayerPos = playerPos;
+    vWorldPos = playerPos + cameraPosition;
+    vWorldNormal = safeNormalize(vaNormal);
+
+    vec3 N = safeNormalize(normalMatrix * vaNormal);
+    vec3 rawT = normalMatrix * at_tangent.xyz;
+    vec3 orthoT = rawT - N * dot(N, rawT);
+    float orthoLen2 = dot(orthoT, orthoT);
+    vec3 T;
+    if (orthoLen2 > 1e-8) {
+        T = orthoT * inversesqrt(orthoLen2);
+        vHasTangent = 1.0;
+    } else {
+        vec3 up = (abs(N.y) < 0.999) ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+        T = safeNormalize(cross(up, N));
+        vHasTangent = 0.0;
+    }
+    vTangentSign = (at_tangent.w < 0.0) ? -1.0 : 1.0;
+
+    vNormalVS = N;
+    vTangentVS = T;
     vBlockId = int(mc_Entity.x + 0.5);
 
-    vec4 pos = vec4(vaPosition + chunkOffset, 1.0);
-    gl_Position = projectionMatrix * modelViewMatrix * pos;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(playerPos, 1.0);
 }
