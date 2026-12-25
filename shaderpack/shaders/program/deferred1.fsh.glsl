@@ -1,5 +1,7 @@
 #include "/lib/common.glsl"
 #include "/lib/worldday_decode.glsl"
+#include "/lib/sky.glsl"
+#include "/lib/shadows.glsl"
 #include "/lib/voxel_lights.glsl"
 #include "/lib/dda_voxel.glsl"
 #include "/lib/flashlight.glsl"
@@ -25,6 +27,18 @@ void main() {
     // Vanilla passthrough sentinel
     if (matId == 250) {
         fragColortex0 = existing;
+        return;
+    }
+
+    WorldDayState ws = decodeWorldDay(worldDay, worldTime);
+    int levelId = resolveLevelId(ws);
+    float sunsetTimer = getSunsetTimer(worldTime);
+
+    // Poolrooms sky (both open skybox and pool_sky tinted_glass blocks, matId == 15)
+    if (levelId == 4 && matId == 15) {
+        vec3 rd = viewDirFromUv(vUV);
+        vec3 skyCol = addPoolroomsSunAndStars(existing.rgb, rd, sunsetTimer);
+        fragColortex0 = vec4(skyCol, 1.0);
         return;
     }
 
@@ -57,17 +71,13 @@ void main() {
         return;
     }
 
-    vec3 ndc = vec3(vUV * 2.0 - 1.0, depth * 2.0 - 1.0);
-    vec3 viewPos = projectAndDivide(gbufferProjectionInverse, ndc);
-    vec3 feetPos = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
+    vec3 viewPos = viewPosFromDepth(depth, vUV);
+    vec3 feetPos = viewToPlayerSpace(viewPos);
     vec3 relShadedPos = feetPos + fract(cameraPosition);
-
-    WorldDayState ws = decodeWorldDay(worldDay, worldTime);
-    int levelId = resolveLevelId(ws);
 
     // Base ambient / fallback:
     // - L0/L1/L2/L324 start at 0.0
-    // - Poolrooms (4) & InfField (5) use colortex5 * albedo
+    // - Poolrooms (4) & InfField (5) use colortex5 * albedo (Poolrooms tinted by getPoolroomsLightColor)
     // - Compat GL41 or Cinema when shadowPassRan == 0u (NEVER emitterCount == 0u) falls back to colortex5 * albedo
     vec3 lmColor = texture(colortex5, vUV).rgb;
     bool useVanillaBase = (levelId == 4 || levelId == 5);
@@ -77,8 +87,10 @@ void main() {
     bool useFallback = true;
     #endif
 
-    // Phase 6D hook: integrate getShadow (shadowtex0) and Poolrooms tint here
-    vec3 lit = (useVanillaBase || useFallback) ? (lmColor * albedo) : vec3(0.0);
+    vec3 baseColor = (levelId == 4)
+        ? (lmColor * getPoolroomsLightColor(sunsetTimer) * albedo)
+        : (lmColor * albedo);
+    vec3 lit = (useVanillaBase || useFallback) ? baseColor : vec3(0.0);
 
     #ifdef GL43_CINEMA
     if (shadowPassRan != 0u) {
@@ -152,6 +164,12 @@ void main() {
         }
     }
     #endif
+
+    if (levelId == 4 || (levelId == 1 && USE_WORLDTIME_FALLBACK == 0)) {
+        vec3 shadowLightDirWS = safeNormalize((gbufferModelViewInverse * vec4(shadowLightPosition, 0.0)).xyz);
+        float lightDir = dot(shadowLightDirWS, worldNormal);
+        lit = getShadow(lit, feetPos, worldNormal, length(viewPos), vUV, sunsetTimer, lightDir);
+    }
 
     lit += evalFlashlight(albedo, normalVS, viewPos, relShadedPos, smoothness, f0, ws, levelId);
 

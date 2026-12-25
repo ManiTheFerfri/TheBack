@@ -23,6 +23,7 @@ const OPTION_VALUES = new Map([
   ['POM_STEPS', ['0', '32', '75']],
   ['CRATE_FALLBACK', ['0', '1']],
   ['FLASHLIGHT_ENHANCEMENTS', ['0', '1']],
+  ['SSR_STEPS', ['48', '90', '100', '175']],
 ]);
 
 function findGlslangValidator() {

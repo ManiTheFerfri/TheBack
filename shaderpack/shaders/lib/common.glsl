@@ -51,6 +51,32 @@ vec3 projectAndDivide(mat4 projMat, vec3 position) {
     return homogeneousPos.xyz / homogeneousPos.w;
 }
 
+vec3 viewPosFromDepth(float depth, vec2 uv) {
+    vec3 ndc = vec3(uv * 2.0 - 1.0, depth * 2.0 - 1.0);
+    return projectAndDivide(gbufferProjectionInverse, ndc);
+}
+
+vec3 viewToPlayerSpace(vec3 viewPos) {
+    return (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
+}
+
+vec3 viewToWorldSpace(vec3 viewPos) {
+    return viewToPlayerSpace(viewPos) + cameraPosition;
+}
+
+vec3 safeNormalize(vec3 v) {
+    float l2 = dot(v, v);
+    return (l2 > 1e-8) ? (v * inversesqrt(l2)) : vec3(0.0, 0.0, 1.0);
+}
+
+vec3 viewToWorldSpaceDirection(vec3 dirVS) {
+    return safeNormalize((gbufferModelViewInverse * vec4(dirVS, 0.0)).xyz);
+}
+
+vec3 worldToViewSpaceDirection(vec3 dirWS) {
+    return safeNormalize((gbufferModelView * vec4(dirWS, 0.0)).xyz);
+}
+
 vec3 viewDirFromUvVS(vec2 uv) {
     vec3 ndc = vec3(uv * 2.0 - 1.0, 1.0);
     vec3 viewPos = projectAndDivide(gbufferProjectionInverse, ndc);
@@ -69,11 +95,6 @@ float luminance(vec3 c) {
 vec2 unpackLightmap(float a) {
     int v = clamp(int(round(a * 255.0)), 0, 255);
     return vec2(float(v / 16), float(v % 16));
-}
-
-vec3 safeNormalize(vec3 v) {
-    float l2 = dot(v, v);
-    return (l2 > 1e-8) ? (v * inversesqrt(l2)) : vec3(0.0, 0.0, 1.0);
 }
 
 bool isBlock(int m) {

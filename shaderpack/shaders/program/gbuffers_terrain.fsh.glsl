@@ -1,6 +1,7 @@
 #include "/lib/common.glsl"
 #include "/lib/worldday_decode.glsl"
 #include "/lib/accurateuv_pbr.glsl"
+#include "/lib/sky.glsl"
 
 in vec2 vUV0;
 in vec2 vLmCoord;
@@ -50,17 +51,20 @@ void main() {
         return;
     }
 
-    // pool_sky (tinted_glass in Poolrooms): keep clean for Phase 6D sky pass.
+    // pool_sky (tinted_glass in Poolrooms): render procedural sky for Phase 6D deferred sun/stars.
     if (vBlockId == 15 && levelId == 4) {
         vec4 tex = texture(gtexture, vUV0) * vColor;
         if (tex.a < 0.001) {
             discard;
         }
-        fragColortex0 = vec4(tex.rgb * lmColor, tex.a);
+        vec2 screenUV = gl_FragCoord.xy / vec2(viewWidth, viewHeight);
+        vec3 rd = viewDirFromUv(screenUV);
+        vec3 skyCol = getSky(rd, getSunsetTimer(worldTime), getGameTime());
+        fragColortex0 = vec4(skyCol, 1.0);
         fragColortex1 = vec4(safeNormalize(vNormalVS), 0.0);
-        fragColortex2 = vec4(tex.rgb, matId);
+        fragColortex2 = vec4(skyCol, 15.0 / 255.0);
         fragColortex3 = vec4(0.0, 0.0, 0.0, packedLm);
-        fragColortex5 = vec4(lmColor, 1.0);
+        fragColortex5 = vec4(1.0);
         return;
     }
 

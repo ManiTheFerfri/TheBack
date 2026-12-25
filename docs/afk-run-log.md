@@ -425,6 +425,12 @@
 - **Stage 3 Review Fixes (`1 BLOCKER, 2 MAJOR, 4 MINOR`):** Added missing `chunkOffset` (`feetPos`) in `shadow.vsh.glsl` `gl_Position`; added camera-plane/`clip.w` guard in `flashlightContactShadow` & UB-safe Fresnel polynomial replacing `pow(..., 5.0)`; added antiparallel `mix` snap-to-`camFwd` in `begin.csh.glsl` / `flashlight.glsl`; picked `up = (0,0,1)` for vertical normals so `ceiling_light` `0.9m` strip aligns along world X; aligned `ddaVoxelOccluded(origin, target, normal)` parameter order.
 - **Verification Gate:** `node shaderpack/build-shaders.mjs` (`Cinema-GL43=3744684 B`, `Compat-GL41=3744069 B`), `node --test shaderpack/test/properties.test.mjs` (`6/6` pass), `pwsh -File tools/glsl-matrix-check.ps1` (`GLSL_MATRIX_PASS: 246 shader variants compiled with 0 errors, 0 warnings`), `Legacy GLSL token count: 0`, zero `.csh` in `Compat-GL41` zip.
 
+### Slice 6D — Poolrooms Shadowmap & Sky, Water Refraction, 175-Step SSR, Caustics & L324 Dark Water
+- **Status:** `DONE` (Stage 3 independent review findings fixed, live Iris `1.21.11` check queued under `PENDING_HUMAN_VISUAL_QA`)
+- **Deliverables:** `lib/sky.glsl` (6-phase `PoolroomsDayCycle`, `sunPosition` azimuth without sunrise negation, `safeRdY`, dual clouds at `gt * 10.0`, `shadowLightPosition` disc/halo + `starsTex`), `lib/shadows.glsl` (`0.95` distortion, `7×7` rotated PCF using `rnoiseTex`, `max(color, 0.0)` before `pow`, unbiased `samplePoolroomsShadow`), `lib/water_ssr.glsl` (`SSR_STEPS ∈ {48,90,100,175}`, Bug #10a/#10b/#10c/#22 rulings, 2-tap refraction `0.02`, 3-tap scrolling world-space normal, cyan sunset glow doubling, shadow-gated world-space specular, triplanar `caustics3.png`), `composite.{vsh,fsh}` + `program/composite.{vsh,fsh}.glsl` (exact 9-step order: `handMask`, `Mat 18` SSR via `depthtex1`, Poolrooms water via `depthtex0`/`1`, L324 `0.2×` dark water, `waterBuf.a < 0.0` non-water translucency after `waterOverlay`), plus hooks in `lib/common.glsl`, `shadow.vsh.glsl`, `gbuffers_skybasic.fsh.glsl`, `gbuffers_terrain.fsh.glsl`, `deferred1.fsh.glsl`, and `tools/glsl-matrix-check.mjs`.
+- **Stage 3 Review Fixes (`0 BLOCKER, 1 MAJOR, 4 MINOR`):** Added `projectedCoords.w <= 1e-5` and NaN-safe OOB/caller guards in `waterRayMarch`/`getWaterReflection`; switched `lib/sky.glsl` cloud fetches to `textureLod(..., 0.0)`; added `else if (isWater) { waterOverlay = waterBuf; }` fallback for non-Poolrooms/non-L324 water; aligned `shadow.vsh.glsl` `distortShadowPos` guard with `deferred1.fsh.glsl` (`USE_WORLDTIME_FALLBACK == 0`). Verified `THEBACK_STAGE_` grep == `0` matches in `shaderpack/shaders/`.
+- **Verification Gate:** `node shaderpack/build-shaders.mjs` (`Cinema-GL43=3751543 B`, `Compat-GL41=3750928 B`), `node --test shaderpack/test/properties.test.mjs` (`6/6` pass), `pwsh -File tools/glsl-matrix-check.ps1` (`GLSL_MATRIX_PASS: 282 shader variants compiled with 0 errors, 0 warnings`), `LEGACY_COUNT=0`.
+
 ---
 
 ---
@@ -432,6 +438,9 @@
 ## Pending Human Visual QA Ledger
 
 *(Consolidated checklist of every verification step requiring a live GUI Minecraft / Iris client.)*
+
+### Phase 6D — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
+- [ ] **Poolrooms shadowmap, 6-phase sky & `composite0` water:** Verify `/level poolrooms` + 4× `/backroomsevent sunset` (`0.0 → 0.25 → 0.5 → 0.75 → 0.0`), checking smooth sky/clouds/sun/stars, L0 ceiling clip not clipping Poolrooms `Y >= 25`, cyan sunset water glow, 175-step SSR, zero `NaN` sparkles, shadow-masked triplanar caustics, `Mat 18` dry-pixel SSR, non-water translucency blending after `waterOverlay`, L324 `0.2×` dark water, and that vanilla `gbuffers_skytextured` sun/moon/stars quads do not bleed over the procedural Poolrooms sky.
 
 ### Phase 6C — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
 - [ ] **Voxel DDA, SSBO emitters & dual-cone flashlight:** Verify L0 warm yellow `(1.0, 0.9412, 0.3922)` + maze wall shadows with zero light leak, L0 blackout + `F` flashlight lag & dual-cone falloff, L2 blue tubes `(1.0, 1.0, 1.275)`, `ceiling_light` strip oriented along world X, red rotating `400°/s` emergency beacon (`type == 2`), `Compat-GL41` `colortex5` fallback, and zero runaway `emitterCount`.

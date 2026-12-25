@@ -1,5 +1,7 @@
 #include "/lib/common.glsl"
 #include "/lib/worldday_decode.glsl"
+#define THEBACK_SHADOW_VSH
+#include "/lib/shadows.glsl"
 #include "/lib/voxel_lights.glsl"
 
 out vec3 vWorldPos;
@@ -85,6 +87,11 @@ void main() {
     }
     #endif
 
-    // Phase 6D hook: apply Poolrooms shadowmap distortion here
+    // Apply Poolrooms & L0 shadowmap distortion (matching shadows.glsl lookup)
     gl_Position = projectionMatrix * modelViewMatrix * vec4(feetPos, 1.0);
+    WorldDayState shadowWs = decodeWorldDay(worldDay, worldTime);
+    int shadowLevelId = resolveLevelId(shadowWs);
+    if (shadowLevelId == 4 || (shadowLevelId == 1 && USE_WORLDTIME_FALLBACK == 0)) {
+        gl_Position.xyz = distortShadowPos(gl_Position.xyz);
+    }
 }
