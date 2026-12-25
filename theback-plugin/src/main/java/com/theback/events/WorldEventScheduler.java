@@ -40,7 +40,10 @@ public final class WorldEventScheduler {
     private final Map<BackroomsLevelId, WorldEventState> states = new EnumMap<>(BackroomsLevelId.class);
     private final Map<BackroomsLevelId, BackroomsEvent.EventHost> hosts = new EnumMap<>(BackroomsLevelId.class);
 
+    private final BackroomsEvent.LiveHostResolver liveHostResolver = this::resolveLiveHost;
+
     private volatile int initialDelayTicks;
+    private volatile boolean level0PermanentBlackoutLatch;
     private volatile Predicate<World> smilerSpawner;
     private BukkitTask tickTask;
 
@@ -88,6 +91,16 @@ public final class WorldEventScheduler {
             WorldDayShaderChannel shaderChannel,
             int initialDelayTicks
     ) {
+        this(levelManager, flickerEngine, shaderChannel, initialDelayTicks, true);
+    }
+
+    public WorldEventScheduler(
+            LevelManager levelManager,
+            FlickerEngine flickerEngine,
+            WorldDayShaderChannel shaderChannel,
+            int initialDelayTicks,
+            boolean level0PermanentBlackoutLatch
+    ) {
         this(
                 new BukkitSchedulerAdapter(
                         Objects.requireNonNull(levelManager, "levelManager"),
@@ -95,36 +108,53 @@ public final class WorldEventScheduler {
                         shaderChannel
                 ),
                 new Random(),
-                initialDelayTicks
+                initialDelayTicks,
+                level0PermanentBlackoutLatch
         );
     }
 
     public WorldEventScheduler(SchedulerAdapter adapter, Random random) {
-        this(adapter, random, WorldEventState.INITIAL_DELAY_TICKS);
+        this(adapter, random, WorldEventState.INITIAL_DELAY_TICKS, true);
     }
 
     public WorldEventScheduler(SchedulerAdapter adapter, Random random, int initialDelayTicks) {
+        this(adapter, random, initialDelayTicks, true);
+    }
+
+    public WorldEventScheduler(
+            SchedulerAdapter adapter,
+            Random random,
+            int initialDelayTicks,
+            boolean level0PermanentBlackoutLatch
+    ) {
         if (initialDelayTicks < 0) {
             throw new IllegalArgumentException("initialDelayTicks must be >= 0, got " + initialDelayTicks);
         }
         this.adapter = Objects.requireNonNull(adapter, "adapter");
         this.random = Objects.requireNonNull(random, "random");
         this.initialDelayTicks = initialDelayTicks;
+        this.level0PermanentBlackoutLatch = level0PermanentBlackoutLatch;
         for (BackroomsLevelId level : BackroomsLevelId.allBackroomsLevels()) {
             WorldEventState state = new WorldEventState(initialDelayTicks);
             states.put(level, state);
             hosts.put(level, new LevelEventHost(level, state));
         }
+        BackroomsEvent.registerLiveHostResolver(this.liveHostResolver);
     }
 
     public int getInitialDelayTicks() {
         return initialDelayTicks;
     }
 
+    public boolean isLevel0PermanentBlackoutLatch() {
+        return level0PermanentBlackoutLatch;
+    }
+
     public void applyConfig(TheBackConfig config) {
         Objects.requireNonNull(config, "config");
         int newInitialDelayTicks = config.events().initialDelayTicks();
         this.initialDelayTicks = newInitialDelayTicks;
+        this.level0PermanentBlackoutLatch = config.events().level0PermanentBlackoutLatch();
         for (WorldEventState state : states.values()) {
             if (state.getActiveEvent() == null && state.getTicks() == 0 && state.getDelay() > newInitialDelayTicks) {
                 state.setDelay(newInitialDelayTicks);
@@ -168,6 +198,7 @@ public final class WorldEventScheduler {
     public void start(Plugin plugin) {
         Objects.requireNonNull(plugin, "plugin");
         stop();
+        BackroomsEvent.registerLiveHostResolver(this.liveHostResolver);
         this.tickTask = Bukkit.getScheduler().runTaskTimer(plugin, this::tickAll, 1L, 1L);
     }
 
@@ -177,6 +208,16 @@ public final class WorldEventScheduler {
             task.cancel();
             this.tickTask = null;
         }
+        BackroomsEvent.unregisterLiveHostResolver(this.liveHostResolver);
+    }
+
+    private BackroomsEvent.EventHost resolveLiveHost(World world) {
+        if (world == null) {
+            return null;
+        }
+        return BackroomsLevelId.byWorld(world)
+                .map(hosts::get)
+                .orElse(null);
     }
 
     public void tickAll() {
@@ -355,6 +396,11 @@ public final class WorldEventScheduler {
         @Override
         public void syncPoolroomsTimeOfDay(float visualTimeOfDay) {
             adapter.syncPoolroomsTimeOfDay(level, visualTimeOfDay);
+        }
+
+        @Override
+        public boolean isLevel0PermanentBlackoutLatch() {
+            return level0PermanentBlackoutLatch;
         }
 
         @Override

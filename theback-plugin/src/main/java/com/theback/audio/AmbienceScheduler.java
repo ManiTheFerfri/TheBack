@@ -352,6 +352,7 @@ public final class AmbienceScheduler implements Listener {
     private final SoundEmitter emitter;
     private final Map<UUID, Map<String, ActiveLoop>> activeLoops = new ConcurrentHashMap<>();
     private final Map<UUID, BackroomsLevelId> lastLevelByPlayer = new ConcurrentHashMap<>();
+    private final Set<UUID> creakingFadeCompleted = ConcurrentHashMap.newKeySet();
     private BukkitTask tickTask;
 
     public AmbienceScheduler(SoundCatalog catalog, AmbienceContext context) {
@@ -483,6 +484,14 @@ public final class AmbienceScheduler implements Listener {
             PlayerSnapshot snapshot,
             Map<String, ActiveLoop> currentActiveLoops
     ) {
+        return evaluateDesiredLoops(snapshot, currentActiveLoops, false);
+    }
+
+    static Map<String, LoopSpec> evaluateDesiredLoops(
+            PlayerSnapshot snapshot,
+            Map<String, ActiveLoop> currentActiveLoops,
+            boolean creakingFadeDone
+    ) {
         Objects.requireNonNull(snapshot, "snapshot");
         BackroomsLevelId level = snapshot.level();
         if (shouldMuteAll(level, snapshot.inCutscene(), snapshot.overlayState())) {
@@ -521,15 +530,17 @@ public final class AmbienceScheduler implements Listener {
                         TRACK_LEVEL2_WARP_CREAKING, Sound.Source.AMBIENT, px, py, pz,
                         CREAKING_BASE_VOLUME, true, false));
             } else if (Float.isFinite(snapshot.warpAngle()) && snapshot.warpAngle() > 0.0f) {
-                ActiveLoop existing = currentActiveLoops != null
-                        ? currentActiveLoops.get(TRACK_LEVEL2_WARP_CREAKING)
-                        : null;
-                float prevVol = (existing != null) ? existing.volume() : CREAKING_BASE_VOLUME;
-                float nextVol = prevVol - CREAKING_FADE_PER_TICK;
-                if (nextVol > 0.0f) {
-                    desired.put(TRACK_LEVEL2_WARP_CREAKING, new LoopSpec(
-                            TRACK_LEVEL2_WARP_CREAKING, Sound.Source.AMBIENT, px, py, pz,
-                            nextVol, true, true));
+                if (!creakingFadeDone) {
+                    ActiveLoop existing = currentActiveLoops != null
+                            ? currentActiveLoops.get(TRACK_LEVEL2_WARP_CREAKING)
+                            : null;
+                    float prevVol = (existing != null) ? existing.volume() : CREAKING_BASE_VOLUME;
+                    float nextVol = prevVol - CREAKING_FADE_PER_TICK;
+                    if (nextVol > 0.0f) {
+                        desired.put(TRACK_LEVEL2_WARP_CREAKING, new LoopSpec(
+                                TRACK_LEVEL2_WARP_CREAKING, Sound.Source.AMBIENT, px, py, pz,
+                                nextVol, true, true));
+                    }
                 }
             }
         }
@@ -631,11 +642,21 @@ public final class AmbienceScheduler implements Listener {
         List<LoopCommand> commands = new ArrayList<>();
 
         // Changing dimensions immediately stops all tracks from the previous level.
-        if (prevLevel != null && prevLevel != level && current != null && !current.isEmpty()) {
-            for (String track : current.keySet()) {
-                commands.add(LoopCommand.stop(track));
+        if (prevLevel != null && prevLevel != level) {
+            creakingFadeCompleted.remove(playerId);
+            if (current != null && !current.isEmpty()) {
+                for (String track : current.keySet()) {
+                    commands.add(LoopCommand.stop(track));
+                }
+                current.clear();
             }
-            current.clear();
+        }
+
+        if (level != BackroomsLevelId.LEVEL2
+                || snapshot.level2Warping()
+                || !Float.isFinite(snapshot.warpAngle())
+                || snapshot.warpAngle() <= 0.0f) {
+            creakingFadeCompleted.remove(playerId);
         }
 
         if (shouldMuteAll(level, snapshot.inCutscene(), snapshot.overlayState())) {
@@ -661,16 +682,25 @@ public final class AmbienceScheduler implements Listener {
             }
         }
 
-        Map<String, LoopSpec> desired = evaluateDesiredLoops(snapshot, current);
+        boolean creakingFadeDone = creakingFadeCompleted.contains(playerId);
+        Map<String, LoopSpec> desired = evaluateDesiredLoops(snapshot, current, creakingFadeDone);
 
         // Stop tracks whose activation condition became false (or fade ended).
         if (current != null && !current.isEmpty()) {
             Iterator<Map.Entry<String, ActiveLoop>> it = current.entrySet().iterator();
             while (it.hasNext()) {
                 Map.Entry<String, ActiveLoop> entry = it.next();
-                if (!desired.containsKey(entry.getKey())) {
-                    commands.add(LoopCommand.stop(entry.getKey()));
+                String track = entry.getKey();
+                if (!desired.containsKey(track)) {
+                    commands.add(LoopCommand.stop(track));
                     it.remove();
+                    if (TRACK_LEVEL2_WARP_CREAKING.equals(track)
+                            && level == BackroomsLevelId.LEVEL2
+                            && !snapshot.level2Warping()
+                            && Float.isFinite(snapshot.warpAngle())
+                            && snapshot.warpAngle() > 0.0f) {
+                        creakingFadeCompleted.add(playerId);
+                    }
                 }
             }
         }
@@ -687,8 +717,16 @@ public final class AmbienceScheduler implements Listener {
                     current.put(spec.track(), new ActiveLoop(spec, durationTicks));
                     commands.add(LoopCommand.play(spec));
                 } else {
+                    boolean fixtureMoved = isPositionalFixtureTrack(spec.track())
+                            && (existing.x() != spec.x()
+                                    || existing.y() != spec.y()
+                                    || existing.z() != spec.z());
                     existing.updateFrom(spec);
-                    if (existing.remainingTicks <= RETRIGGER_LEAD_TICKS) {
+                    if (fixtureMoved) {
+                        commands.add(LoopCommand.stop(spec.track()));
+                        existing.remainingTicks = catalog.durationTicks(spec.track());
+                        commands.add(LoopCommand.play(spec));
+                    } else if (existing.remainingTicks <= RETRIGGER_LEAD_TICKS) {
                         existing.remainingTicks = catalog.durationTicks(spec.track());
                         commands.add(LoopCommand.play(spec));
                     }
@@ -699,6 +737,12 @@ public final class AmbienceScheduler implements Listener {
         }
 
         return commands;
+    }
+
+    private static boolean isPositionalFixtureTrack(String track) {
+        return TRACK_FLUORESCENT_LIGHT.equals(track)
+                || TRACK_FLUORESCENT_LIGHT2.equals(track)
+                || TRACK_EMERGENCY_ALARM.equals(track);
     }
 
     public void start(Plugin plugin) {
@@ -808,6 +852,7 @@ public final class AmbienceScheduler implements Listener {
         }
         UUID playerId = player.getUniqueId();
         lastLevelByPlayer.remove(playerId);
+        creakingFadeCompleted.remove(playerId);
         Map<String, ActiveLoop> current = activeLoops.remove(playerId);
         if (current == null || current.isEmpty()) {
             return;
@@ -831,6 +876,7 @@ public final class AmbienceScheduler implements Listener {
         }
         activeLoops.clear();
         lastLevelByPlayer.clear();
+        creakingFadeCompleted.clear();
     }
 
     public Map<String, ActiveLoop> activeLoopsFor(UUID playerId) {
@@ -866,5 +912,6 @@ public final class AmbienceScheduler implements Listener {
         UUID playerId = event.getPlayer().getUniqueId();
         activeLoops.remove(playerId);
         lastLevelByPlayer.remove(playerId);
+        creakingFadeCompleted.remove(playerId);
     }
 }

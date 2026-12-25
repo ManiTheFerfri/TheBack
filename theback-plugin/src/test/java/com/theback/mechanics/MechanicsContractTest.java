@@ -3,6 +3,7 @@ package com.theback.mechanics;
 import com.theback.level.BackroomsLevelId;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
+import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.attribute.AttributeModifier;
 import org.junit.jupiter.api.Test;
 
@@ -244,5 +245,47 @@ class MechanicsContractTest {
 
         Component mid = StaminaController.staminaGlyph(150);
         assertEquals("\uE018", ((TextComponent) mid).content());
+
+        // Fade luminance progression
+        Component fullAlpha = StaminaController.staminaGlyph(300, 1.0f);
+        assertEquals("\uE020", ((TextComponent) fullAlpha).content());
+        assertNull(fullAlpha.color(), "fadeAlpha=1.0f should leave default full-bright white color");
+
+        Component halfAlpha = StaminaController.staminaGlyph(300, 0.5f);
+        assertEquals(TextColor.color(128, 128, 128), halfAlpha.color());
+
+        Component quarterAlpha = StaminaController.staminaGlyph(300, 0.25f);
+        assertEquals(TextColor.color(64, 64, 64), quarterAlpha.color());
+
+        Component zeroAlpha = StaminaController.staminaGlyph(300, 0.0f);
+        assertEquals(TextColor.color(0, 0, 0), zeroAlpha.color());
+
+        // Out-of-range fadeAlpha clamps safely
+        assertEquals(TextColor.color(0, 0, 0), StaminaController.staminaGlyph(300, -0.5f).color());
+        assertNull(StaminaController.staminaGlyph(300, 1.5f).color());
+    }
+
+    @Test
+    void seedSprintOnEntrySeedsOnlyWhenEnteringWhileSprintingAndNotTired() {
+        PlayerMechanicsState state = new PlayerMechanicsState();
+        assertFalse(state.wantsSprint());
+
+        // Entering while sprinting and not tired seeds wantsSprint=true
+        StaminaController.seedSprintOnEntry(state, true, true);
+        assertTrue(state.wantsSprint());
+
+        // Subsequent stop-sprint event clears wantsSprint and staying inside does NOT re-seed it
+        state.setShouldStopSprinting(true);
+        StaminaController.seedSprintOnEntry(state, false, true);
+        assertFalse(state.wantsSprint());
+
+        // Entering while NOT sprinting does not seed
+        StaminaController.seedSprintOnEntry(state, true, false);
+        assertFalse(state.wantsSprint());
+
+        // Entering while tired does not seed
+        state.setTired(true);
+        StaminaController.seedSprintOnEntry(state, true, true);
+        assertFalse(state.wantsSprint());
     }
 }

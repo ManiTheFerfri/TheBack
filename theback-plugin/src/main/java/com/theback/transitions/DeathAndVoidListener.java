@@ -91,6 +91,9 @@ public final class DeathAndVoidListener implements Listener {
         void spawnShimmerParticles();
 
         void updateShader(Consumer<PlayerShaderState> mutator);
+
+        default void onViewerQuit(UUID viewerId) {
+        }
     }
 
     /**
@@ -393,26 +396,14 @@ public final class DeathAndVoidListener implements Listener {
         );
         lastDeathPositions.put(uuid, target);
 
-        cancelPendingRespawn(uuid);
-        if (plugin != null) {
-            int delayTicks = resolveAutoRespawnTicks();
-            BukkitTask respawnTask = Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                pendingRespawnTasks.remove(uuid);
-                if (player.isOnline() && player.isDead()) {
-                    player.spigot().respawn();
-                }
-            }, delayTicks);
-            pendingRespawnTasks.put(uuid, respawnTask);
-        }
+        scheduleAutoRespawn(player);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onPlayerRespawn(PlayerRespawnEvent event) {
         Player player = event.getPlayer();
         UUID uuid = player.getUniqueId();
-        cancelPendingRespawn(uuid);
-
-        RespawnTarget target = lastDeathPositions.remove(uuid);
+        RespawnTarget target = consumeDeathTarget(uuid);
         if (target == null) {
             return;
         }
@@ -455,6 +446,9 @@ public final class DeathAndVoidListener implements Listener {
         }
         Player joiner = event.getPlayer();
         UUID joinerId = joiner.getUniqueId();
+        if (handlePlayerJoinDeathState(joinerId, joiner.isDead())) {
+            scheduleAutoRespawn(joiner);
+        }
         for (ActiveNoEscape seq : activeNoEscapeSequences.values()) {
             if (seq.restoredAt6000) {
                 continue;
@@ -467,10 +461,84 @@ public final class DeathAndVoidListener implements Listener {
 
     @EventHandler(priority = EventPriority.LOW)
     public void onPlayerQuit(PlayerQuitEvent event) {
-        UUID uuid = event.getPlayer().getUniqueId();
+        Player player = event.getPlayer();
+        handlePlayerQuitState(player.getUniqueId(), player.isDead());
+    }
+
+    void recordDeathTarget(UUID uuid, RespawnTarget target) {
+        Objects.requireNonNull(uuid, "uuid");
+        Objects.requireNonNull(target, "target");
+        lastDeathPositions.put(uuid, target);
+    }
+
+    RespawnTarget getPendingDeathTarget(UUID uuid) {
+        return uuid == null ? null : lastDeathPositions.get(uuid);
+    }
+
+    RespawnTarget consumeDeathTarget(UUID uuid) {
         cancelPendingRespawn(uuid);
-        lastDeathPositions.remove(uuid);
+        return lastDeathPositions.remove(uuid);
+    }
+
+    void handlePlayerQuitState(UUID uuid, boolean isDead) {
+        cancelPendingRespawn(uuid);
+        if (!isDead) {
+            lastDeathPositions.remove(uuid);
+        }
+        removeViewerFromActiveSequences(uuid);
         cleanupNoEscapeSequence(uuid);
+    }
+
+    boolean handlePlayerJoinDeathState(UUID uuid, boolean isDead) {
+        if (!lastDeathPositions.containsKey(uuid)) {
+            return false;
+        }
+        if (isDead) {
+            return true;
+        }
+        lastDeathPositions.remove(uuid);
+        return false;
+    }
+
+    private void removeViewerFromActiveSequences(UUID viewerId) {
+        if (viewerId == null) {
+            return;
+        }
+        for (ActiveNoEscape seq : activeNoEscapeSequences.values()) {
+            seq.bridge.onViewerQuit(viewerId);
+        }
+    }
+
+    private void scheduleAutoRespawn(Player player) {
+        if (plugin == null) {
+            return;
+        }
+        UUID uuid = player.getUniqueId();
+        cancelPendingRespawn(uuid);
+        int delayTicks = resolveAutoRespawnTicks();
+        BukkitTask respawnTask = Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            pendingRespawnTasks.remove(uuid);
+            if (player.isOnline() && player.isDead()) {
+                player.spigot().respawn();
+            }
+        }, delayTicks);
+        pendingRespawnTasks.put(uuid, respawnTask);
+    }
+
+    static boolean hideFromViewerIfVisible(
+            UUID targetId,
+            boolean targetOnline,
+            UUID viewerId,
+            boolean viewerCanSeeTarget,
+            Set<UUID> hiddenFromViewers,
+            Runnable hideAction
+    ) {
+        if (viewerId.equals(targetId) || !targetOnline || !viewerCanSeeTarget) {
+            return false;
+        }
+        hiddenFromViewers.add(viewerId);
+        hideAction.run();
+        return true;
     }
 
     private void cancelPendingRespawn(UUID uuid) {
@@ -545,12 +613,19 @@ public final class DeathAndVoidListener implements Listener {
         }
 
         void hideFromViewer(Player viewer, UUID viewerId) {
-            if (viewerId.equals(player.getUniqueId()) || !player.isOnline()) {
-                return;
-            }
-            if (viewer.canSee(player) && hiddenFromViewers.add(viewerId)) {
-                viewer.hidePlayer(plugin, player);
-            }
+            hideFromViewerIfVisible(
+                    player.getUniqueId(),
+                    player.isOnline(),
+                    viewerId,
+                    viewer.canSee(player),
+                    hiddenFromViewers,
+                    () -> viewer.hidePlayer(plugin, player)
+            );
+        }
+
+        @Override
+        public void onViewerQuit(UUID viewerId) {
+            hiddenFromViewers.remove(viewerId);
         }
 
         @Override

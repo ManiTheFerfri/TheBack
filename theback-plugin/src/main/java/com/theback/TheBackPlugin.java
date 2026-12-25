@@ -255,7 +255,8 @@ public final class TheBackPlugin extends JavaPlugin {
                 levelManager,
                 flickerEngine,
                 worldDayShaderChannel,
-                config.events().initialDelayTicks()
+                config.events().initialDelayTicks(),
+                config.events().level0PermanentBlackoutLatch()
         );
         this.worldEventScheduler.applyConfig(config);
         worldDayShaderChannel.setPoolroomsTimeSupplier(worldEventScheduler::getPoolroomsVisualTimeOfDay);
@@ -478,14 +479,14 @@ public final class TheBackPlugin extends JavaPlugin {
         if (crateStore != null) {
             crateStore.flushAll();
         }
-        if (visibilityTracker != null) {
-            visibilityTracker.cleanupAll();
+        if (staminaController != null) {
+            staminaController.cleanupAll();
         }
         if (movementAndHazardListener != null) {
             movementAndHazardListener.cleanupAll();
         }
-        if (staminaController != null) {
-            staminaController.cleanupAll();
+        if (visibilityTracker != null) {
+            visibilityTracker.cleanupAll();
         }
         if (worldDayShaderChannel != null) {
             worldDayShaderChannel.stopHeartbeat();

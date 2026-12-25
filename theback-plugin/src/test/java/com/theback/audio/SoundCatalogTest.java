@@ -216,6 +216,146 @@ class SoundCatalogTest {
             }
         }
         assertTrue(stopped, "Creaking loop must stop once faded volume reaches <= 0.0f");
+
+        // Subsequent ticks of the same unwind must NOT restart PLAY at base volume.
+        for (int i = 0; i < 10; i++) {
+            List<LoopCommand> cmds = scheduler.stepPlayer(unwinding);
+            assertFalse(hasCommand(cmds, Action.PLAY, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING),
+                    "Creaking loop must not restart during the same unwind after fade completes (tick +" + (i + 1) + ")");
+            assertFalse(hasCommand(cmds, Action.STOP, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING));
+            assertFalse(scheduler.activeLoopsFor(id).containsKey(AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING));
+        }
+
+        // A new warp clears creakingFadeCompleted and starts fresh at 0.9f.
+        List<LoopCommand> newWarp = scheduler.stepPlayer(new PlayerSnapshot(
+                id, BackroomsLevelId.LEVEL2, 0, 20, 0,
+                false, 0, LightState.ON,
+                true, 0.02f, true, 0.0f,
+                null, null, null, null));
+        assertTrue(hasCommand(newWarp, Action.PLAY, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING));
+        assertEquals(0.9f, scheduler.activeLoopsFor(id).get(AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING).volume(), EPS);
+
+        // Next unwind fades cleanly from 0.9f to 0.89f again.
+        scheduler.stepPlayer(unwinding);
+        ActiveLoop restartedFade = scheduler.activeLoopsFor(id).get(AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING);
+        assertNotNull(restartedFade);
+        assertTrue(restartedFade.fadingOut());
+        assertEquals(0.89f, restartedFade.volume(), EPS);
+
+        // Fade to STOP again, then verify warpAngle <= 0.0f clears the completed state.
+        boolean stoppedAgain = false;
+        for (int i = 0; i < 95; i++) {
+            List<LoopCommand> cmds = scheduler.stepPlayer(unwinding);
+            if (hasCommand(cmds, Action.STOP, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING)) {
+                stoppedAgain = true;
+                break;
+            }
+        }
+        assertTrue(stoppedAgain);
+        scheduler.stepPlayer(new PlayerSnapshot(
+                id, BackroomsLevelId.LEVEL2, 0, 20, 0,
+                false, 0, LightState.ON,
+                false, 0.0f, true, 0.0f,
+                null, null, null, null));
+        List<LoopCommand> afterReset = scheduler.stepPlayer(unwinding);
+        assertTrue(hasCommand(afterReset, Action.PLAY, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING));
+        assertEquals(0.89f, scheduler.activeLoopsFor(id).get(AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING).volume(), EPS);
+
+        // Fade to STOP again, then verify dimension change clears the completed state.
+        boolean stoppedThird = false;
+        for (int i = 0; i < 95; i++) {
+            List<LoopCommand> cmds = scheduler.stepPlayer(unwinding);
+            if (hasCommand(cmds, Action.STOP, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING)) {
+                stoppedThird = true;
+                break;
+            }
+        }
+        assertTrue(stoppedThird);
+        scheduler.stepPlayer(snapshot(id, BackroomsLevelId.LEVEL1, 0, 22, 0));
+        List<LoopCommand> backInL2 = scheduler.stepPlayer(unwinding);
+        assertTrue(hasCommand(backInL2, Action.PLAY, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING));
+        assertEquals(0.89f, scheduler.activeLoopsFor(id).get(AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING).volume(), EPS);
+    }
+
+    @Test
+    void fixtureLoopsStopAndRestartWhenNearestFixtureChanges() {
+        SoundCatalog catalog = SoundCatalog.loadBundled();
+        AmbienceScheduler scheduler = new AmbienceScheduler(catalog, AmbienceContext.EMPTY);
+        UUID id = UUID.randomUUID();
+
+        Vec3 flA = new Vec3(2.5, 24.5, 0.5);
+        Vec3 flB = new Vec3(6.5, 24.5, 0.5);
+        Vec3 fl2A = new Vec3(3.5, 24.5, 1.5);
+        Vec3 fl2B = new Vec3(7.5, 24.5, 1.5);
+        Vec3 alarmA = new Vec3(10.5, 22.5, 0.5);
+        Vec3 alarmB = new Vec3(20.5, 22.5, 0.5);
+
+        PlayerSnapshot atA = new PlayerSnapshot(
+                id, BackroomsLevelId.LEVEL0, 0, 21, 0,
+                false, 0, LightState.ON, false, 0.0f, true, 0.0f,
+                flA, fl2A, alarmA, null);
+        List<LoopCommand> initial = scheduler.stepPlayer(atA);
+        assertTrue(hasCommand(initial, Action.PLAY, AmbienceScheduler.TRACK_FLUORESCENT_LIGHT));
+        assertTrue(hasCommand(initial, Action.PLAY, AmbienceScheduler.TRACK_FLUORESCENT_LIGHT2));
+        assertTrue(hasCommand(initial, Action.PLAY, AmbienceScheduler.TRACK_EMERGENCY_ALARM));
+
+        // Same fixtures on subsequent ticks -> no STOP and no restart PLAY.
+        for (int i = 0; i < 3; i++) {
+            List<LoopCommand> unchanged = scheduler.stepPlayer(atA);
+            assertTrue(unchanged.isEmpty(), "Expected no commands while nearest fixtures remain unchanged");
+        }
+        assertEquals(catalog.durationTicks(AmbienceScheduler.TRACK_FLUORESCENT_LIGHT) - 3,
+                scheduler.activeLoopsFor(id).get(AmbienceScheduler.TRACK_FLUORESCENT_LIGHT).remainingTicks());
+        assertEquals(catalog.durationTicks(AmbienceScheduler.TRACK_FLUORESCENT_LIGHT2) - 3,
+                scheduler.activeLoopsFor(id).get(AmbienceScheduler.TRACK_FLUORESCENT_LIGHT2).remainingTicks());
+        assertEquals(catalog.durationTicks(AmbienceScheduler.TRACK_EMERGENCY_ALARM) - 3,
+                scheduler.activeLoopsFor(id).get(AmbienceScheduler.TRACK_EMERGENCY_ALARM).remainingTicks());
+
+        // Switching all 3 nearest fixtures from A to B emits STOP then PLAY at B and resets remainingTicks.
+        PlayerSnapshot atB = new PlayerSnapshot(
+                id, BackroomsLevelId.LEVEL0, 0, 21, 0,
+                false, 0, LightState.ON, false, 0.0f, true, 0.0f,
+                flB, fl2B, alarmB, null);
+        List<LoopCommand> switched = scheduler.stepPlayer(atB);
+
+        assertStopBeforePlayAt(switched, AmbienceScheduler.TRACK_FLUORESCENT_LIGHT, 6.5, 24.0, 0.5);
+        assertStopBeforePlayAt(switched, AmbienceScheduler.TRACK_FLUORESCENT_LIGHT2, 7.5, 24.5, 1.5);
+        assertStopBeforePlayAt(switched, AmbienceScheduler.TRACK_EMERGENCY_ALARM, 20.5, 22.5, 0.5);
+
+        assertEquals(catalog.durationTicks(AmbienceScheduler.TRACK_FLUORESCENT_LIGHT),
+                scheduler.activeLoopsFor(id).get(AmbienceScheduler.TRACK_FLUORESCENT_LIGHT).remainingTicks());
+        assertEquals(catalog.durationTicks(AmbienceScheduler.TRACK_FLUORESCENT_LIGHT2),
+                scheduler.activeLoopsFor(id).get(AmbienceScheduler.TRACK_FLUORESCENT_LIGHT2).remainingTicks());
+        assertEquals(catalog.durationTicks(AmbienceScheduler.TRACK_EMERGENCY_ALARM),
+                scheduler.activeLoopsFor(id).get(AmbienceScheduler.TRACK_EMERGENCY_ALARM).remainingTicks());
+
+        // Staying at B keeps playing without restarting.
+        assertTrue(scheduler.stepPlayer(atB).isEmpty());
+    }
+
+    private static void assertStopBeforePlayAt(
+            List<LoopCommand> commands, String track, double x, double y, double z) {
+        int stopIdx = -1;
+        int playIdx = -1;
+        LoopCommand playCmd = null;
+        for (int i = 0; i < commands.size(); i++) {
+            LoopCommand cmd = commands.get(i);
+            if (!track.equals(cmd.track())) {
+                continue;
+            }
+            if (cmd.action() == Action.STOP && stopIdx < 0) {
+                stopIdx = i;
+            } else if (cmd.action() == Action.PLAY && playIdx < 0) {
+                playIdx = i;
+                playCmd = cmd;
+            }
+        }
+        assertTrue(stopIdx >= 0, "Expected STOP for " + track);
+        assertTrue(playIdx > stopIdx, "Expected PLAY after STOP for " + track);
+        assertNotNull(playCmd);
+        assertEquals(x, playCmd.x(), DEPS);
+        assertEquals(y, playCmd.y(), DEPS);
+        assertEquals(z, playCmd.z(), DEPS);
     }
 
     @Test

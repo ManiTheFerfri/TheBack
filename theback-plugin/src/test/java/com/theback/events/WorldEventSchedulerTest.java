@@ -740,6 +740,208 @@ class WorldEventSchedulerTest {
         assertThrows(IllegalArgumentException.class, () -> new WorldEventScheduler(adapter, new Random(1L), -1));
     }
 
+    @Test
+    void level0BlackoutRespectsPermanentLatchConfig() {
+        FakeSchedulerAdapter adapter = new FakeSchedulerAdapter();
+        adapter.setPlayers(BackroomsLevelId.LEVEL0, 21.0);
+
+        // permanentLatch = true (default): 20t duration, restores ON without LIGHTS_ON.
+        WorldEventScheduler latched = new WorldEventScheduler(adapter, new Random(1L), 1800, true);
+        try {
+            assertTrue(latched.isLevel0PermanentBlackoutLatch());
+            BackroomsEvent ev = latched.triggerEvent(BackroomsLevelId.LEVEL0, "blackout");
+            assertEquals(20, ev.duration());
+            assertEquals(LightState.BLACKOUT, adapter.getLightState(BackroomsLevelId.LEVEL0));
+            assertEquals(List.of(EventSounds.LIGHTS_OUT), adapter.sounds.stream().map(SoundCall::key).toList());
+
+            for (int t = 1; t <= 20; t++) {
+                latched.tickLevel(BackroomsLevelId.LEVEL0);
+            }
+            assertEquals(LightState.ON, adapter.getLightState(BackroomsLevelId.LEVEL0));
+            assertNull(latched.getState(BackroomsLevelId.LEVEL0).getActiveEvent());
+            assertEquals(List.of(EventSounds.LIGHTS_OUT), adapter.sounds.stream().map(SoundCall::key).toList());
+
+            // Switching via applyConfig to permanentLatch = false enables 600t timed blackout with LIGHTS_ON.
+            adapter.sounds.clear();
+            TheBackConfig timedCfg = new TheBackConfig(
+                    new TheBackConfig.WorldConfig(300, "parallel-deterministic", 256, 10,
+                            new TheBackConfig.Level324Config(true, false)),
+                    new TheBackConfig.GameplayConfig(false),
+                    new TheBackConfig.ResourcePackConfig(false, false, "", "", "", "", "", "", "", "", "", ""),
+                    new TheBackConfig.TransitionsConfig(false, false, false),
+                    new TheBackConfig.EventsConfig(1800, false),
+                    new TheBackConfig.OverworldConfig(true),
+                    new TheBackConfig.MechanicsConfig(true, true, 80, 6),
+                    new TheBackConfig.EntitiesConfig(new TheBackConfig.SkinWalkerConfig(true, 2)),
+                    new TheBackConfig.DiagnosticsConfig(false)
+            );
+            latched.applyConfig(timedCfg);
+            assertFalse(latched.isLevel0PermanentBlackoutLatch());
+
+            BackroomsEvent timedEv = latched.triggerEvent(BackroomsLevelId.LEVEL0, "blackout");
+            assertEquals(600, timedEv.duration());
+            assertEquals(LightState.BLACKOUT, adapter.getLightState(BackroomsLevelId.LEVEL0));
+            for (int t = 1; t < 600; t++) {
+                latched.tickLevel(BackroomsLevelId.LEVEL0);
+            }
+            assertEquals(LightState.BLACKOUT, adapter.getLightState(BackroomsLevelId.LEVEL0));
+            assertNotNull(latched.getState(BackroomsLevelId.LEVEL0).getActiveEvent());
+
+            latched.tickLevel(BackroomsLevelId.LEVEL0);
+            assertEquals(LightState.ON, adapter.getLightState(BackroomsLevelId.LEVEL0));
+            assertNull(latched.getState(BackroomsLevelId.LEVEL0).getActiveEvent());
+            assertEquals(List.of(EventSounds.LIGHTS_OUT, EventSounds.LIGHTS_ON),
+                    adapter.sounds.stream().map(SoundCall::key).toList());
+        } finally {
+            latched.stop();
+        }
+    }
+
+    @Test
+    void level0IntercomFriendRestoresLightsOnlyWhenAlteredAndNotYetRestored() {
+        FakeSchedulerAdapter adapter = new FakeSchedulerAdapter();
+        adapter.setPlayers(BackroomsLevelId.LEVEL0, 21.0);
+        WorldEventScheduler scheduler = new WorldEventScheduler(adapter, new Random(31L));
+        try {
+            WorldEventState state = scheduler.getState(BackroomsLevelId.LEVEL0);
+
+            // Non-friend intercom (count=0): early replacement must NOT write LightState.ON.
+            scheduler.triggerEvent(BackroomsLevelId.LEVEL0, "intercom");
+            scheduler.triggerEvent(BackroomsLevelId.LEVEL0, "flicker");
+            assertEquals(1, adapter.lightChanges.size());
+            assertEquals(LightState.FLICKER, adapter.lightChanges.get(0).state());
+
+            // Set intercomCount >= 3 so friend intercom runs.
+            state.setIntercomCount(3);
+
+            // Early replacement at tick 400 (before tick 460 FLICKER) -> no extra ON write.
+            BackroomsEvent beforeAlter = scheduler.triggerEvent(BackroomsLevelId.LEVEL0, "intercom");
+            assertInstanceOf(AllEvents.Level0IntercomBasic.class, beforeAlter);
+            // Clear after replacing flicker (whose finish() restores LightState.ON).
+            adapter.lightChanges.clear();
+            for (int t = 1; t <= 400; t++) {
+                scheduler.tickLevel(BackroomsLevelId.LEVEL0);
+            }
+            scheduler.triggerEvent(BackroomsLevelId.LEVEL0, "music");
+            assertTrue(adapter.lightChanges.isEmpty());
+
+            // Early replacement at tick 480 (after tick 460 FLICKER) -> finish restores ON once.
+            adapter.lightChanges.clear();
+            BackroomsEvent duringFlicker = scheduler.triggerEvent(BackroomsLevelId.LEVEL0, "intercom");
+            for (int t = 1; t <= 480; t++) {
+                adapter.currentTick = t;
+                scheduler.tickLevel(BackroomsLevelId.LEVEL0);
+            }
+            assertEquals(1, adapter.lightChanges.size());
+            assertEquals(LightState.FLICKER, adapter.lightChanges.get(0).state());
+            scheduler.triggerEvent(BackroomsLevelId.LEVEL0, "music");
+            assertEquals(2, adapter.lightChanges.size());
+            assertEquals(LightState.ON, adapter.lightChanges.get(1).state());
+            // Calling finish again must not emit a duplicate ON write.
+            duringFlicker.finish(fakeWorld("theback", "level0", "world_theback_level0"));
+            assertEquals(2, adapter.lightChanges.size());
+
+            // Early replacement at tick 550 (after tick 528 OFF) -> finish restores ON once.
+            adapter.lightChanges.clear();
+            BackroomsEvent duringOff = scheduler.triggerEvent(BackroomsLevelId.LEVEL0, "intercom");
+            for (int t = 1; t <= 550; t++) {
+                adapter.currentTick = t;
+                scheduler.tickLevel(BackroomsLevelId.LEVEL0);
+            }
+            assertEquals(2, adapter.lightChanges.size());
+            assertEquals(LightState.OFF, adapter.lightChanges.get(1).state());
+            scheduler.triggerEvent(BackroomsLevelId.LEVEL0, "music");
+            assertEquals(3, adapter.lightChanges.size());
+            assertEquals(LightState.ON, adapter.lightChanges.get(2).state());
+            duringOff.finish(fakeWorld("theback", "level0", "world_theback_level0"));
+            assertEquals(3, adapter.lightChanges.size());
+
+            // Normal completion at tick 800 -> tick 656 restores ON; finish at 800 emits NO extra ON write.
+            adapter.lightChanges.clear();
+            scheduler.triggerEvent(BackroomsLevelId.LEVEL0, "intercom");
+            for (int t = 1; t <= 800; t++) {
+                adapter.currentTick = t;
+                scheduler.tickLevel(BackroomsLevelId.LEVEL0);
+            }
+            assertEquals(3, adapter.lightChanges.size());
+            assertEquals(LightState.FLICKER, adapter.lightChanges.get(0).state());
+            assertEquals(LightState.OFF, adapter.lightChanges.get(1).state());
+            assertEquals(LightState.ON, adapter.lightChanges.get(2).state());
+            assertEquals(656, adapter.lightChanges.get(2).tick());
+        } finally {
+            scheduler.stop();
+        }
+    }
+
+    @Test
+    void backroomsEventWorldOverloadsUseLiveSchedulerHostAndFallbackStandalone() {
+        FakeSchedulerAdapter adapter = new FakeSchedulerAdapter();
+        adapter.setPlayers(BackroomsLevelId.LEVEL0, 21.0);
+        World level0 = fakeWorld("theback", "level0", "world_theback_level0");
+        WorldEventScheduler scheduler = new WorldEventScheduler(adapter, new Random(43L));
+        try {
+            WorldEventState state = scheduler.getState(BackroomsLevelId.LEVEL0);
+            state.setIntercomCount(3);
+
+            // While live scheduler is registered, init/tick/finish(World) use the persistent live EventHost.
+            AllEvents.Level0IntercomBasic liveEvent = new AllEvents.Level0IntercomBasic();
+            liveEvent.init(level0);
+            assertTrue(liveEvent.isFriend());
+            assertEquals(4, state.getIntercomCount());
+            assertEquals(1, adapter.sounds.size());
+            assertEquals(EventSounds.INTERCOM_FRIEND, adapter.sounds.get(0).key());
+
+            liveEvent.tick(AllEvents.Level0IntercomBasic.FRIEND_FLICKER_TICK, level0);
+            assertEquals(LightState.FLICKER, adapter.getLightState(BackroomsLevelId.LEVEL0));
+
+            liveEvent.finish(level0);
+            assertEquals(LightState.ON, adapter.getLightState(BackroomsLevelId.LEVEL0));
+            assertTrue(liveEvent.isDone());
+        } finally {
+            scheduler.stop();
+        }
+
+        // After stop(), no live resolver is registered -> standalone event caches its own fallback host.
+        int intercomAfterStop = scheduler.getIntercomCount();
+        int lightChangesAfterStop = adapter.lightChanges.size();
+        int soundsAfterStop = adapter.sounds.size();
+
+        List<Integer> fallbackCounts = new ArrayList<>();
+        BackroomsEvent standaloneProbe = new BackroomsEvent() {
+            @Override
+            public void init(EventHost host) {
+                host.state().incrementIntercomCount();
+                fallbackCounts.add(host.state().getIntercomCount());
+            }
+
+            @Override
+            public void tick(int ticks, EventHost host) {
+                fallbackCounts.add(host.state().getIntercomCount());
+            }
+
+            @Override
+            public void finish(EventHost host) {
+                super.finish(host);
+                fallbackCounts.add(host.state().getIntercomCount());
+            }
+
+            @Override
+            public int duration() {
+                return 10;
+            }
+        };
+        standaloneProbe.init(level0);
+        standaloneProbe.tick(1, level0);
+        standaloneProbe.finish(level0);
+        assertEquals(List.of(1, 1, 1), fallbackCounts);
+        assertTrue(standaloneProbe.isDone());
+
+        // Stopped scheduler must not have been mutated by standalone calls.
+        assertEquals(intercomAfterStop, scheduler.getIntercomCount());
+        assertEquals(lightChangesAfterStop, adapter.lightChanges.size());
+        assertEquals(soundsAfterStop, adapter.sounds.size());
+    }
+
     private static World fakeWorld(String namespace, String key, String name) {
         NamespacedKey namespacedKey = new NamespacedKey(namespace, key);
         return (World) Proxy.newProxyInstance(
@@ -748,6 +950,7 @@ class WorldEventSchedulerTest {
                 (p, method, args) -> switch (method.getName()) {
                     case "getKey" -> namespacedKey;
                     case "getName" -> name;
+                    case "getPlayers" -> List.of();
                     default -> defaultValue(method.getReturnType());
                 }
         );

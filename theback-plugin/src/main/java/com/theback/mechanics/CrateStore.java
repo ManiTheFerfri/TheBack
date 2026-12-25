@@ -47,7 +47,9 @@ import java.util.Objects;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.logging.Logger;
 
 /**
@@ -151,10 +153,12 @@ public final class CrateStore implements Listener {
     private static final class ChunkCrateCache {
         final Map<LocalCratePos, Map<Integer, byte[]>> serializedCrates;
         final Map<LocalCratePos, CrateInventoryHolder> activeHolders = new HashMap<>();
+        byte[] originalRawBytes;
         boolean dirty;
 
-        ChunkCrateCache(Map<LocalCratePos, Map<Integer, byte[]>> serializedCrates) {
+        ChunkCrateCache(Map<LocalCratePos, Map<Integer, byte[]>> serializedCrates, byte[] originalRawBytes) {
             this.serializedCrates = serializedCrates;
+            this.originalRawBytes = originalRawBytes;
         }
 
         boolean hasOpenViewers() {
@@ -165,6 +169,17 @@ public final class CrateStore implements Listener {
             }
             return false;
         }
+    }
+
+    /**
+     * Result of hydrating a crate's serialized slot map into live items.
+     */
+    public record HydrationResult<T>(
+            Map<Integer, T> items,
+            Map<Integer, byte[]> healthySlots,
+            List<Integer> droppedSlots,
+            boolean modified
+    ) {
     }
 
     public CrateStore(Plugin plugin, CarrierRegistry carrierRegistry, CrateLootTable lootTable) {
@@ -361,11 +376,22 @@ public final class CrateStore implements Listener {
 
         Map<Integer, byte[]> saved = cache.serializedCrates.get(local);
         if (saved != null) {
-            for (Map.Entry<Integer, byte[]> slotEntry : saved.entrySet()) {
-                int slot = slotEntry.getKey();
-                if (slot >= 0 && slot < CRATE_SIZE) {
-                    inv.setItem(slot, ItemStack.deserializeBytes(slotEntry.getValue()));
-                }
+            HydrationResult<ItemStack> hydrated = hydrateCrateSlots(
+                    saved,
+                    ItemStack::deserializeBytes,
+                    (slot, ex) -> logger.warning("Corrupt item bytes in chunk "
+                            + chunkKey.worldName() + " (" + chunkKey.chunkX() + ", " + chunkKey.chunkZ()
+                            + ") crate (" + key.x() + ", " + key.y() + ", " + key.z()
+                            + ") slot " + slot + ": " + ex.getMessage() + "; dropping malformed slot")
+            );
+            for (Map.Entry<Integer, ItemStack> itemEntry : hydrated.items().entrySet()) {
+                inv.setItem(itemEntry.getKey(), itemEntry.getValue());
+            }
+            if (hydrated.modified()) {
+                quarantineRawBytesIfAbsent(chunk.getPersistentDataContainer(), cache.originalRawBytes);
+                cache.serializedCrates.put(local, hydrated.healthySlots());
+                cache.dirty = true;
+                flushChunk(cache, chunk);
             }
         } else {
             // Generate loot lazily once on first open and persist immediately.
@@ -380,21 +406,72 @@ public final class CrateStore implements Listener {
         return holder;
     }
 
+    /**
+     * Pure helper that deserializes crate slots while isolating corrupt entries.
+     * Healthy sibling slots are preserved intact; invalid slot indices or entries whose
+     * deserializer throws {@link RuntimeException} are dropped and reported to {@code onSlotError}.
+     */
+    static <T> HydrationResult<T> hydrateCrateSlots(
+            Map<Integer, byte[]> savedSlots,
+            Function<byte[], T> deserializer,
+            BiConsumer<Integer, RuntimeException> onSlotError
+    ) {
+        Objects.requireNonNull(savedSlots, "savedSlots");
+        Objects.requireNonNull(deserializer, "deserializer");
+        Map<Integer, T> items = new LinkedHashMap<>();
+        Map<Integer, byte[]> healthySlots = new LinkedHashMap<>();
+        List<Integer> droppedSlots = new ArrayList<>();
+        boolean modified = false;
+
+        for (Map.Entry<Integer, byte[]> slotEntry : savedSlots.entrySet()) {
+            Integer slotObj = slotEntry.getKey();
+            int slot = slotObj != null ? slotObj : -1;
+            byte[] bytes = slotEntry.getValue();
+            if (slot < 0 || slot >= CRATE_SIZE || bytes == null) {
+                droppedSlots.add(slot);
+                modified = true;
+                if (onSlotError != null) {
+                    onSlotError.accept(slot, new IllegalArgumentException(
+                            "Invalid crate slot entry: slot=" + slot + " bytes=" + (bytes == null ? "null" : bytes.length)));
+                }
+                continue;
+            }
+            try {
+                T item = deserializer.apply(bytes);
+                items.put(slot, item);
+                healthySlots.put(slot, bytes);
+            } catch (RuntimeException ex) {
+                droppedSlots.add(slot);
+                modified = true;
+                if (onSlotError != null) {
+                    onSlotError.accept(slot, ex);
+                }
+            }
+        }
+        return new HydrationResult<>(items, healthySlots, droppedSlots, modified);
+    }
+
     private ChunkCrateCache loadChunkCache(Chunk chunk) {
         PersistentDataContainer pdc = chunk.getPersistentDataContainer();
         byte[] raw = pdc.get(CRATES_PDC_KEY, PersistentDataType.BYTE_ARRAY);
         if (raw == null || raw.length == 0) {
-            return new ChunkCrateCache(new LinkedHashMap<>());
+            return new ChunkCrateCache(new LinkedHashMap<>(), null);
         }
         try {
-            return new ChunkCrateCache(new LinkedHashMap<>(decodeChunkData(raw)));
+            return new ChunkCrateCache(new LinkedHashMap<>(decodeChunkData(raw)), raw);
         } catch (IllegalArgumentException ex) {
             logger.warning("Corrupt " + CRATES_PDC_KEY + " data in chunk "
                     + chunk.getWorld().getName() + " (" + chunk.getX() + ", " + chunk.getZ()
                     + "): " + ex.getMessage() + "; quarantining raw bytes to " + CORRUPT_CRATES_PDC_KEY);
-            pdc.set(CORRUPT_CRATES_PDC_KEY, PersistentDataType.BYTE_ARRAY, raw);
+            quarantineRawBytesIfAbsent(pdc, raw);
             pdc.remove(CRATES_PDC_KEY);
-            return new ChunkCrateCache(new LinkedHashMap<>());
+            return new ChunkCrateCache(new LinkedHashMap<>(), null);
+        }
+    }
+
+    private static void quarantineRawBytesIfAbsent(PersistentDataContainer pdc, byte[] raw) {
+        if (raw != null && raw.length > 0 && !pdc.has(CORRUPT_CRATES_PDC_KEY, PersistentDataType.BYTE_ARRAY)) {
+            pdc.set(CORRUPT_CRATES_PDC_KEY, PersistentDataType.BYTE_ARRAY, raw);
         }
     }
 
@@ -492,8 +569,9 @@ public final class CrateStore implements Listener {
             throw new IllegalArgumentException("Unsupported crates_v1 version: " + version);
         }
         int crateCount = buf.getInt();
-        if (crateCount < 0) {
-            throw new IllegalArgumentException("Corrupt crates_v1 buffer: negative crateCount " + crateCount);
+        if (crateCount < 0 || crateCount > buf.remaining() / 5) {
+            throw new IllegalArgumentException(
+                    "Corrupt crates_v1 buffer: invalid crateCount " + crateCount + " for remaining " + buf.remaining());
         }
         Map<LocalCratePos, Map<Integer, byte[]>> result = new LinkedHashMap<>(crateCount);
         for (int c = 0; c < crateCount; c++) {
@@ -504,8 +582,9 @@ public final class CrateStore implements Listener {
             int y = buf.getShort();
             int relZ = buf.get() & 0xFF;
             int slotCount = buf.get() & 0xFF;
-            if (slotCount > CRATE_SIZE) {
-                throw new IllegalArgumentException("Corrupt crates_v1 buffer: slotCount " + slotCount + " > " + CRATE_SIZE);
+            if (slotCount < 0 || slotCount > CRATE_SIZE || slotCount * 5 > buf.remaining()) {
+                throw new IllegalArgumentException(
+                        "Corrupt crates_v1 buffer: invalid slotCount " + slotCount + " for remaining " + buf.remaining());
             }
             Map<Integer, byte[]> slots = new LinkedHashMap<>(slotCount);
             for (int s = 0; s < slotCount; s++) {

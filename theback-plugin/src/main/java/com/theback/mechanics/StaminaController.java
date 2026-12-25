@@ -4,6 +4,7 @@ import com.theback.config.TheBackConfig;
 import com.theback.level.BackroomsLevelId;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.NamespacedKey;
@@ -54,6 +55,7 @@ public final class StaminaController implements Listener {
     private final Map<UUID, PlayerMechanicsState> states;
     private final Predicate<UUID> actionBarBlocked;
     private final Set<UUID> programmaticSprintUpdate = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> activeInTrackedWorld = ConcurrentHashMap.newKeySet();
     private volatile boolean staminaBackroomsOnly;
     private BukkitTask tickTask;
 
@@ -67,8 +69,7 @@ public final class StaminaController implements Listener {
             boolean slowModifierActive,
             int glyphFrame,
             boolean showActionBar,
-            // Vanilla ActionBar handles visual fade naturally; fadeAlpha tracks the window
-            // and is reserved for future alpha-aware glyph rendering.
+            // Normalized fade luminance in [0..1] over FADE_DURATION_MS after reaching MAX_STAMINA.
             float fadeAlpha
     ) {
         public char glyphChar() {
@@ -146,6 +147,7 @@ public final class StaminaController implements Listener {
         UUID id = player.getUniqueId();
         boolean inBackrooms = BackroomsLevelId.isBackroomsWorld(player.getWorld());
         if (staminaBackroomsOnly && !inBackrooms) {
+            activeInTrackedWorld.remove(id);
             PlayerMechanicsState state = states.get(id);
             if (state != null) {
                 clearActionBarIfShown(player, state);
@@ -155,7 +157,9 @@ public final class StaminaController implements Listener {
             return;
         }
 
+        boolean wasOutside = activeInTrackedWorld.add(id);
         PlayerMechanicsState state = states.computeIfAbsent(id, ignored -> new PlayerMechanicsState());
+        seedSprintOnEntry(state, wasOutside, player.isSprinting());
         GameMode mode = player.getGameMode();
         boolean creativeOrSpectator = mode == GameMode.CREATIVE || mode == GameMode.SPECTATOR;
 
@@ -285,11 +289,35 @@ public final class StaminaController implements Listener {
     }
 
     /**
-     * Builds the Adventure ActionBar component for the given stamina value using {@code theback:overlays}.
+     * Seeds {@code wantsSprint} on the first tick after entering a tracked Backrooms world when the
+     * player is already sprinting and not tired, without keeping it sticky on subsequent ticks.
+     */
+    static void seedSprintOnEntry(PlayerMechanicsState state, boolean wasOutside, boolean sprinting) {
+        if (wasOutside && sprinting && !state.isTired()) {
+            state.setWantsSprint(true);
+        }
+    }
+
+    /**
+     * Builds the Adventure ActionBar component for the given stamina value using {@code theback:overlays}
+     * at full luminance ({@code fadeAlpha = 1.0f}).
      */
     public static Component staminaGlyph(int stamina) {
+        return staminaGlyph(stamina, 1.0f);
+    }
+
+    /**
+     * Builds the Adventure ActionBar component for the given stamina value using {@code theback:overlays},
+     * dimming luminance linearly via {@link TextColor} when {@code fadeAlpha < 0.999f}.
+     */
+    public static Component staminaGlyph(int stamina, float fadeAlpha) {
         char glyph = (char) (STAMINA_GLYPH_EMPTY + glyphFrame(stamina));
-        return Component.text(String.valueOf(glyph)).font(OVERLAYS_FONT);
+        Component component = Component.text(String.valueOf(glyph)).font(OVERLAYS_FONT);
+        if (fadeAlpha < 0.999f) {
+            int ch = Math.clamp(Math.round(255.0f * fadeAlpha), 0, 255);
+            component = component.color(TextColor.color(ch, ch, ch));
+        }
+        return component;
     }
 
     public static boolean shouldApplySlowModifier(boolean sneaking, boolean sprinting, boolean tired) {
@@ -319,6 +347,7 @@ public final class StaminaController implements Listener {
         if (player == null) {
             return;
         }
+        activeInTrackedWorld.remove(player.getUniqueId());
         removeSlowModifier(player);
         PlayerMechanicsState state = states.get(player.getUniqueId());
         if (state != null) {
@@ -337,6 +366,7 @@ public final class StaminaController implements Listener {
             }
         }
         programmaticSprintUpdate.clear();
+        activeInTrackedWorld.clear();
         states.clear();
     }
 
@@ -380,6 +410,7 @@ public final class StaminaController implements Listener {
         Player player = event.getPlayer();
         UUID id = player.getUniqueId();
         programmaticSprintUpdate.remove(id);
+        activeInTrackedWorld.remove(id);
         removeSlowModifier(player);
         states.remove(id);
     }
@@ -435,7 +466,7 @@ public final class StaminaController implements Listener {
             return;
         }
         if (result.showActionBar()) {
-            player.sendActionBar(staminaGlyph(result.stamina()));
+            player.sendActionBar(staminaGlyph(result.stamina(), result.fadeAlpha()));
             state.setActionBarShown(true);
         } else if (state.isActionBarShown()) {
             player.sendActionBar(Component.empty());

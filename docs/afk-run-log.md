@@ -328,6 +328,22 @@
   - `FootstepManager` resolves `BARRIER`-backed `double_sided_shelf` via `DisplayChunkIndex.getUpstreamBlockId`; `AmbienceScheduler` long-loop volume modulation (`level2_warp_creaking_loop` unwind fade, `smiler_glitch` spike) applies on start & re-trigger (`remainingTicks <= 2`) due to vanilla Paper lacking moving sound packets.
   - `TransitionService` `evaluateWoolTeleporter` omits `redWoolThreeBelow` on `GREEN_WOOL` ramp to match Phase 4 Task 4.5 spec.
   - Minor note: `StaminaController.actionBarBlocked` with `stamina-backrooms-only: false` can be extended in Phase 7 to also check restore quarantine; `WorldEventState` is in-memory only.
+- **PR #8 CodeRabbit Review (`6509190913`, `2 Major`, `10 Minor` inline + `1 Minor` additional + `3` arch notes — ALL addressed):**
+  - Inline #1 (`docs/afk-run-log.md:345`): Noted all Level 324 players must be at `y <= 60` before testing `/backroomsevent ambience`.
+  - Inline #2 (`AmbienceScheduler.java:527`): Added `creakingFadeCompleted` state so a completed `level2_warp_creaking_loop` fade does not restart during the same unwind.
+  - Inline #3 (`AmbienceScheduler.java:690`): Emit `STOP` + `PLAY` when the selected nearest fixture changes for `fluorescent_light`, `fluorescent_light2`, and `emergency_light_alarm`.
+  - Inline #4 (`AllEvents.java:142`, `WorldEventScheduler.java`): Wired `events.level0-permanent-blackout-latch` (`true`: `20t` latch, no `lights_on`; `false`: `600t` timed + `lights_on`).
+  - Inline #5 (`AllEvents.java:194`): Overrode `Level0IntercomBasic.finish` to restore `LightState.ON` if replaced early after friend intercom altered lighting (`460..655`).
+  - Inline #6 (`BackroomsEvent.java:98`, `WorldEventScheduler.java`): Connected `World` overloads to the live scheduler-owned persistent `EventHost` with cached standalone fallback.
+  - Inline #7 (`CrateStore.java:367`): Isolated malformed `ItemStack.deserializeBytes` slots during hydration, quarantining original raw bytes while keeping healthy siblings intact.
+  - Inline #8 (**Major**, `CrateStore.java:498`): Rejected `crateCount > buf.remaining() / 5` and `slotCount * 5 > buf.remaining()` before map allocation to prevent OOM on corrupt PDC headers.
+  - Inline #9 (`FootstepManager.java:508`): Excluded `AbstractHorse` on `MUTED_COPPER_STEP` and excluded 9 mob classes empirically verified via MC `1.21.11` `javap -c` (`Pig`, `AbstractCow`, `Chicken`, `Sheep`, `Wolf`, `Spider`, `IronGolem`, `Zombie`, `AbstractSkeleton`).
+  - Inline #10 (`StaminaController.java:438`) + Additional #1: Added `staminaGlyph(stamina, fadeAlpha)` luminance fade over `1000ms` and seeded `wantsSprint` when entering Backrooms while sprinting & not tired.
+  - Inline #11 (**Major**, `DeathAndVoidListener.java:472`): Preserved `lastDeathPositions` across disconnects while `player.isDead()` and resumed auto-respawn + `youCantEscape` on reconnect.
+  - Inline #12 (`DeathAndVoidListener.java:551`): Gated `hidePlayer` on `viewer.canSee(player)` instead of `hiddenFromViewers.add(...)` and pruned quitting viewers from active sequences.
+  - Additional #4 (`TheBackPlugin.java:482`): Moved `staminaController.cleanupAll()` before `visibilityTracker.cleanupAll()` on shutdown.
+  - Arch #3 (`TransitionService.java`): Distinguished arrival in Overworld under pending restore/quarantine from staying in Infinite Field when logging `escapeToOverworld(false)`.
+  - Post-fix verification: **`219/219` JUnit pass** across `24` suites, jar **`2,263,429 B (2.159 MB < 5 MB)`**, `caffeineEntries=711`, `jomlEntries=0`, `PARITY_GATE_PASS: 120/120 + 120/120`, live headless Paper `1.21.11-133` **`SELFTEST: PASS`** (`0` `ERROR`/`Exception`/`[TheBack]` `WARN`).
 
 ---
 
@@ -342,7 +358,7 @@
 - [ ] **Overworld vs Backrooms footsteps & swimming:** Confirm Overworld wood/copper steps still play (once), unmuted woods (crimson/warped/bamboo/cherry) and copper grates/bulbs do NOT double-play, horses on wood do NOT double-play, Backrooms carpet/concrete/grass walk (`0.15f`) vs sprint (`1.0f`) play cleanly, and Backrooms swim audio plays with `+0.1f` boost.
 - [ ] **Level 324 transitions & wool teleporters:** Run `/level level324`, test `YELLOW_WOOL` (`+64`), `RED_WOOL` (`-64`), optional `GREEN_WOOL` ramp (`level324-green-wool-ramp: true`), puddle teleport at `(300, 0)`→Poolrooms, and `red_dirt` exit (`>= 100m`)→InfGrass.
 - [ ] **Death / `80t` auto-respawn / `youCantEscape`:** Die in Backrooms (and void death below `y=0`), confirm `keepInventory`, `80t` auto-respawn clamping `y<0` to spawn, `6000ms` `\uE001` Title + `theback:noescape`, and `6000..8000ms` static materialization without clobbering active `Level2Warp`.
-- [ ] **`/backroomsevent` live audio & visual check:** Trigger `flicker`, `blackout`, `intercom`, `music`, `ambience` (incl. L2 `Level2Ambience` & L324 `ScreechSoundEvent`), `warp`, and `sunset` in-game; verify `L1 -> L324` `yaw -= 90` rotation reliability with `enable-level1-to-level324: true`.
+- [ ] **`/backroomsevent` live audio & visual check:** Trigger `flicker`, `blackout`, `intercom`, `music`, `ambience` (incl. L2 `Level2Ambience` & L324 `ScreechSoundEvent` — **ensure all Level 324 players are at `y <= 60` before triggering `/backroomsevent ambience`**, since spawn is at `y = 65` and any player above `y = 60` suppresses the screech), `warp`, and `sunset` in-game; verify `L1 -> L324` `yaw -= 90` rotation reliability with `enable-level1-to-level324: true`.
 
 ### Phase 3 — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
 - [ ] **Overworld suffocation → 4-phase Level 0 Fall Cutscene:** Suffocate in sand in Overworld on a live `1.21.11` client; verify immediate `theback:glitch` + black screen, stash & clear at `40t`, smooth Fall camera rail (`60t` black screen lift, `theback:falling`), Phase 3 horizontal gaze across the carpet (`composeUpstreamCamera(83, 5, 100)`) with `"The Backrooms"` / `"A Mod By SpacePotato"`, and wakeup at `(1.5, 22, 1.5)` holding `flashlight_off`.

@@ -15,26 +15,35 @@ import org.bukkit.Material;
 import org.bukkit.SoundCategory;
 import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.entity.AbstractCow;
 import org.bukkit.entity.AbstractHorse;
+import org.bukkit.entity.AbstractSkeleton;
 import org.bukkit.entity.Allay;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Bat;
 import org.bukkit.entity.Bee;
 import org.bukkit.entity.Blaze;
 import org.bukkit.entity.Breeze;
+import org.bukkit.entity.Chicken;
 import org.bukkit.entity.EnderDragon;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Ghast;
 import org.bukkit.entity.HappyGhast;
+import org.bukkit.entity.IronGolem;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Parrot;
 import org.bukkit.entity.Phantom;
+import org.bukkit.entity.Pig;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Sheep;
 import org.bukkit.entity.Shulker;
 import org.bukkit.entity.Slime;
+import org.bukkit.entity.Spider;
 import org.bukkit.entity.Vex;
 import org.bukkit.entity.WaterMob;
 import org.bukkit.entity.Wither;
+import org.bukkit.entity.Wolf;
+import org.bukkit.entity.Zombie;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -69,8 +78,14 @@ import java.util.function.Function;
  *
  * <p>No material-family heuristics are used: a block in a non-Backrooms world is replayed if and
  * only if its exact entry in {@code /step-sound-mute-map.json} is {@code minecraft:block.wood.step}
- * or {@code minecraft:block.copper.step} (with {@link AbstractHorse} explicitly excluded on wood
- * because vanilla plays the unmuted {@code minecraft:entity.horse.step_wood}).
+ * or {@code minecraft:block.copper.step} (with {@link AbstractHorse} explicitly excluded on both
+ * wood and copper because vanilla plays {@code entity.horse.step_wood}, {@code entity.horse.step},
+ * or {@code entity.horse.gallop}).
+ *
+ * <p>Mobs verified via {@code javap -c} against MC 1.21.11 to override {@code playStepSound} with
+ * entity-specific step events ({@link Pig}, {@link AbstractCow}, {@link Chicken}, {@link Sheep},
+ * {@link Wolf}, {@link Spider}, {@link IronGolem}, {@link Zombie}, {@link AbstractSkeleton}) are
+ * excluded from non-player replay tracking.
  */
 public final class FootstepManager implements Listener {
     public static final String BUNDLED_STEP_MAP_PATH = "/step-sound-mute-map.json";
@@ -299,8 +314,9 @@ public final class FootstepManager implements Listener {
      * etc.) strictly from {@code /step-sound-mute-map.json}.
      *
      * <p>Returns empty for all 107 non-muted step events, {@code minecraft:intentionally_empty},
-     * unknown blocks, and for {@link AbstractHorse} entities walking on wood (vanilla plays the
-     * unmuted {@code minecraft:entity.horse.step_wood}).
+     * unknown blocks, and for {@link AbstractHorse} entities walking on wood or copper (vanilla
+     * plays unmuted {@code entity.horse.step_wood} / {@code entity.horse.step} /
+     * {@code entity.horse.gallop}).
      */
     public Optional<FootstepSound> selectNonBackroomsReplay(String blockKey, boolean isAbstractHorse) {
         if (blockKey == null || blockKey.isEmpty()) {
@@ -314,6 +330,9 @@ public final class FootstepManager implements Listener {
             return Optional.of(new FootstepSound(REPLAY_WOOD_STEP, WALK_VOLUME, DEFAULT_PITCH));
         }
         if (MUTED_COPPER_STEP.equals(stepEvent)) {
+            if (isAbstractHorse) {
+                return Optional.empty();
+            }
             return Optional.of(new FootstepSound(REPLAY_COPPER_STEP, WALK_VOLUME, DEFAULT_PITCH));
         }
         return Optional.empty();
@@ -515,7 +534,8 @@ public final class FootstepManager implements Listener {
         if (entity.isDead() || entity.isSilent() || entity.isGliding()) {
             return false;
         }
-        return !(entity instanceof ArmorStand
+        return !hasVerifiedEntityStepOverride(entity.getClass())
+                && !(entity instanceof ArmorStand
                 || entity instanceof Ghast
                 || entity instanceof HappyGhast
                 || entity instanceof Bat
@@ -531,6 +551,23 @@ public final class FootstepManager implements Listener {
                 || entity instanceof EnderDragon
                 || entity instanceof Blaze
                 || entity instanceof Breeze);
+    }
+
+    /**
+     * Returns {@code true} for entity types empirically verified via {@code javap -c} on MC 1.21.11
+     * ({@code client-intermediary.jar}) to override {@code playStepSound} ({@code method_5712}) with
+     * entity-specific events that never emit {@code block.wood.step} or {@code block.copper.step}.
+     */
+    static boolean hasVerifiedEntityStepOverride(Class<? extends Entity> entityClass) {
+        return Pig.class.isAssignableFrom(entityClass)
+                || AbstractCow.class.isAssignableFrom(entityClass)
+                || Chicken.class.isAssignableFrom(entityClass)
+                || Sheep.class.isAssignableFrom(entityClass)
+                || Wolf.class.isAssignableFrom(entityClass)
+                || Spider.class.isAssignableFrom(entityClass)
+                || IronGolem.class.isAssignableFrom(entityClass)
+                || Zombie.class.isAssignableFrom(entityClass)
+                || AbstractSkeleton.class.isAssignableFrom(entityClass);
     }
 
     private MotionState updateState(UUID id, String worldName, Location loc) {

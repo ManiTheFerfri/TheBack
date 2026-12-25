@@ -112,16 +112,22 @@ public final class AllEvents {
     }
 
     /**
-     * Event 2: {@code LightLevelBlackout} (L0) — {@code 20t}.
+     * Event 2: {@code LightLevelBlackout} (L0) — {@code 20t} when permanent blackout latch is
+     * enabled, or {@code 600t} timed blackout restoring lights with {@link EventSounds#LIGHTS_ON}
+     * when disabled.
      */
     public static final class LightLevelBlackout extends BackroomsEvent {
         public static final int DURATION_TICKS = 20;
+        public static final int TIMED_DURATION_TICKS = 600;
+
+        private boolean permanentLatch = true;
 
         @Override
         public void init(EventHost host) {
             if (!hasLights(host.levelId())) {
                 return;
             }
+            this.permanentLatch = host.isLevel0PermanentBlackoutLatch();
             if (host.getLightState() != LightState.BLACKOUT) {
                 host.setLightState(LightState.BLACKOUT);
                 host.playSound(EventSounds.LIGHTS_OUT);
@@ -135,11 +141,14 @@ public final class AllEvents {
                 return;
             }
             host.setLightState(LightState.ON);
+            if (!this.permanentLatch) {
+                host.playSound(EventSounds.LIGHTS_ON);
+            }
         }
 
         @Override
         public int duration() {
-            return DURATION_TICKS;
+            return this.permanentLatch ? DURATION_TICKS : TIMED_DURATION_TICKS;
         }
     }
 
@@ -157,6 +166,7 @@ public final class AllEvents {
         public static final int INTERCOM_RANGE = 20;
 
         private boolean friend;
+        private boolean lightsAltered;
         private int duration = DEFAULT_DURATION_TICKS;
 
         @Override
@@ -190,11 +200,23 @@ public final class AllEvents {
             }
             if (ticks == FRIEND_FLICKER_TICK) {
                 host.setLightState(LightState.FLICKER);
+                this.lightsAltered = true;
             } else if (ticks == FRIEND_LIGHTS_OUT_TICK) {
                 host.setLightState(LightState.OFF);
+                this.lightsAltered = true;
                 host.playSound(EventSounds.LIGHTS_OUT);
             } else if (ticks == FRIEND_LIGHTS_ON_TICK) {
                 host.setLightState(LightState.ON);
+                this.lightsAltered = false;
+            }
+        }
+
+        @Override
+        public void finish(EventHost host) {
+            super.finish(host);
+            if (host.levelId() == BackroomsLevelId.LEVEL0 && this.lightsAltered) {
+                host.setLightState(LightState.ON);
+                this.lightsAltered = false;
             }
         }
 

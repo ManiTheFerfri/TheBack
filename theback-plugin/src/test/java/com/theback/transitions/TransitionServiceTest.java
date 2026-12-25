@@ -15,9 +15,13 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -875,6 +879,129 @@ class TransitionServiceTest {
         assertEquals(90.0f, player.teleportedYaw, 1e-4f);
     }
 
+    // 21. Disconnect before auto-respawn retains Backrooms death target and resumes on reconnect (PR #8 Inline #11)
+    @Test
+    void disconnectBeforeAutoRespawnRetainsDeathTargetAndResumesOnReconnect() {
+        DeathAndVoidListener listener = new DeathAndVoidListener(LOGGER);
+        UUID playerId = UUID.randomUUID();
+        DeathAndVoidListener.RespawnTarget target = DeathAndVoidListener.resolveRespawnTarget(
+                BackroomsLevelId.LEVEL1, 14.5, 22.0, -8.25, 45.0f, -10.0f
+        );
+        listener.recordDeathTarget(playerId, target);
+
+        // Player disconnects while still dead before auto-respawn fires
+        listener.handlePlayerQuitState(playerId, true);
+        assertEquals(target, listener.getPendingDeathTarget(playerId),
+                "Pending Backrooms death target MUST be preserved when player quits while dead");
+
+        // Player reconnects still dead -> should reschedule auto-respawn and keep target for respawn event
+        assertTrue(listener.handlePlayerJoinDeathState(playerId, true));
+        assertEquals(target, listener.consumeDeathTarget(playerId));
+        assertNull(listener.getPendingDeathTarget(playerId));
+
+        // After respawn consumes target, youCantEscape starts normally
+        FakeNoEscapePlayer respawned = new FakeNoEscapePlayer(false);
+        listener.startNoEscapeSequence(respawned);
+        assertTrue(listener.isInNoEscapeSequence(respawned.uniqueId()));
+
+        // Reconnect while NOT dead prunes stale death target
+        UUID staleId = UUID.randomUUID();
+        listener.recordDeathTarget(staleId, target);
+        assertFalse(listener.handlePlayerJoinDeathState(staleId, false));
+        assertNull(listener.getPendingDeathTarget(staleId));
+
+        // Quit while NOT dead removes any stale death target
+        UUID aliveId = UUID.randomUUID();
+        listener.recordDeathTarget(aliveId, target);
+        listener.handlePlayerQuitState(aliveId, false);
+        assertNull(listener.getPendingDeathTarget(aliveId));
+    }
+
+    // 22. Viewer disconnect and reconnect during ticks 0..119 hides vanished target again (PR #8 Inline #12)
+    @Test
+    void viewerDisconnectAndReconnectDuringNoEscapeRehidesTarget() {
+        DeathAndVoidListener listener = new DeathAndVoidListener(LOGGER);
+        FakeNoEscapePlayer target = new FakeNoEscapePlayer(false);
+        UUID viewerId = UUID.randomUUID();
+        int[] hideCalls = {0};
+
+        listener.startNoEscapeSequence(target);
+
+        // Initial hide at t=0
+        assertTrue(DeathAndVoidListener.hideFromViewerIfVisible(
+                target.uniqueId(), true, viewerId, true, target.hiddenFromViewers, () -> hideCalls[0]++
+        ));
+        assertEquals(1, hideCalls[0]);
+        assertTrue(target.hiddenFromViewers.contains(viewerId));
+
+        // Even if viewerId is still in hiddenFromViewers, viewer.canSee(target) == true triggers hide again
+        assertTrue(DeathAndVoidListener.hideFromViewerIfVisible(
+                target.uniqueId(), true, viewerId, true, target.hiddenFromViewers, () -> hideCalls[0]++
+        ));
+        assertEquals(2, hideCalls[0]);
+
+        // Viewer already hidden (canSee == false) does not trigger redundant hide
+        assertFalse(DeathAndVoidListener.hideFromViewerIfVisible(
+                target.uniqueId(), true, viewerId, false, target.hiddenFromViewers, () -> hideCalls[0]++
+        ));
+        assertEquals(2, hideCalls[0]);
+
+        // Self-hide is always skipped
+        assertFalse(DeathAndVoidListener.hideFromViewerIfVisible(
+                target.uniqueId(), true, target.uniqueId(), true, target.hiddenFromViewers, () -> hideCalls[0]++
+        ));
+        assertEquals(2, hideCalls[0]);
+
+        // Viewer quits during ticks 0..119 -> removed from active sequence's hiddenFromViewers
+        listener.handlePlayerQuitState(viewerId, false);
+        assertFalse(target.hiddenFromViewers.contains(viewerId),
+                "Quitting viewer MUST be removed from active sequence hiddenFromViewers");
+
+        // Viewer reconnects during ticks 0..119 -> re-hidden and re-added
+        for (int i = 0; i < 60; i++) {
+            listener.tickAll();
+        }
+        assertTrue(DeathAndVoidListener.hideFromViewerIfVisible(
+                target.uniqueId(), true, viewerId, true, target.hiddenFromViewers, () -> hideCalls[0]++
+        ));
+        assertEquals(3, hideCalls[0]);
+        assertTrue(target.hiddenFromViewers.contains(viewerId));
+    }
+
+    // 23. INFGRASS_TO_OVERWORLD logs accurately when player arrived in Overworld with pending restore/quarantine
+    @Test
+    void infGrassEscapeFailureLogsAccurateWorldWhenPlayerArrivedInOverworld() {
+        List<String> messages = new ArrayList<>();
+        Logger capturingLogger = Logger.getLogger("InfGrassEscapeLogTest");
+        capturingLogger.setUseParentHandlers(false);
+        Handler handler = new Handler() {
+            @Override public void publish(LogRecord record) { messages.add(record.getMessage()); }
+            @Override public void flush() {}
+            @Override public void close() {}
+        };
+        capturingLogger.addHandler(handler);
+        try {
+            FakeTransitionPlayer player = new FakeTransitionPlayer(BackroomsLevelId.INFINITE_FIELD, 5.0, 58.0, 5.0) {
+                @Override
+                public boolean escapeToOverworld(boolean stuckInTheBackrooms) {
+                    this.level = BackroomsLevelId.OVERWORLD;
+                    return false; // arrived in Overworld, restore/quarantine pending
+                }
+            };
+            FakeEnvironment env = new FakeEnvironment(makeConfig(300, false, false, false), false, List.of(player));
+            TransitionService service = new TransitionService(capturingLogger, env, null);
+            service.tickAll();
+            service.tickAll();
+
+            assertEquals(1, messages.size());
+            assertTrue(messages.get(0).contains("pending restore/quarantine"),
+                    "Expected accurate Overworld restore/quarantine warning, got: " + messages.get(0));
+            assertFalse(messages.get(0).contains("remains in Infinite Field"));
+        } finally {
+            capturingLogger.removeHandler(handler);
+        }
+    }
+
     // ---------- Minimal Test Fakes ----------
 
     private static final class FakeEnvironment implements TransitionEnvironment {
@@ -915,7 +1042,7 @@ class TransitionServiceTest {
         }
     }
 
-    private static final class FakeTransitionPlayer implements TransitionPlayerBridge {
+    private static class FakeTransitionPlayer implements TransitionPlayerBridge {
         final UUID id = UUID.randomUUID();
         boolean online = true;
         BackroomsLevelId level;
@@ -1043,6 +1170,7 @@ class TransitionServiceTest {
         int clearTitleCalls;
         int noEscapeSoundCalls;
         int particleCalls;
+        final Set<UUID> hiddenFromViewers = new HashSet<>();
 
         private FakeNoEscapePlayer(boolean initialInvulnerable) {
             this.invulnerable = initialInvulnerable;
@@ -1058,5 +1186,6 @@ class TransitionServiceTest {
         @Override public void playNoEscapeSound() { noEscapeSoundCalls++; }
         @Override public void spawnShimmerParticles() { particleCalls++; }
         @Override public void updateShader(Consumer<PlayerShaderState> mutator) { mutator.accept(shader); }
+        @Override public void onViewerQuit(UUID viewerId) { hiddenFromViewers.remove(viewerId); }
     }
 }

@@ -7,6 +7,25 @@ import com.theback.mechanics.CrateStore.CrateKey;
 import com.theback.mechanics.CrateStore.LocalCratePos;
 import com.theback.mechanics.FootstepManager.FootstepSound;
 import org.bukkit.Location;
+import org.bukkit.entity.CaveSpider;
+import org.bukkit.entity.Chicken;
+import org.bukkit.entity.Cow;
+import org.bukkit.entity.Creeper;
+import org.bukkit.entity.Drowned;
+import org.bukkit.entity.Husk;
+import org.bukkit.entity.IronGolem;
+import org.bukkit.entity.MushroomCow;
+import org.bukkit.entity.Pig;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Sheep;
+import org.bukkit.entity.Skeleton;
+import org.bukkit.entity.Spider;
+import org.bukkit.entity.Stray;
+import org.bukkit.entity.Villager;
+import org.bukkit.entity.WitherSkeleton;
+import org.bukkit.entity.Wolf;
+import org.bukkit.entity.Zombie;
+import org.bukkit.entity.ZombieVillager;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -217,8 +236,8 @@ class CrateLootAndFootstepTest {
                         normalReplay,
                         "Copper block must replay: " + blockKey
                 );
-                assertEquals(normalReplay, horseReplay,
-                        "Copper block must replay identically for horses: " + blockKey);
+                assertTrue(horseReplay.isEmpty(),
+                        "Horses on copper play unmuted entity.horse.step and must NOT replay: " + blockKey);
             } else {
                 assertTrue(normalReplay.isEmpty(),
                         "Non-muted block must NEVER replay: " + blockKey + " -> " + stepEvent);
@@ -344,6 +363,85 @@ class CrateLootAndFootstepTest {
         System.arraycopy(encoded, 0, trailing, 0, encoded.length);
         trailing[trailing.length - 1] = 0x7F;
         assertThrows(IllegalArgumentException.class, () -> CrateStore.decodeChunkData(trailing));
+
+        // Regression (PR #8 Inline #8): crafted 13-byte buffer claiming 1073741824 crates must reject without OOM
+        byte[] bombCrateCount = ByteBuffer.allocate(13).order(ByteOrder.BIG_ENDIAN)
+                .putInt(1) // version
+                .putInt(1_073_741_824) // crateCount
+                .put(new byte[5])
+                .array();
+        assertThrows(IllegalArgumentException.class, () -> CrateStore.decodeChunkData(bombCrateCount));
+
+        // slotCount * 5 > remaining
+        byte[] bombSlotCount = ByteBuffer.allocate(18).order(ByteOrder.BIG_ENDIAN)
+                .putInt(1) // version
+                .putInt(1) // crateCount
+                .put((byte) 0).putShort((short) 20).put((byte) 0)
+                .put((byte) 2) // claims 2 slots (>= 10 bytes), only 5 bytes remain
+                .put(new byte[5])
+                .array();
+        assertThrows(IllegalArgumentException.class, () -> CrateStore.decodeChunkData(bombSlotCount));
+    }
+
+    @Test
+    void hydrateCrateSlotsIsolatesCorruptEntriesAndPreservesHealthySiblings() {
+        Map<Integer, byte[]> saved = new LinkedHashMap<>();
+        saved.put(0, new byte[]{1, 2});
+        saved.put(4, new byte[]{9, 9});
+        saved.put(12, new byte[]{3, 4, 5});
+
+        List<Integer> erroredSlots = new java.util.ArrayList<>();
+        CrateStore.HydrationResult<String> result = CrateStore.hydrateCrateSlots(
+                saved,
+                bytes -> {
+                    if (bytes[0] == 9) {
+                        throw new IllegalArgumentException("corrupt item NBT");
+                    }
+                    return "item:" + bytes[0];
+                },
+                (slot, ex) -> erroredSlots.add(slot)
+        );
+
+        assertTrue(result.modified());
+        assertEquals(List.of(4), result.droppedSlots());
+        assertEquals(List.of(4), erroredSlots);
+        assertEquals(Map.of(0, "item:1", 12, "item:3"), result.items());
+        assertEquals(Set.of(0, 12), result.healthySlots().keySet());
+        assertArrayEquals(new byte[]{1, 2}, result.healthySlots().get(0));
+        assertArrayEquals(new byte[]{3, 4, 5}, result.healthySlots().get(12));
+
+        // Healthy-only map reports modified=false
+        Map<Integer, byte[]> healthyOnly = new LinkedHashMap<>();
+        healthyOnly.put(1, new byte[]{7});
+        CrateStore.HydrationResult<String> clean = CrateStore.hydrateCrateSlots(
+                healthyOnly,
+                bytes -> "ok:" + bytes[0],
+                (slot, ex) -> {
+                    throw new AssertionError("Should not error on healthy slot " + slot);
+                }
+        );
+        assertFalse(clean.modified());
+        assertTrue(clean.droppedSlots().isEmpty());
+        assertEquals(Map.of(1, "ok:7"), clean.items());
+    }
+
+    @Test
+    void verifiedEntityStepOverridesAreExcludedFromBlockStepReplay() {
+        for (Class<? extends org.bukkit.entity.Entity> cls : List.of(
+                Pig.class, Cow.class, MushroomCow.class, Chicken.class, Sheep.class,
+                Wolf.class, Spider.class, CaveSpider.class, IronGolem.class,
+                Zombie.class, Drowned.class, Husk.class, ZombieVillager.class,
+                Skeleton.class, Stray.class, WitherSkeleton.class
+        )) {
+            assertTrue(FootstepManager.hasVerifiedEntityStepOverride(cls),
+                    "Expected verified entity step override for " + cls.getSimpleName());
+        }
+        for (Class<? extends org.bukkit.entity.Entity> cls : List.of(
+                Player.class, Villager.class, Creeper.class
+        )) {
+            assertFalse(FootstepManager.hasVerifiedEntityStepOverride(cls),
+                    "Did not expect entity step override exclusion for " + cls.getSimpleName());
+        }
     }
 
     @Test

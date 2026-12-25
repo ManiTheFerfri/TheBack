@@ -975,7 +975,13 @@ public final class TransitionService implements Listener {
             } else {
                 boolean escaped = bridge.escapeToOverworld(false);
                 if (!escaped) {
-                    logger.warning("Overworld escape failed for " + uuid + "; player remains in Infinite Field.");
+                    BackroomsLevelId after = bridge.level();
+                    if (after != null && !after.isBackrooms()) {
+                        logger.warning("Overworld escape for " + uuid
+                                + " arrived in " + after.worldKey() + " with pending restore/quarantine.");
+                    } else {
+                        logger.warning("Overworld escape failed for " + uuid + "; player remains in Infinite Field.");
+                    }
                 }
             }
             activeBridges.remove(uuid);

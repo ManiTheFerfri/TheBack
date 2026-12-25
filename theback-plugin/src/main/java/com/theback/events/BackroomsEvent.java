@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.random.RandomGenerator;
 
 /**
@@ -19,18 +20,35 @@ import java.util.random.RandomGenerator;
  * without a live CraftBukkit server.
  */
 public abstract class BackroomsEvent {
+    @FunctionalInterface
+    interface LiveHostResolver {
+        EventHost resolve(World world);
+    }
+
+    private static final AtomicReference<LiveHostResolver> LIVE_HOST_RESOLVER = new AtomicReference<>();
+
     private boolean done;
+    private EventHost cachedFallbackHost;
+    private World cachedFallbackWorld;
+
+    static void registerLiveHostResolver(LiveHostResolver resolver) {
+        LIVE_HOST_RESOLVER.set(resolver);
+    }
+
+    static void unregisterLiveHostResolver(LiveHostResolver resolver) {
+        LIVE_HOST_RESOLVER.compareAndSet(resolver, null);
+    }
 
     public final void init(World world) {
-        init(fallbackHost(world));
+        init(resolveHost(world));
     }
 
     public final void tick(int ticks, World world) {
-        tick(ticks, fallbackHost(world));
+        tick(ticks, resolveHost(world));
     }
 
     public final void finish(World world) {
-        finish(fallbackHost(world));
+        finish(resolveHost(world));
     }
 
     public abstract void init(EventHost host);
@@ -83,6 +101,10 @@ public abstract class BackroomsEvent {
 
         void syncPoolroomsTimeOfDay(float visualTimeOfDay);
 
+        default boolean isLevel0PermanentBlackoutLatch() {
+            return true;
+        }
+
         default boolean attemptSmilerSpawn() {
             return false;
         }
@@ -90,6 +112,21 @@ public abstract class BackroomsEvent {
         default World bukkitWorld() {
             return null;
         }
+    }
+
+    private EventHost resolveHost(World world) {
+        LiveHostResolver resolver = LIVE_HOST_RESOLVER.get();
+        if (resolver != null) {
+            EventHost live = resolver.resolve(world);
+            if (live != null) {
+                return live;
+            }
+        }
+        if (cachedFallbackHost == null || cachedFallbackWorld != world) {
+            cachedFallbackWorld = world;
+            cachedFallbackHost = fallbackHost(world);
+        }
+        return cachedFallbackHost;
     }
 
     private static EventHost fallbackHost(World world) {
