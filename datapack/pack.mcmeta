@@ -1,0 +1,7 @@
+{
+  "pack": {
+    "description": "TheBack - 1:1 Paper port of SP-Backrooms Revamped (GPL-3.0). Credits: SpacePotato (SpacePotatoee), Herr Chaos, MetaOne.",
+    "min_format": [94, 1],
+    "max_format": [94, 1]
+  }
+}

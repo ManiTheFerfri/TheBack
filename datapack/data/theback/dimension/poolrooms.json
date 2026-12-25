@@ -1,0 +1,10 @@
+{
+  "type": "theback:poolrooms_type",
+  "generator": {
+    "type": "minecraft:flat",
+    "settings": {
+      "biome": "theback:poolrooms_biome",
+      "layers": []
+    }
+  }
+}

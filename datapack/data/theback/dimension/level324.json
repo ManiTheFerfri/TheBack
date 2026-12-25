@@ -1,0 +1,10 @@
+{
+  "type": "theback:level324_type",
+  "generator": {
+    "type": "minecraft:flat",
+    "settings": {
+      "biome": "theback:level324_biome",
+      "layers": []
+    }
+  }
+}

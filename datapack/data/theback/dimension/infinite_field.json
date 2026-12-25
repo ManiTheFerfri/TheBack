@@ -1,0 +1,10 @@
+{
+  "type": "theback:infinite_field_type",
+  "generator": {
+    "type": "minecraft:flat",
+    "settings": {
+      "biome": "theback:infinite_field_biome",
+      "layers": []
+    }
+  }
+}
