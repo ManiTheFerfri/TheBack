@@ -12,12 +12,18 @@ import com.theback.command.BackroomsEventCommand;
 import com.theback.command.CastToTheBackroomsCommand;
 import com.theback.command.GimmeMyInventoryBackCommand;
 import com.theback.command.LevelCommand;
+import com.theback.command.SkinwalkerCommand;
 import com.theback.command.SpbCommand;
 import com.theback.compat.MultiPackDeliveryListener;
+import com.theback.compat.svc.SvcBootstrap;
+import com.theback.compat.svc.SvcBridge;
 import com.theback.config.TheBackConfig;
 import com.theback.cutscene.CutsceneManager;
 import com.theback.datapack.DatapackInstaller;
 import com.theback.diagnostics.PaperSelfTest;
+import com.theback.entity.skinwalker.SkinWalkerManager;
+import com.theback.entity.smiler.SmilerManager;
+import com.theback.entity.walker.WalkerController;
 import com.theback.events.WorldEventScheduler;
 import com.theback.flashlight.FlashlightManager;
 import com.theback.flicker.FlickerEngine;
@@ -58,6 +64,8 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.server.PluginDisableEvent;
+import org.bukkit.event.server.PluginEnableEvent;
 import org.bukkit.event.server.ServerLoadEvent;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.plugin.PluginManager;
@@ -111,6 +119,10 @@ public final class TheBackPlugin extends JavaPlugin {
     private AmbienceScheduler ambienceScheduler;
     private TransitionService transitionService;
     private DeathAndVoidListener deathAndVoidListener;
+    private SvcBridge.DelegatingSvcBridge svcBridge;
+    private SmilerManager smilerManager;
+    private SkinWalkerManager skinWalkerManager;
+    private WalkerController walkerController;
     private PaperSelfTest paperSelfTest;
 
     @Override
@@ -213,12 +225,17 @@ public final class TheBackPlugin extends JavaPlugin {
                 levelManager
         );
         AtomicReference<CutsceneManager> cutsceneManagerRef = new AtomicReference<>();
+        AtomicReference<SkinWalkerManager> skinWalkerManagerRef = new AtomicReference<>();
         this.flashlightManager = new FlashlightManager(
                 lightLeaseRegistry,
                 worldDayShaderChannel,
                 uuid -> {
                     CutsceneManager cm = cutsceneManagerRef.get();
                     if (cm != null && cm.isInCutscene(uuid)) {
+                        return true;
+                    }
+                    SkinWalkerManager sw = skinWalkerManagerRef.get();
+                    if (sw != null && sw.isPlayerCaptured(uuid)) {
                         return true;
                     }
                     if (sessionLifecycleManager.isEnteringFall(uuid)) {
@@ -267,10 +284,12 @@ public final class TheBackPlugin extends JavaPlugin {
                 uuid -> {
                     CutsceneManager cm = cutsceneManagerRef.get();
                     DeathAndVoidListener dv = deathAndVoidListenerRef.get();
+                    SkinWalkerManager sw = skinWalkerManagerRef.get();
                     return (cm != null && cm.isInCutscene(uuid))
                             || sessionLifecycleManager.isEnteringFall(uuid)
                             || flashlightManager.isWetMessageActive(uuid)
-                            || (dv != null && dv.isInNoEscapeSequence(uuid));
+                            || (dv != null && dv.isInNoEscapeSequence(uuid))
+                            || (sw != null && sw.isPlayerCaptured(uuid));
                 }
         );
         this.movementAndHazardListener = new MovementAndHazardListener(
@@ -345,7 +364,8 @@ public final class TheBackPlugin extends JavaPlugin {
             @Override
             public AmbienceScheduler.Vec3 activeSkinwalkerChasePos(
                     BackroomsLevelId level, double px, double py, double pz) {
-                return null;
+                SkinWalkerManager sw = skinWalkerManagerRef.get();
+                return sw != null ? sw.getActiveChasePosition(level) : null;
             }
         };
         this.ambienceScheduler = new AmbienceScheduler(soundCatalog, ambienceContext);
@@ -360,9 +380,11 @@ public final class TheBackPlugin extends JavaPlugin {
                 uuid -> {
                     CutsceneManager cm = cutsceneManagerRef.get();
                     DeathAndVoidListener dv = deathAndVoidListenerRef.get();
+                    SkinWalkerManager sw = skinWalkerManagerRef.get();
                     return (cm != null && cm.isInCutscene(uuid))
                             || sessionLifecycleManager.isEnteringFall(uuid)
-                            || (dv != null && dv.isInNoEscapeSequence(uuid));
+                            || (dv != null && dv.isInNoEscapeSequence(uuid))
+                            || (sw != null && sw.isPlayerCaptured(uuid));
                 }
         );
         this.deathAndVoidListener = new DeathAndVoidListener(
@@ -373,9 +395,53 @@ public final class TheBackPlugin extends JavaPlugin {
         );
         deathAndVoidListenerRef.set(this.deathAndVoidListener);
 
+        PluginManager pm = getServer().getPluginManager();
+        this.svcBridge = new SvcBridge.DelegatingSvcBridge();
+        if (pm.isPluginEnabled("voicechat")) {
+            attachSvcBridge();
+        }
+        pm.registerEvents(new Listener() {
+            @EventHandler
+            public void onPluginEnable(PluginEnableEvent event) {
+                if ("voicechat".equals(event.getPlugin().getName())
+                        && svcBridge.getDelegate() == SvcBridge.NOOP) {
+                    attachSvcBridge();
+                }
+            }
+
+            @EventHandler
+            public void onPluginDisable(PluginDisableEvent event) {
+                if ("voicechat".equals(event.getPlugin().getName())) {
+                    svcBridge.shutdown();
+                    svcBridge.clearDelegate();
+                }
+            }
+        }, this);
+
+        this.smilerManager = new SmilerManager(
+                flashlightManager,
+                flickerEngine,
+                worldDayShaderChannel,
+                getLogger()
+        );
+        this.worldEventScheduler.setSmilerSpawner(smilerManager::tickLevel1Blackout);
+
+        this.skinWalkerManager = new SkinWalkerManager(
+                getLogger(),
+                worldEventScheduler,
+                flickerEngine,
+                flashlightManager,
+                worldDayShaderChannel,
+                visibilityTracker,
+                svcBridge,
+                () -> activeConfig
+        );
+        skinWalkerManagerRef.set(this.skinWalkerManager);
+
+        this.walkerController = new WalkerController(getLogger());
+
         this.paperSelfTest = new PaperSelfTest(this, levelManager, lightLeaseRegistry);
 
-        PluginManager pm = getServer().getPluginManager();
         pm.registerEvents(levelManager, this);
         pm.registerEvents(lightLeaseRegistry, this);
         pm.registerEvents(noteBlockProtectionListener, this);
@@ -397,6 +463,7 @@ public final class TheBackPlugin extends JavaPlugin {
         pm.registerEvents(ambienceScheduler, this);
         pm.registerEvents(transitionService, this);
         pm.registerEvents(deathAndVoidListener, this);
+        pm.registerEvents(smilerManager, this);
 
         levelManager.configureLoadedWorlds();
 
@@ -412,6 +479,9 @@ public final class TheBackPlugin extends JavaPlugin {
         worldEventScheduler.start(this);
         transitionService.start(this);
         deathAndVoidListener.start(this);
+        smilerManager.start(this);
+        skinWalkerManager.start(this);
+        walkerController.start(this);
 
         SpbCommand spbCommand = new SpbCommand(
                 version,
@@ -421,10 +491,19 @@ public final class TheBackPlugin extends JavaPlugin {
                 this::reloadActiveConfig,
                 paperSelfTest::runInteractive,
                 transitionService::escapeToOverworld,
-                player -> cutsceneManager.isInCutscene(player.getUniqueId())
-                        || sessionLifecycleManager.isEnteringFall(player.getUniqueId())
-                        || (deathAndVoidListenerRef.get() != null
-                                && deathAndVoidListenerRef.get().isInNoEscapeSequence(player.getUniqueId()))
+                player -> {
+                    SkinWalkerManager sw = skinWalkerManagerRef.get();
+                    return cutsceneManager.isInCutscene(player.getUniqueId())
+                            || sessionLifecycleManager.isEnteringFall(player.getUniqueId())
+                            || (deathAndVoidListenerRef.get() != null
+                                    && deathAndVoidListenerRef.get().isInNoEscapeSequence(player.getUniqueId()))
+                            || (sw != null && sw.isPlayerCaptured(player.getUniqueId()));
+                },
+                (player, kind) -> switch (kind) {
+                    case "walker" -> walkerController.summon(player.getLocation()) != null;
+                    case "smiler" -> smilerManager.spawn(player.getLocation()) != null;
+                    default -> false;
+                }
         );
         registerCommand("spb", "TheBack administrative and utility command", spbCommand);
         registerCommand("level", "Teleport to a Backrooms level spawn", new LevelCommand(levelManager));
@@ -443,6 +522,9 @@ public final class TheBackPlugin extends JavaPlugin {
                 "Trigger a Backrooms world event in the current dimension",
                 new BackroomsEventCommand(worldEventScheduler)
         );
+        SkinwalkerCommand skinwalkerCommand = new SkinwalkerCommand(skinWalkerManager);
+        registerCommand("skinwalker", "Force-capture a player as a SkinWalker", skinwalkerCommand);
+        registerCommand("release", "Release a captured SkinWalker player", skinwalkerCommand.releaseCommand());
 
         if (config.diagnostics().selfTestOnStartup()) {
             pm.registerEvents(new Listener() {
@@ -461,6 +543,19 @@ public final class TheBackPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (skinWalkerManager != null) {
+            skinWalkerManager.stop();
+        }
+        if (smilerManager != null) {
+            smilerManager.cleanupAll();
+        }
+        if (walkerController != null) {
+            walkerController.stop();
+        }
+        if (svcBridge != null) {
+            svcBridge.shutdown();
+            svcBridge.clearDesiredMutes();
+        }
         if (deathAndVoidListener != null) {
             deathAndVoidListener.cleanupAll();
         }
@@ -589,6 +684,17 @@ public final class TheBackPlugin extends JavaPlugin {
             }
         } catch (IOException ex) {
             getLogger().log(Level.SEVERE, "Failed to install bundled datapack into " + datapacksDir, ex);
+        }
+    }
+
+    private void attachSvcBridge() {
+        try {
+            SvcBridge registered = SvcBootstrap.register(this, visibilityTracker);
+            if (registered != null && registered != SvcBridge.NOOP) {
+                this.svcBridge.setDelegate(registered);
+            }
+        } catch (LinkageError | RuntimeException ex) {
+            getLogger().log(Level.WARNING, "Failed to hook Simple Voice Chat soft-dependency; continuing without SVC.", ex);
         }
     }
 
