@@ -1,11 +1,14 @@
 package com.theback;
 
+import com.theback.audio.AmbienceScheduler;
+import com.theback.audio.SoundCatalog;
 import com.theback.carrier.CarrierRegistry;
 import com.theback.carrier.ChunkPropsStore.PropEntry;
 import com.theback.carrier.DisplayChunkIndex;
 import com.theback.carrier.NarrowPoleCollisionListener;
 import com.theback.carrier.NoteBlockCarrierGuard;
 import com.theback.carrier.NoteBlockProtectionListener;
+import com.theback.command.BackroomsEventCommand;
 import com.theback.command.CastToTheBackroomsCommand;
 import com.theback.command.GimmeMyInventoryBackCommand;
 import com.theback.command.LevelCommand;
@@ -15,16 +18,29 @@ import com.theback.config.TheBackConfig;
 import com.theback.cutscene.CutsceneManager;
 import com.theback.datapack.DatapackInstaller;
 import com.theback.diagnostics.PaperSelfTest;
+import com.theback.events.WorldEventScheduler;
 import com.theback.flashlight.FlashlightManager;
 import com.theback.flicker.FlickerEngine;
+import com.theback.flicker.LightState;
 import com.theback.level.BackroomsLevelId;
 import com.theback.level.LevelManager;
 import com.theback.light.LightLeaseRegistry;
+import com.theback.mechanics.BackroomsItems;
+import com.theback.mechanics.CrateLootTable;
+import com.theback.mechanics.CrateStore;
+import com.theback.mechanics.FootstepManager;
+import com.theback.mechanics.MovementAndHazardListener;
+import com.theback.mechanics.PlayerMechanicsState;
+import com.theback.mechanics.StaminaController;
+import com.theback.mechanics.VisibilityTracker;
 import com.theback.nbt.StructureRepository;
 import com.theback.session.PlayerDataDurabilityVerifier;
 import com.theback.session.SessionLifecycleManager;
 import com.theback.session.SessionStore;
+import com.theback.shader.PlayerShaderState;
 import com.theback.shader.WorldDayShaderChannel;
+import com.theback.transitions.DeathAndVoidListener;
+import com.theback.transitions.TransitionService;
 import com.theback.worldgen.MacroCellCache;
 import com.theback.worldgen.inffield.InfGrassChunkGenerator;
 import com.theback.worldgen.level0.Level0ChunkGenerator;
@@ -53,8 +69,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 
@@ -82,6 +101,16 @@ public final class TheBackPlugin extends JavaPlugin {
     private FlashlightManager flashlightManager;
     private CutsceneManager cutsceneManager;
     private FlickerEngine flickerEngine;
+    private WorldEventScheduler worldEventScheduler;
+    private StaminaController staminaController;
+    private MovementAndHazardListener movementAndHazardListener;
+    private VisibilityTracker visibilityTracker;
+    private FootstepManager footstepManager;
+    private BackroomsItems backroomsItems;
+    private CrateStore crateStore;
+    private AmbienceScheduler ambienceScheduler;
+    private TransitionService transitionService;
+    private DeathAndVoidListener deathAndVoidListener;
     private PaperSelfTest paperSelfTest;
 
     @Override
@@ -217,6 +246,133 @@ public final class TheBackPlugin extends JavaPlugin {
                 worldDayShaderChannel,
                 config
         );
+
+        SoundCatalog soundCatalog = SoundCatalog.loadBundled();
+        Map<UUID, PlayerMechanicsState> mechanicsStates = new ConcurrentHashMap<>();
+        AtomicReference<DeathAndVoidListener> deathAndVoidListenerRef = new AtomicReference<>();
+
+        this.worldEventScheduler = new WorldEventScheduler(
+                levelManager,
+                flickerEngine,
+                worldDayShaderChannel,
+                config.events().initialDelayTicks(),
+                config.events().level0PermanentBlackoutLatch()
+        );
+        this.worldEventScheduler.applyConfig(config);
+        worldDayShaderChannel.setPoolroomsTimeSupplier(worldEventScheduler::getPoolroomsVisualTimeOfDay);
+
+        this.staminaController = new StaminaController(
+                mechanicsStates,
+                config,
+                uuid -> {
+                    CutsceneManager cm = cutsceneManagerRef.get();
+                    DeathAndVoidListener dv = deathAndVoidListenerRef.get();
+                    return (cm != null && cm.isInCutscene(uuid))
+                            || sessionLifecycleManager.isEnteringFall(uuid)
+                            || flashlightManager.isWetMessageActive(uuid)
+                            || (dv != null && dv.isInNoEscapeSequence(uuid));
+                }
+        );
+        this.movementAndHazardListener = new MovementAndHazardListener(
+                carrierRegistry,
+                worldEventScheduler::isPoolroomsNoon,
+                getLogger()
+        );
+        this.visibilityTracker = new VisibilityTracker(mechanicsStates);
+        this.footstepManager = FootstepManager.loadBundled(carrierRegistry, displayChunkIndex::getUpstreamBlockId);
+        this.backroomsItems = new BackroomsItems();
+        CrateLootTable crateLootTable = CrateLootTable.loadBundled();
+        this.crateStore = new CrateStore(this, carrierRegistry, crateLootTable);
+
+        AmbienceScheduler.AmbienceContext ambienceContext = new AmbienceScheduler.AmbienceContext() {
+            @Override
+            public boolean isInCutscene(UUID playerId) {
+                CutsceneManager cm = cutsceneManagerRef.get();
+                return cm != null && cm.isInCutscene(playerId);
+            }
+
+            @Override
+            public int overlayState(UUID playerId) {
+                PlayerShaderState state = worldDayShaderChannel.stateFor(playerId);
+                return state != null ? state.overlayState() : 0;
+            }
+
+            @Override
+            public LightState lightState(BackroomsLevelId level) {
+                return flickerEngine.getLightState(level);
+            }
+
+            @Override
+            public boolean isLevel2Warping() {
+                return worldEventScheduler.isLevel2Warping();
+            }
+
+            @Override
+            public float warpAngle(UUID playerId) {
+                PlayerShaderState state = worldDayShaderChannel.stateFor(playerId);
+                return state != null ? state.warpAngle() : 0.0f;
+            }
+
+            @Override
+            public boolean isPoolroomsNoon() {
+                return worldEventScheduler.isPoolroomsNoon();
+            }
+
+            @Override
+            public float glitchTimer(UUID playerId) {
+                PlayerShaderState state = worldDayShaderChannel.stateFor(playerId);
+                return state != null ? state.glitchTimer() : 0.0f;
+            }
+
+            @Override
+            public AmbienceScheduler.Vec3 nearestFluorescentCenter(
+                    BackroomsLevelId level, double px, double py, double pz, double maxDist) {
+                return AmbienceScheduler.findNearestFluorescentCenter(flickerEngine, level, px, py, pz, maxDist);
+            }
+
+            @Override
+            public AmbienceScheduler.Vec3 nearestFluorescent2Center(
+                    BackroomsLevelId level, double px, double py, double pz, double maxDist) {
+                return AmbienceScheduler.findNearestFluorescent2Center(flickerEngine, level, px, py, pz, maxDist);
+            }
+
+            @Override
+            public AmbienceScheduler.Vec3 nearestEmergencyAlarmCenter(
+                    BackroomsLevelId level, double px, double py, double pz, double maxDist) {
+                return AmbienceScheduler.findNearestEmergencyAlarmCenter(flickerEngine, level, px, py, pz, maxDist);
+            }
+
+            @Override
+            public AmbienceScheduler.Vec3 activeSkinwalkerChasePos(
+                    BackroomsLevelId level, double px, double py, double pz) {
+                return null;
+            }
+        };
+        this.ambienceScheduler = new AmbienceScheduler(soundCatalog, ambienceContext);
+
+        this.transitionService = new TransitionService(
+                this,
+                levelManager,
+                sessionLifecycleManager,
+                worldDayShaderChannel,
+                carrierRegistry,
+                () -> activeConfig,
+                uuid -> {
+                    CutsceneManager cm = cutsceneManagerRef.get();
+                    DeathAndVoidListener dv = deathAndVoidListenerRef.get();
+                    return (cm != null && cm.isInCutscene(uuid))
+                            || sessionLifecycleManager.isEnteringFall(uuid)
+                            || (dv != null && dv.isInNoEscapeSequence(uuid));
+                }
+        );
+        this.deathAndVoidListener = new DeathAndVoidListener(
+                this,
+                levelManager,
+                worldDayShaderChannel,
+                () -> activeConfig
+        );
+        deathAndVoidListenerRef.set(this.deathAndVoidListener);
+
         this.paperSelfTest = new PaperSelfTest(this, levelManager, lightLeaseRegistry);
 
         PluginManager pm = getServer().getPluginManager();
@@ -232,6 +388,15 @@ public final class TheBackPlugin extends JavaPlugin {
         pm.registerEvents(cutsceneManager, this);
         pm.registerEvents(flashlightManager, this);
         pm.registerEvents(flickerEngine, this);
+        pm.registerEvents(staminaController, this);
+        pm.registerEvents(movementAndHazardListener, this);
+        pm.registerEvents(visibilityTracker, this);
+        pm.registerEvents(footstepManager, this);
+        pm.registerEvents(backroomsItems, this);
+        pm.registerEvents(crateStore, this);
+        pm.registerEvents(ambienceScheduler, this);
+        pm.registerEvents(transitionService, this);
+        pm.registerEvents(deathAndVoidListener, this);
 
         levelManager.configureLoadedWorlds();
 
@@ -239,6 +404,14 @@ public final class TheBackPlugin extends JavaPlugin {
         flashlightManager.startTask(this);
         cutsceneManager.startTask(this);
         flickerEngine.startTask(this);
+        staminaController.start(this);
+        movementAndHazardListener.start(this);
+        visibilityTracker.start(this);
+        footstepManager.start(this);
+        ambienceScheduler.start(this);
+        worldEventScheduler.start(this);
+        transitionService.start(this);
+        deathAndVoidListener.start(this);
 
         SpbCommand spbCommand = new SpbCommand(
                 version,
@@ -247,15 +420,11 @@ public final class TheBackPlugin extends JavaPlugin {
                 () -> activeConfig,
                 this::reloadActiveConfig,
                 paperSelfTest::runInteractive,
-                player -> {
-                    if (sessionLifecycleManager.hasSession(player.getUniqueId())) {
-                        return sessionLifecycleManager.escapeToOverworld(player, levelManager.isStuckInTheBackrooms());
-                    }
-                    World overworld = levelManager.getWorld(BackroomsLevelId.OVERWORLD);
-                    return overworld != null && player.teleport(overworld.getSpawnLocation());
-                },
+                transitionService::escapeToOverworld,
                 player -> cutsceneManager.isInCutscene(player.getUniqueId())
                         || sessionLifecycleManager.isEnteringFall(player.getUniqueId())
+                        || (deathAndVoidListenerRef.get() != null
+                                && deathAndVoidListenerRef.get().isInNoEscapeSequence(player.getUniqueId()))
         );
         registerCommand("spb", "TheBack administrative and utility command", spbCommand);
         registerCommand("level", "Teleport to a Backrooms level spawn", new LevelCommand(levelManager));
@@ -268,6 +437,11 @@ public final class TheBackPlugin extends JavaPlugin {
                 CastToTheBackroomsCommand.COMMAND_NAME,
                 "Cast player(s) into the Backrooms cutscene",
                 new CastToTheBackroomsCommand(cutsceneManager)
+        );
+        registerCommand(
+                BackroomsEventCommand.COMMAND_NAME,
+                "Trigger a Backrooms world event in the current dimension",
+                new BackroomsEventCommand(worldEventScheduler)
         );
 
         if (config.diagnostics().selfTestOnStartup()) {
@@ -287,6 +461,33 @@ public final class TheBackPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (deathAndVoidListener != null) {
+            deathAndVoidListener.cleanupAll();
+        }
+        if (transitionService != null) {
+            transitionService.cleanupAll();
+        }
+        if (worldEventScheduler != null) {
+            worldEventScheduler.stop();
+        }
+        if (ambienceScheduler != null) {
+            ambienceScheduler.stop();
+        }
+        if (footstepManager != null) {
+            footstepManager.stop();
+        }
+        if (crateStore != null) {
+            crateStore.flushAll();
+        }
+        if (staminaController != null) {
+            staminaController.cleanupAll();
+        }
+        if (movementAndHazardListener != null) {
+            movementAndHazardListener.cleanupAll();
+        }
+        if (visibilityTracker != null) {
+            visibilityTracker.cleanupAll();
+        }
         if (worldDayShaderChannel != null) {
             worldDayShaderChannel.stopHeartbeat();
         }
@@ -372,6 +573,8 @@ public final class TheBackPlugin extends JavaPlugin {
         multiPackDeliveryListener.applyConfig(activeConfig.resourcePack());
         flashlightManager.applyConfig(activeConfig.mechanics());
         flickerEngine.applyConfig(activeConfig);
+        staminaController.applyConfig(activeConfig);
+        worldEventScheduler.applyConfig(activeConfig);
         return result;
     }
 

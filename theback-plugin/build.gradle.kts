@@ -81,6 +81,10 @@ tasks.processResources {
     if (soundDurations.exists()) {
         from(soundDurations)
     }
+    val stepSoundMuteMap = file("../docs/step-sound-mute-map.json")
+    if (stepSoundMuteMap.exists()) {
+        from(stepSoundMuteMap)
+    }
 }
 
 tasks.register("verifyJarBudget") {
@@ -109,7 +113,9 @@ tasks.register("verifyJarBudget") {
             "data/spb-revamped/structures/level0/megaroom1.nbt",
             "data/spb-revamped/structures/level324/gas_station.nbt",
             "data/spb-revamped/loot_tables/crate_loot_table.json",
-            "carrier-manifest.json"
+            "carrier-manifest.json",
+            "sound-durations.json",
+            "step-sound-mute-map.json"
         )
 
         var caffeineCount = 0

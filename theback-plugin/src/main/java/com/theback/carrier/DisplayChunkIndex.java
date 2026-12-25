@@ -49,6 +49,7 @@ public final class DisplayChunkIndex implements Listener {
     private final BiFunction<World, ChunkPos, List<PropEntry>> missingPropsSupplier;
     private final Map<UUID, Map<ChunkPos, List<PoleEntry>>> polesByWorldChunk = new ConcurrentHashMap<>();
     private final Map<UUID, Map<ChunkPos, List<UUID>>> displaysByWorldChunk = new ConcurrentHashMap<>();
+    private final Map<UUID, Map<ChunkPos, Map<Long, String>>> blockIdsByWorldChunk = new ConcurrentHashMap<>();
 
     public DisplayChunkIndex(
             CarrierRegistry registry,
@@ -110,6 +111,10 @@ public final class DisplayChunkIndex implements Listener {
                 map.remove(pos);
                 return map.isEmpty() ? null : map;
             });
+            blockIdsByWorldChunk.computeIfPresent(world.getUID(), (id, map) -> {
+                map.remove(pos);
+                return map.isEmpty() ? null : map;
+            });
             return;
         }
 
@@ -117,12 +122,14 @@ public final class DisplayChunkIndex implements Listener {
         int baseZ = pos.chunkZ() << 4;
         List<PoleEntry> poles = new ArrayList<>();
         List<UUID> spawnedIds = new ArrayList<>();
+        Map<Long, String> blockIds = new ConcurrentHashMap<>(props.size());
 
         for (PropEntry entry : props) {
             CarrierState state = registry.byStateId(entry.stateId());
             int wx = baseX + entry.relX();
             int wy = entry.y();
             int wz = baseZ + entry.relZ();
+            blockIds.put(packLocalPos(entry.relX(), wy, entry.relZ()), state.upstreamBlockId());
 
             if ("NARROW_AABB".equals(state.collider()) && state.narrowHalfWidth() != null) {
                 poles.add(new PoleEntry(wx, wy, wz, state.narrowHalfWidth()));
@@ -152,6 +159,15 @@ public final class DisplayChunkIndex implements Listener {
                 return map.isEmpty() ? null : map;
             });
         }
+        if (!blockIds.isEmpty()) {
+            blockIdsByWorldChunk.computeIfAbsent(worldId, k -> new ConcurrentHashMap<>())
+                    .put(pos, Map.copyOf(blockIds));
+        } else {
+            blockIdsByWorldChunk.computeIfPresent(worldId, (id, map) -> {
+                map.remove(pos);
+                return map.isEmpty() ? null : map;
+            });
+        }
     }
 
     public void unloadChunk(Chunk chunk) {
@@ -161,6 +177,10 @@ public final class DisplayChunkIndex implements Listener {
         ChunkPos pos = new ChunkPos(chunk.getX(), chunk.getZ());
 
         polesByWorldChunk.computeIfPresent(worldId, (id, map) -> {
+            map.remove(pos);
+            return map.isEmpty() ? null : map;
+        });
+        blockIdsByWorldChunk.computeIfPresent(worldId, (id, map) -> {
             map.remove(pos);
             return map.isEmpty() ? null : map;
         });
@@ -212,9 +232,36 @@ public final class DisplayChunkIndex implements Listener {
         return result == null ? List.of() : result;
     }
 
+    /**
+     * Returns the indexed upstream block ID at {@code location} from loaded chunk props,
+     * or {@code null} if the location/world/chunk is missing or not tracked.
+     */
+    public String getUpstreamBlockId(Location location) {
+        if (location == null || location.getWorld() == null) {
+            return null;
+        }
+        Map<ChunkPos, Map<Long, String>> worldMap = blockIdsByWorldChunk.get(location.getWorld().getUID());
+        if (worldMap == null || worldMap.isEmpty()) {
+            return null;
+        }
+        int bx = location.getBlockX();
+        int by = location.getBlockY();
+        int bz = location.getBlockZ();
+        Map<Long, String> chunkMap = worldMap.get(new ChunkPos(bx >> 4, bz >> 4));
+        if (chunkMap == null || chunkMap.isEmpty()) {
+            return null;
+        }
+        return chunkMap.get(packLocalPos(bx & 15, by, bz & 15));
+    }
+
     public void clearWorld(UUID worldId) {
         polesByWorldChunk.remove(worldId);
         displaysByWorldChunk.remove(worldId);
+        blockIdsByWorldChunk.remove(worldId);
+    }
+
+    private static long packLocalPos(int relX, int y, int relZ) {
+        return (((long) y) << 8) | ((relX & 0xF) << 4) | (relZ & 0xF);
     }
 
     private void removeManagedDisplays(Chunk chunk) {
