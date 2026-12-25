@@ -23,7 +23,15 @@ public interface SvcBridge {
 
     void playClipAt(UUID capturedPlayer, Location pos, boolean trueForm);
 
+    default void playClipAt(UUID entityId, UUID capturedPlayer, Location pos, boolean trueForm) {
+        playClipAt(capturedPlayer, pos, trueForm);
+    }
+
     void stopChannel(UUID entityId);
+
+    default void shutdown() {
+        // no-op
+    }
 
     final class NoopSvcBridge implements SvcBridge {
         @Override
@@ -102,8 +110,18 @@ public interface SvcBridge {
         }
 
         @Override
+        public void playClipAt(UUID entityId, UUID capturedPlayer, Location pos, boolean trueForm) {
+            this.delegate.get().playClipAt(entityId, capturedPlayer, pos, trueForm);
+        }
+
+        @Override
         public void stopChannel(UUID entityId) {
             this.delegate.get().stopChannel(entityId);
+        }
+
+        @Override
+        public void shutdown() {
+            this.delegate.get().shutdown();
         }
     }
 }
