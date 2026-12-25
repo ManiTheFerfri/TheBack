@@ -1,5 +1,6 @@
 package com.theback.events;
 
+import com.theback.config.TheBackConfig;
 import com.theback.flicker.FlickerEngine;
 import com.theback.flicker.LightState;
 import com.theback.level.BackroomsLevelId;
@@ -39,6 +40,7 @@ public final class WorldEventScheduler {
     private final Map<BackroomsLevelId, WorldEventState> states = new EnumMap<>(BackroomsLevelId.class);
     private final Map<BackroomsLevelId, BackroomsEvent.EventHost> hosts = new EnumMap<>(BackroomsLevelId.class);
 
+    private volatile int initialDelayTicks;
     private volatile Predicate<World> smilerSpawner;
     private BukkitTask tickTask;
 
@@ -77,23 +79,56 @@ public final class WorldEventScheduler {
             FlickerEngine flickerEngine,
             WorldDayShaderChannel shaderChannel
     ) {
+        this(levelManager, flickerEngine, shaderChannel, WorldEventState.INITIAL_DELAY_TICKS);
+    }
+
+    public WorldEventScheduler(
+            LevelManager levelManager,
+            FlickerEngine flickerEngine,
+            WorldDayShaderChannel shaderChannel,
+            int initialDelayTicks
+    ) {
         this(
                 new BukkitSchedulerAdapter(
                         Objects.requireNonNull(levelManager, "levelManager"),
                         Objects.requireNonNull(flickerEngine, "flickerEngine"),
                         shaderChannel
                 ),
-                new Random()
+                new Random(),
+                initialDelayTicks
         );
     }
 
     public WorldEventScheduler(SchedulerAdapter adapter, Random random) {
+        this(adapter, random, WorldEventState.INITIAL_DELAY_TICKS);
+    }
+
+    public WorldEventScheduler(SchedulerAdapter adapter, Random random, int initialDelayTicks) {
+        if (initialDelayTicks < 0) {
+            throw new IllegalArgumentException("initialDelayTicks must be >= 0, got " + initialDelayTicks);
+        }
         this.adapter = Objects.requireNonNull(adapter, "adapter");
         this.random = Objects.requireNonNull(random, "random");
+        this.initialDelayTicks = initialDelayTicks;
         for (BackroomsLevelId level : BackroomsLevelId.allBackroomsLevels()) {
-            WorldEventState state = new WorldEventState();
+            WorldEventState state = new WorldEventState(initialDelayTicks);
             states.put(level, state);
             hosts.put(level, new LevelEventHost(level, state));
+        }
+    }
+
+    public int getInitialDelayTicks() {
+        return initialDelayTicks;
+    }
+
+    public void applyConfig(TheBackConfig config) {
+        Objects.requireNonNull(config, "config");
+        int newInitialDelayTicks = config.events().initialDelayTicks();
+        this.initialDelayTicks = newInitialDelayTicks;
+        for (WorldEventState state : states.values()) {
+            if (state.getActiveEvent() == null && state.getTicks() == 0 && state.getDelay() > newInitialDelayTicks) {
+                state.setDelay(newInitialDelayTicks);
+            }
         }
     }
 

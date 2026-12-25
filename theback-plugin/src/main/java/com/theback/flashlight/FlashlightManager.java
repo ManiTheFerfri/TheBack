@@ -59,6 +59,7 @@ public final class FlashlightManager implements Listener {
 
     public static final Component WET_FLASHLIGHT_MESSAGE = Component.text("Your flashlight got wet. ", NamedTextColor.WHITE)
             .append(Component.text("It no longer works", NamedTextColor.RED));
+    public static final long WET_MESSAGE_DURATION_MS = 2500L;
 
     private final LightLeaseRegistry lightLeaseRegistry;
     private final WorldDayShaderChannel shaderChannel;
@@ -69,6 +70,7 @@ public final class FlashlightManager implements Listener {
     private final Map<UUID, Set<LightLeaseRegistry.BlockKey>> activeLeases = new ConcurrentHashMap<>();
     private final Map<UUID, LightLeaseRegistry.BlockKey> lastMaskedImpact = new ConcurrentHashMap<>();
     private final Map<UUID, LightLeaseRegistry.BlockKey> currentImpactKeys = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> wetMessageUntilMs = new ConcurrentHashMap<>();
 
     private BukkitTask beamTask;
     private BlockData maskedLightData;
@@ -142,6 +144,21 @@ public final class FlashlightManager implements Listener {
         return playerId != null && litPlayers.contains(playerId);
     }
 
+    public boolean isWetMessageActive(UUID playerId) {
+        if (playerId == null) {
+            return false;
+        }
+        Long until = wetMessageUntilMs.get(playerId);
+        if (until == null) {
+            return false;
+        }
+        if (System.currentTimeMillis() < until) {
+            return true;
+        }
+        wetMessageUntilMs.remove(playerId, until);
+        return false;
+    }
+
     public void applyConfig(TheBackConfig.MechanicsConfig mechanics) {
         Objects.requireNonNull(mechanics, "mechanics");
         this.swapOffhandToggle = mechanics.flashlightSwapOffhandToggle();
@@ -180,6 +197,7 @@ public final class FlashlightManager implements Listener {
             restoreMaskedIfNeeded(uuid, Bukkit.getPlayer(uuid), null);
         }
         currentImpactKeys.clear();
+        wetMessageUntilMs.clear();
     }
 
     public void giveFlashlightOff(Player player) {
@@ -299,6 +317,7 @@ public final class FlashlightManager implements Listener {
         UUID uuid = player.getUniqueId();
         swapInventoryFlashlightsOff(player);
         litPlayers.remove(uuid);
+        wetMessageUntilMs.remove(uuid);
         releasePlayerLights(uuid, player);
     }
 
@@ -323,6 +342,7 @@ public final class FlashlightManager implements Listener {
                 .map(BackroomsLevelId::allowsTorch)
                 .orElse(true);
         if (!allowsTorch) {
+            wetMessageUntilMs.put(uuid, System.currentTimeMillis() + WET_MESSAGE_DURATION_MS);
             player.sendActionBar(WET_FLASHLIGHT_MESSAGE);
             forceOff(player);
             return;

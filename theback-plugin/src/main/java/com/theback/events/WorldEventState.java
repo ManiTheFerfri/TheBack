@@ -25,6 +25,17 @@ public final class WorldEventState {
     private int ticks;
     private BackroomsEvent activeEvent;
 
+    public WorldEventState() {
+        this(INITIAL_DELAY_TICKS);
+    }
+
+    public WorldEventState(int initialDelayTicks) {
+        if (initialDelayTicks < 0) {
+            throw new IllegalArgumentException("initialDelayTicks must be >= 0, got " + initialDelayTicks);
+        }
+        this.delay = initialDelayTicks;
+    }
+
     public int getBlackoutCount() {
         return blackoutCount;
     }

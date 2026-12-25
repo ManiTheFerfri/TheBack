@@ -176,6 +176,7 @@ public final class TransitionService implements Listener {
     private final TransitionEnvironment environment;
     private final SessionLifecycleManager sessionLifecycleManager;
     private final LevelManager levelManager;
+    private final WorldDayShaderChannel shaderChannel;
     private final Predicate<UUID> blockedPredicate;
 
     private final Map<UUID, ActiveTransition> activeTransitions = new ConcurrentHashMap<>();
@@ -204,11 +205,12 @@ public final class TransitionService implements Listener {
         this.logger = plugin.getLogger();
         this.sessionLifecycleManager = Objects.requireNonNull(sessionLifecycleManager, "sessionLifecycleManager");
         this.levelManager = Objects.requireNonNull(levelManager, "levelManager");
+        this.shaderChannel = Objects.requireNonNull(shaderChannel, "shaderChannel");
         this.blockedPredicate = blockedPredicate != null ? blockedPredicate : uuid -> false;
         this.environment = new BukkitTransitionEnvironment(
                 this.levelManager,
                 this.sessionLifecycleManager,
-                Objects.requireNonNull(shaderChannel, "shaderChannel"),
+                this.shaderChannel,
                 Objects.requireNonNull(carrierRegistry, "carrierRegistry"),
                 Objects.requireNonNull(configSupplier, "configSupplier"),
                 this.noClipSnapshots
@@ -237,6 +239,7 @@ public final class TransitionService implements Listener {
         this.environment = Objects.requireNonNull(environment, "environment");
         this.sessionLifecycleManager = sessionLifecycleManager;
         this.levelManager = levelManager;
+        this.shaderChannel = null;
         this.blockedPredicate = Objects.requireNonNull(blockedPredicate, "blockedPredicate");
     }
 
@@ -675,7 +678,11 @@ public final class TransitionService implements Listener {
                 ? sessionLifecycleManager.escapeToOverworld(player, false)
                 : teleportDirectlyToOverworld(player, levelManager);
         if (escaped) {
+            boolean hadWoolGlitch = greenWoolGlitchTicks.containsKey(uuid);
             clearPlayerState(uuid, null);
+            if (hadWoolGlitch && shaderChannel != null) {
+                shaderChannel.update(player, s -> s.glitchTimer(0.0f));
+            }
         }
         return escaped;
     }
@@ -697,6 +704,11 @@ public final class TransitionService implements Listener {
         if (active != null && newLevel != active.route.from()) {
             clearPlayerState(uuid, activeBridges.get(uuid));
             restoreNoClipDirect(player, noClipSnapshots);
+        }
+        if (newLevel != BackroomsLevelId.LEVEL324
+                && greenWoolGlitchTicks.remove(uuid) != null
+                && shaderChannel != null) {
+            shaderChannel.update(player, s -> s.glitchTimer(0.0f));
         }
     }
 

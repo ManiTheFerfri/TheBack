@@ -13,6 +13,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.server.ServerCommandEvent;
 import org.bukkit.plugin.Plugin;
@@ -26,6 +27,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.logging.Logger;
 
 /**
@@ -59,6 +61,7 @@ public final class WorldDayShaderChannel implements Listener {
     private final Map<UUID, PlayerShaderState> states = new ConcurrentHashMap<>();
     private final Set<UUID> warnedNonZeroWorldTime = ConcurrentHashMap.newKeySet();
     private volatile String crossVersionMode;
+    private volatile Supplier<Float> poolroomsTimeSupplier;
     private BukkitTask heartbeatTask;
 
     public WorldDayShaderChannel(Plugin plugin) {
@@ -86,6 +89,10 @@ public final class WorldDayShaderChannel implements Listener {
                             + MODE_NATIVE_WORLDDAY + " or " + MODE_FALLBACK_WORLDTIME_NON_SUNLIT);
         }
         this.crossVersionMode = mode;
+    }
+
+    public void setPoolroomsTimeSupplier(Supplier<Float> poolroomsTimeSupplier) {
+        this.poolroomsTimeSupplier = poolroomsTimeSupplier;
     }
 
     /**
@@ -167,8 +174,42 @@ public final class WorldDayShaderChannel implements Listener {
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        syncOnWorldEntry(event.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerChangedWorld(PlayerChangedWorldEvent event) {
-        forceSync(event.getPlayer());
+        syncOnWorldEntry(event.getPlayer());
+    }
+
+    private void syncOnWorldEntry(Player player) {
+        Objects.requireNonNull(player, "player");
+        BackroomsLevelId level = BackroomsLevelId.byWorld(player.getWorld()).orElse(BackroomsLevelId.OVERWORLD);
+        int worldLevelId = level.worldDayLevelId();
+        Float poolroomsTime = null;
+        if (level == BackroomsLevelId.POOLROOMS) {
+            Supplier<Float> supplier = this.poolroomsTimeSupplier;
+            if (supplier != null) {
+                poolroomsTime = supplier.get();
+            }
+        }
+        PlayerShaderState state = getOrCreateState(player);
+        PlayerShaderState snapshot;
+        synchronized (state) {
+            state.levelId(worldLevelId);
+            if (level != BackroomsLevelId.LEVEL2) {
+                state.warpAngle(0.0f);
+            }
+            if (!level.isBackrooms()) {
+                state.glitchTimer(0.0f);
+            }
+            if (poolroomsTime != null) {
+                state.poolroomsTimeOfDay(poolroomsTime);
+            }
+            snapshot = state.copy();
+        }
+        applySnapshot(player, snapshot);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

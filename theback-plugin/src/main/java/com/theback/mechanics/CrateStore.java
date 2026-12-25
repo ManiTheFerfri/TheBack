@@ -323,6 +323,12 @@ public final class CrateStore implements Listener {
         for (Map.Entry<ChunkKey, ChunkCrateCache> entry : loadedChunks.entrySet()) {
             ChunkKey chunkKey = entry.getKey();
             ChunkCrateCache cache = entry.getValue();
+            for (CrateInventoryHolder holder : new ArrayList<>(cache.activeHolders.values())) {
+                Inventory inv = holder.getInventory();
+                if (inv != null) {
+                    new ArrayList<>(inv.getViewers()).forEach(HumanEntity::closeInventory);
+                }
+            }
             for (CrateInventoryHolder holder : cache.activeHolders.values()) {
                 snapshotHolder(cache, holder);
             }

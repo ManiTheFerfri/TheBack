@@ -1,6 +1,7 @@
 package com.theback.events;
 
 import com.theback.command.BackroomsEventCommand;
+import com.theback.config.TheBackConfig;
 import com.theback.cutscene.CutsceneEasing;
 import com.theback.flicker.LightState;
 import com.theback.level.BackroomsLevelId;
@@ -680,6 +681,63 @@ class WorldEventSchedulerTest {
         assertThrows(IllegalArgumentException.class, () ->
                 EventSounds.dispatchRandomLocation(players, EventSounds.INTERCOM_BASIC1, 25, -1, rng,
                         (idx, d) -> {}));
+    }
+
+    @Test
+    void customInitialDelayTicksAndApplyConfigClampOnlyIdleFreshLevels() {
+        FakeSchedulerAdapter adapter = new FakeSchedulerAdapter();
+        WorldEventScheduler custom = new WorldEventScheduler(adapter, new Random(1L), 2400);
+        assertEquals(2400, custom.getInitialDelayTicks());
+        for (BackroomsLevelId level : BackroomsLevelId.allBackroomsLevels()) {
+            assertEquals(2400, custom.getState(level).getDelay());
+        }
+
+        // Advance Level 0 by 1 tick so ticks > 0 (no longer fresh), and set Level 1 to active event.
+        adapter.setPlayers(BackroomsLevelId.LEVEL0, 21.0);
+        custom.tickLevel(BackroomsLevelId.LEVEL0);
+        assertEquals(1, custom.getState(BackroomsLevelId.LEVEL0).getTicks());
+        assertEquals(2399, custom.getState(BackroomsLevelId.LEVEL0).getDelay());
+
+        custom.triggerEvent(BackroomsLevelId.LEVEL1, "blackout");
+        custom.getState(BackroomsLevelId.LEVEL1).setDelay(2400);
+
+        // Apply config lowering initialDelayTicks to 600:
+        // fresh idle levels (ticks == 0 && activeEvent == null) clamp to 600;
+        // Level 0 (ticks == 1) and Level 1 (active event) stay untouched.
+        TheBackConfig cfg = new TheBackConfig(
+                new TheBackConfig.WorldConfig(300, "parallel-deterministic", 256, 10,
+                        new TheBackConfig.Level324Config(true, false)),
+                new TheBackConfig.GameplayConfig(false),
+                new TheBackConfig.ResourcePackConfig(false, false, "", "", "", "", "", "", "", "", "", ""),
+                new TheBackConfig.TransitionsConfig(false, false, false),
+                new TheBackConfig.EventsConfig(600, true),
+                new TheBackConfig.OverworldConfig(true),
+                new TheBackConfig.MechanicsConfig(true, true, 80, 6),
+                new TheBackConfig.EntitiesConfig(new TheBackConfig.SkinWalkerConfig(true, 2)),
+                new TheBackConfig.DiagnosticsConfig(false)
+        );
+        custom.applyConfig(cfg);
+        assertEquals(600, custom.getInitialDelayTicks());
+        assertEquals(2399, custom.getState(BackroomsLevelId.LEVEL0).getDelay());
+        assertEquals(2400, custom.getState(BackroomsLevelId.LEVEL1).getDelay());
+        assertEquals(600, custom.getState(BackroomsLevelId.LEVEL2).getDelay());
+        assertEquals(600, custom.getState(BackroomsLevelId.POOLROOMS).getDelay());
+        assertEquals(600, custom.getState(BackroomsLevelId.INFINITE_FIELD).getDelay());
+        assertEquals(600, custom.getState(BackroomsLevelId.LEVEL324).getDelay());
+
+        // Raising initialDelayTicks to 1200 does not bump already-lower delays upward.
+        TheBackConfig higherCfg = new TheBackConfig(
+                cfg.world(), cfg.gameplay(), cfg.resourcePack(), cfg.transitions(),
+                new TheBackConfig.EventsConfig(1200, true),
+                cfg.overworld(), cfg.mechanics(), cfg.entities(), cfg.diagnostics()
+        );
+        custom.applyConfig(higherCfg);
+        assertEquals(1200, custom.getInitialDelayTicks());
+        assertEquals(600, custom.getState(BackroomsLevelId.LEVEL2).getDelay());
+
+        // Negative initialDelayTicks must be rejected.
+        assertThrows(IllegalArgumentException.class, () -> new WorldEventState(-1));
+        assertThrows(IllegalArgumentException.class, () -> new WorldEventScheduler(adapter, new Random(1L), -1));
     }
 
     private static World fakeWorld(String namespace, String key, String name) {
