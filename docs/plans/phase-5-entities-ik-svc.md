@@ -21,7 +21,7 @@
 - Create: `theback-plugin/src/main/java/com/theback/entity/ik/BendReachingIKChain.java` (Walker pre-stretch along `upDirection`: `flatTargetDir = normalize(target - base + up*3)`, `newPos = base + flatTargetDir*2 + up*maxLength`)
 - Create: `theback-plugin/src/main/java/com/theback/entity/ik/ServerLimb.java` (4-tick parabolic step `t += 0.3`, `h(t) = -a*t^2 + (yOff + a)*t` with `a = 2.0`, adjacent leg lock `[i-2, i+2, i^1]`, teleport snap at `>= 5 * maxLength`, step sound callback!)
 - Create: `theback-plugin/src/main/java/com/theback/entity/ik/BoneTransformMath.java` (exact `MowzieGeoBone.moveTo` port: transforms world `from`/`to` into entity-local space via `-180 + bodyYaw` rotation `MowzieGeoBone.java:210-215`, then computes `Quaternionf.rotateTo((0,0,1), normalize(facing - to))` with identity guard `dot > 0.9999999f` and antiparallel `180°` guard `dot < -0.9999999f`!)
-- Create: `theback-plugin/src/main/java/com/theback/compat/svc/SvcBridge.java` (zero-SVC-dependency interface + `NoopSvcBridge` default + mutable `DelegatingSvcBridge` holder wrapping `AtomicReference<SvcBridge>` initialized to `NoopSvcBridge`: `boolean isAvailable()`, `double getSpeakingTime(UUID)`, `boolean isSpeaking(UUID)`, `void setMuted(UUID, boolean)`, `void playClipAt(UUID capturedPlayer, Location pos, boolean trueForm)`, `void stopChannel(UUID entityId)` — created BEFORE Task 5.2 so `SkinWalkerManager` & `VisibilityTracker` / `SpeakGoal` hold the delegating bridge cleanly and seamlessly switch to Task 5.5's live `SimpleVoiceChatPlugin` whenever `voicechat` enables!)
+- Create: `theback-plugin/src/main/java/com/theback/compat/svc/SvcBridge.java` (zero-SVC-dependency `public interface SvcBridge` with nested `final class NoopSvcBridge implements SvcBridge` default and nested `final class DelegatingSvcBridge implements SvcBridge` holder wrapping `AtomicReference<SvcBridge>` initialized to `new NoopSvcBridge()` — both implicitly `public static`, referenced as `SvcBridge.NoopSvcBridge` and `SvcBridge.DelegatingSvcBridge` so `com.theback.TheBackPlugin` can hold and instantiate `SvcBridge.DelegatingSvcBridge` across packages without adding a new `.java` file: `boolean isAvailable()`, `double getSpeakingTime(UUID)`, `boolean isSpeaking(UUID)`, `void setMuted(UUID, boolean)`, `void playClipAt(UUID capturedPlayer, Location pos, boolean trueForm)`, `void stopChannel(UUID entityId)` — created BEFORE Task 5.2 so `SkinWalkerManager` & `VisibilityTracker` / `SpeakGoal` hold the delegating bridge cleanly and seamlessly switch to Task 5.5's live `SimpleVoiceChatPlugin` whenever `voicechat` enables!)
 - Test: `theback-plugin/src/test/java/com/theback/entity/ik/FabrikIkTest.java`
 
 **Interfaces:**
@@ -248,7 +248,7 @@ git commit --no-verify -m "feat: implement Walker 26-ray wall-climbing physics, 
   - Uses **`api.fromServerLevel(bukkitWorld)`** (NEVER Fabric's internal `ServerLevelImpl`!) to open `LocationalAudioChannel` in `SpeakGoal` with `VoiceDsp.demonizeAndPitchDown` (`0.8×`) in `trueForm`!
   - Records `40 < frames < 200` clips up to `20`/player fixing upstream overwrite index bug!)
 - Create: `theback-plugin/src/main/java/com/theback/compat/svc/SvcBootstrap.java` (isolated static helper holding ALL `de.maxhenkel.voicechat.*` references — `BukkitVoicechatService.class` and `SimpleVoiceChatPlugin` — exposing `static SvcBridge register(TheBackPlugin plugin, VisibilityTracker visibilityTracker)` so `TheBackPlugin.onEnable()` NEVER class-loads `BukkitVoicechatService` when SVC is absent!)
-- Modify: `theback-plugin/src/main/java/com/theback/TheBackPlugin.java` (back `SvcBridge` with the mutable `DelegatingSvcBridge` / `AtomicReference<SvcBridge>` initialized to `NoopSvcBridge` passed into `SkinWalkerManager` & `VisibilityTracker`; in `onEnable()` call `SvcBootstrap.register(this, visibilityTracker)` if `Bukkit.getPluginManager().isPluginEnabled("voicechat")` is already `true`, **AND** register a `PluginEnableEvent` listener that updates the holder via `SvcBootstrap.register(this, visibilityTracker)` when `"voicechat".equals(e.getPlugin().getName())` — ensuring SVC attaches cleanly even if Phase 0 Spike 1 locks `plugin.yml` with `load: STARTUP`, where `TheBackPlugin.onEnable()` runs before `POSTWORLD` `voicechat` — with ZERO `de.maxhenkel.voicechat.*` imports in `TheBackPlugin`)
+- Modify: `theback-plugin/src/main/java/com/theback/TheBackPlugin.java` (back `SvcBridge` with the nested `SvcBridge.DelegatingSvcBridge` / `AtomicReference<SvcBridge>` initialized to `SvcBridge.NoopSvcBridge` passed into `SkinWalkerManager` & `VisibilityTracker`; in `onEnable()` call `SvcBootstrap.register(this, visibilityTracker)` if `Bukkit.getPluginManager().isPluginEnabled("voicechat")` is already `true`, **AND** register a `PluginEnableEvent` listener that updates the holder via `SvcBootstrap.register(this, visibilityTracker)` when `"voicechat".equals(e.getPlugin().getName())` — ensuring SVC attaches cleanly even if Phase 0 Spike 1 locks `plugin.yml` with `load: STARTUP`, where `TheBackPlugin.onEnable()` runs before `POSTWORLD` `voicechat` — with ZERO `de.maxhenkel.voicechat.*` imports in `TheBackPlugin`)
 - Test: `theback-plugin/src/test/java/com/theback/compat/svc/VoiceDspTest.java`
 
 **Interfaces:**
@@ -310,20 +310,26 @@ public static short[] resamplePitch(short[] input, float pitchRatio) {
 Exact Paper SVC registration (CRITICAL — keep `BukkitVoicechatService.class` and `SimpleVoiceChatPlugin` completely out of `TheBackPlugin.java` so the JVM never throws `NoClassDefFoundError` when Simple Voice Chat is absent, AND support late-enabling `POSTWORLD` `voicechat` when `TheBackPlugin` runs at `load: STARTUP`!):
 ```java
 // In SvcBridge.java (zero de.maxhenkel.voicechat.* imports!):
-final class DelegatingSvcBridge implements SvcBridge {
-    private final AtomicReference<SvcBridge> delegate = new AtomicReference<>(new NoopSvcBridge());
+public interface SvcBridge {
+    // ... interface methods + nested `final class NoopSvcBridge implements SvcBridge` ...
 
-    public void setDelegate(SvcBridge bridge) { delegate.set(Objects.requireNonNull(bridge)); }
-    @Override public boolean isAvailable() { return delegate.get().isAvailable(); }
-    @Override public double getSpeakingTime(UUID id) { return delegate.get().getSpeakingTime(id); }
-    @Override public boolean isSpeaking(UUID id) { return delegate.get().isSpeaking(id); }
-    @Override public void setMuted(UUID id, boolean muted) { delegate.get().setMuted(id, muted); }
-    @Override public void playClipAt(UUID captured, Location pos, boolean trueForm) { delegate.get().playClipAt(captured, pos, trueForm); }
-    @Override public void stopChannel(UUID entityId) { delegate.get().stopChannel(entityId); }
+    // Nested inside `public interface SvcBridge` (implicitly `public static`, matching `SvcBridge.NoopSvcBridge`),
+    // so `com.theback.TheBackPlugin` can hold and instantiate `SvcBridge.DelegatingSvcBridge` across packages.
+    final class DelegatingSvcBridge implements SvcBridge {
+        private final AtomicReference<SvcBridge> delegate = new AtomicReference<>(new NoopSvcBridge());
+
+        public void setDelegate(SvcBridge bridge) { delegate.set(Objects.requireNonNull(bridge)); }
+        @Override public boolean isAvailable() { return delegate.get().isAvailable(); }
+        @Override public double getSpeakingTime(UUID id) { return delegate.get().getSpeakingTime(id); }
+        @Override public boolean isSpeaking(UUID id) { return delegate.get().isSpeaking(id); }
+        @Override public void setMuted(UUID id, boolean muted) { delegate.get().setMuted(id, muted); }
+        @Override public void playClipAt(UUID captured, Location pos, boolean trueForm) { delegate.get().playClipAt(captured, pos, trueForm); }
+        @Override public void stopChannel(UUID entityId) { delegate.get().stopChannel(entityId); }
+    }
 }
 
 // In TheBackPlugin.onEnable() (ZERO de.maxhenkel.voicechat.* imports!):
-// `this.svcBridge` is a `DelegatingSvcBridge` (AtomicReference<SvcBridge> initialized to NoopSvcBridge)
+// `this.svcBridge` is a `SvcBridge.DelegatingSvcBridge` (AtomicReference<SvcBridge> initialized to SvcBridge.NoopSvcBridge)
 // shared with SkinWalkerManager / VisibilityTracker so they automatically see the live bridge on enable.
 if (Bukkit.getPluginManager().isPluginEnabled("voicechat")) {
     this.svcBridge.setDelegate(SvcBootstrap.register(this, visibilityTracker));
