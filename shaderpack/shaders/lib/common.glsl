@@ -1,3 +1,9 @@
+uniform float frameTimeCounter;
+uniform mat4 gbufferProjectionInverse;
+uniform mat4 gbufferModelViewInverse;
+uniform mat4 gbufferModelView;
+uniform vec3 cameraPosition;
+
 const float PI = 3.141592653589793;
 const vec3 cameraBobOffset = vec3(0.0);
 
@@ -67,6 +73,26 @@ vec3 viewToWorldSpace(vec3 viewPos) {
 vec3 safeNormalize(vec3 v) {
     float l2 = dot(v, v);
     return (l2 > 1e-8) ? (v * inversesqrt(l2)) : vec3(0.0, 0.0, 1.0);
+}
+
+vec3 slerpDir(vec3 a, vec3 b, float t) {
+    vec3 na = safeNormalize(a);
+    vec3 nb = safeNormalize(b);
+    float d = clamp(dot(na, nb), -1.0, 1.0);
+    if (d > 0.9995) {
+        return safeNormalize(mix(na, nb, t));
+    }
+    if (d < -0.999) {
+        return nb;
+    }
+    float theta = acos(d);
+    float sinTheta = sin(theta);
+    if (abs(sinTheta) < 1e-5) {
+        return safeNormalize(mix(na, nb, t));
+    }
+    float w0 = sin((1.0 - t) * theta) / sinTheta;
+    float w1 = sin(t * theta) / sinTheta;
+    return safeNormalize(na * w0 + nb * w1);
 }
 
 vec3 viewToWorldSpaceDirection(vec3 dirVS) {

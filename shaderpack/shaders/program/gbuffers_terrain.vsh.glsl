@@ -1,5 +1,19 @@
 #include "/lib/common.glsl"
 
+in vec3 vaPosition;
+in vec4 vaColor;
+in vec2 vaUV0;
+in ivec2 vaUV2;
+in vec3 vaNormal;
+in vec4 at_tangent;
+in vec2 mc_midTexCoord;
+in ivec2 mc_Entity;
+
+uniform vec3 chunkOffset;
+uniform mat3 normalMatrix;
+uniform mat4 modelViewMatrix;
+uniform mat4 projectionMatrix;
+
 out vec2 vUV0;
 out vec2 vLmCoord;
 out vec2 vLightLevels;
@@ -47,7 +61,7 @@ void main() {
 
     vNormalVS = N;
     vTangentVS = T;
-    vBlockId = int(mc_Entity.x + 0.5);
+    vBlockId = mc_Entity.x;
 
     gl_Position = projectionMatrix * modelViewMatrix * vec4(playerPos, 1.0);
 }

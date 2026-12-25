@@ -4,6 +4,15 @@
 #include "/lib/shadows.glsl"
 #include "/lib/water_ssr.glsl"
 
+uniform int worldDay;
+uniform int worldTime;
+uniform sampler2D colortex1;
+uniform sampler2D colortex2;
+uniform sampler2D colortex4;
+uniform sampler2D colortex6;
+uniform sampler2D colortex7;
+uniform sampler2D depthtex1;
+
 in vec2 vUV;
 
 /* RENDERTARGETS: 0 */
@@ -20,9 +29,10 @@ void main() {
         return;
     }
 
-    // 3. Read water / translucency buffer
+    // 3. Read water buffer (premultiplied Porter-Duff Over on cleared RGBA16F)
     vec4 waterBuf = texture(colortex6, vUV);
-    bool isWater = waterBuf.a > 0.0;
+    bool isWater = waterBuf.a > 0.001;
+    vec3 waterStraightRgb = waterBuf.rgb / max(waterBuf.a, 1e-4);
     vec4 waterOverlay = vec4(0.0);
 
     WorldDayState ws = decodeWorldDay(worldDay, worldTime);
@@ -50,17 +60,18 @@ void main() {
         waterOverlay = vec4(clamp(finalWaterRgb, 0.0, 1.0), 1.0);
     // 6. L324 dark water
     } else if (levelId == 6 && isWater) {
-        waterOverlay = vec4(waterBuf.rgb * 0.2, waterBuf.a * 0.2);
+        waterOverlay = vec4(waterStraightRgb * 0.2, waterBuf.a * 0.2);
     } else if (isWater) {
-        waterOverlay = waterBuf;
+        waterOverlay = vec4(waterStraightRgb, waterBuf.a);
     }
 
     // 7. Composite waterOverlay onto sceneCol
     sceneCol = mix(sceneCol, clamp(waterOverlay.rgb, 0.0, 1.0), clamp(waterOverlay.a, 0.0, 1.0));
 
-    // 8. Non-water translucency AFTER waterOverlay
-    if (waterBuf.a < 0.0) {
-        sceneCol = mix(sceneCol, waterBuf.rgb, -waterBuf.a);
+    // 8. Non-water translucency + foreground weather (premultiplied Porter-Duff Over) AFTER waterOverlay
+    vec4 transBuf = texture(colortex7, vUV);
+    if (transBuf.a > 0.001) {
+        sceneCol = sceneCol * (1.0 - clamp(transBuf.a, 0.0, 1.0)) + transBuf.rgb;
     }
 
     // 9. Final clamped output

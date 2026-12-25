@@ -4,6 +4,20 @@
 #include "/lib/shadows.glsl"
 #include "/lib/voxel_lights.glsl"
 
+in vec3 vaPosition;
+in vec2 vaUV0;
+in ivec2 mc_Entity;
+#ifdef GL43_CINEMA
+in vec4 at_midBlock;
+uniform int renderStage;
+#endif
+
+uniform vec3 chunkOffset;
+uniform mat4 modelViewMatrix;
+uniform mat4 projectionMatrix;
+uniform int worldDay;
+uniform int worldTime;
+
 out vec3 vWorldPos;
 flat out int vBlockId;
 out vec2 vUV0;
@@ -11,7 +25,7 @@ out vec2 vUV0;
 void main() {
     vec3 feetPos = vaPosition + chunkOffset;
     vWorldPos = feetPos + cameraPosition;
-    vBlockId = int(mc_Entity.x + 0.5);
+    vBlockId = mc_Entity.x;
     vUV0 = vaUV0;
 
     #ifdef GL43_CINEMA

@@ -1,5 +1,17 @@
 #include "/lib/common.glsl"
 
+in vec3 vaPosition;
+in vec4 vaColor;
+in vec2 vaUV0;
+in ivec2 vaUV2;
+in vec3 vaNormal;
+in vec4 at_tangent;
+
+uniform mat3 normalMatrix;
+uniform mat4 modelViewMatrix;
+uniform mat4 projectionMatrix;
+uniform mat4 textureMatrix;
+
 out vec2 vUV0;
 out vec2 vLmCoord;
 out vec2 vLightLevels;
@@ -10,7 +22,7 @@ flat out float vHasTangent;
 flat out float vTangentSign;
 
 void main() {
-    vUV0 = vaUV0;
+    vUV0 = (textureMatrix * vec4(vaUV0, 0.0, 1.0)).xy;
     vLightLevels = clamp(floor(vec2(vaUV2) / 16.0), 0.0, 15.0);
     vLmCoord = (vLightLevels + 0.5) / 16.0;
     vColor = vaColor;

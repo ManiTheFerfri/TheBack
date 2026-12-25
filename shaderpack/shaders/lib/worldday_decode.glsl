@@ -1,5 +1,8 @@
 #include "/lib/config_generated.glsl"
 
+uniform int heldItemId;
+uniform int heldItemId2;
+
 struct WorldDayState {
     float warpAngle;        // [0 .. 0.03141592] (0.0 when isCutscene || overlayState == 6)
     float staticProgress;   // [0.0 .. 1.0] (nonzero ONLY when !isCutscene && overlayState == 6)

@@ -1,11 +1,14 @@
 package com.theback.config;
 
+import com.theback.shader.WorldDayShaderChannel;
 import org.bukkit.configuration.file.FileConfiguration;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
 /**
@@ -16,6 +19,7 @@ public record TheBackConfig(
         WorldConfig world,
         GameplayConfig gameplay,
         ResourcePackConfig resourcePack,
+        ShaderConfig shader,
         TransitionsConfig transitions,
         EventsConfig events,
         OverworldConfig overworld,
@@ -25,18 +29,50 @@ public record TheBackConfig(
 ) {
     // source-replay is permitted here for ParitySnapshotTest / config unit tests; TheBackPlugin rejects it at live startup.
     public static final Set<String> VALID_RNG_MODES = Set.of("parallel-deterministic", "source-replay");
+    public static final String DEFAULT_WORLD_DAY_CROSS_VERSION = WorldDayShaderChannel.MODE_NATIVE_WORLDDAY;
+    public static final Set<String> VALID_WORLD_DAY_CROSS_VERSION_MODES = Set.of(
+            WorldDayShaderChannel.MODE_NATIVE_WORLDDAY,
+            WorldDayShaderChannel.MODE_FALLBACK_WORLDTIME_NON_SUNLIT
+    );
+    private static final Logger LOGGER = Logger.getLogger(TheBackConfig.class.getName());
     private static final Pattern SHA1_HEX_PATTERN = Pattern.compile("^[0-9a-fA-F]{40}$");
 
     public TheBackConfig {
         Objects.requireNonNull(world, "world");
         Objects.requireNonNull(gameplay, "gameplay");
         Objects.requireNonNull(resourcePack, "resourcePack");
+        Objects.requireNonNull(shader, "shader");
         Objects.requireNonNull(transitions, "transitions");
         Objects.requireNonNull(events, "events");
         Objects.requireNonNull(overworld, "overworld");
         Objects.requireNonNull(mechanics, "mechanics");
         Objects.requireNonNull(entities, "entities");
         Objects.requireNonNull(diagnostics, "diagnostics");
+    }
+
+    public TheBackConfig(
+            WorldConfig world,
+            GameplayConfig gameplay,
+            ResourcePackConfig resourcePack,
+            TransitionsConfig transitions,
+            EventsConfig events,
+            OverworldConfig overworld,
+            MechanicsConfig mechanics,
+            EntitiesConfig entities,
+            DiagnosticsConfig diagnostics
+    ) {
+        this(
+                world,
+                gameplay,
+                resourcePack,
+                new ShaderConfig(DEFAULT_WORLD_DAY_CROSS_VERSION),
+                transitions,
+                events,
+                overworld,
+                mechanics,
+                entities,
+                diagnostics
+        );
     }
 
     public record Level324Config(
@@ -112,6 +148,25 @@ public record TheBackConfig(
         }
     }
 
+    public record ShaderConfig(String worldDayCrossVersion) {
+        public ShaderConfig {
+            worldDayCrossVersion = normalizeWorldDayCrossVersion(worldDayCrossVersion, null);
+        }
+    }
+
+    private static String normalizeWorldDayCrossVersion(String raw, Logger logger) {
+        String candidate = raw == null ? "" : raw.trim().toUpperCase(Locale.ROOT);
+        if (VALID_WORLD_DAY_CROSS_VERSION_MODES.contains(candidate)) {
+            return candidate;
+        }
+        if (logger != null) {
+            logger.warning("Invalid shader.world-day-cross-version '" + raw
+                    + "'; expected one of " + VALID_WORLD_DAY_CROSS_VERSION_MODES
+                    + ". Defaulting to '" + DEFAULT_WORLD_DAY_CROSS_VERSION + "'.");
+        }
+        return DEFAULT_WORLD_DAY_CROSS_VERSION;
+    }
+
     public record TransitionsConfig(
             boolean partyMode,
             boolean enableLevel1ToLevel324,
@@ -178,6 +233,10 @@ public record TheBackConfig(
     }
 
     public static TheBackConfig load(FileConfiguration cfg) {
+        return load(cfg, LOGGER);
+    }
+
+    public static TheBackConfig load(FileConfiguration cfg, Logger logger) {
         Objects.requireNonNull(cfg, "cfg");
 
         WorldConfig world = new WorldConfig(
@@ -209,6 +268,11 @@ public record TheBackConfig(
                 cfg.getString("resource-pack.bettermodel-legacy-url", ""),
                 cfg.getString("resource-pack.bettermodel-legacy-sha1", "")
         );
+
+        ShaderConfig shader = new ShaderConfig(normalizeWorldDayCrossVersion(
+                cfg.getString("shader.world-day-cross-version", DEFAULT_WORLD_DAY_CROSS_VERSION),
+                logger
+        ));
 
         TransitionsConfig transitions = new TransitionsConfig(
                 cfg.getBoolean("transitions.party-mode", false),
@@ -247,6 +311,7 @@ public record TheBackConfig(
                 world,
                 gameplay,
                 resourcePack,
+                shader,
                 transitions,
                 events,
                 overworld,
@@ -261,7 +326,15 @@ public record TheBackConfig(
      * keeps its original boot value and is reported in {@link ReloadResult#restartRequiredWarnings()}.
      */
     public ReloadResult reload(FileConfiguration cfg) {
-        TheBackConfig parsed = load(cfg);
+        return reload(cfg, LOGGER);
+    }
+
+    /**
+     * Hot-reloads all sections except boot-only {@code world.*}, routing validation fallback
+     * warnings to {@code logger}.
+     */
+    public ReloadResult reload(FileConfiguration cfg, Logger logger) {
+        TheBackConfig parsed = load(cfg, logger);
         List<String> warnings = new ArrayList<>();
 
         WorldConfig prevWorld = this.world;
@@ -296,6 +369,7 @@ public record TheBackConfig(
                 prevWorld,
                 parsed.gameplay,
                 parsed.resourcePack,
+                parsed.shader,
                 parsed.transitions,
                 parsed.events,
                 parsed.overworld,

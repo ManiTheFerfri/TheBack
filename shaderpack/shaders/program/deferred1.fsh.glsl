@@ -4,7 +4,19 @@
 #include "/lib/shadows.glsl"
 #include "/lib/voxel_lights.glsl"
 #include "/lib/dda_voxel.glsl"
+
+uniform sampler2D depthtex0;
+
 #include "/lib/flashlight.glsl"
+
+uniform int worldDay;
+uniform int worldTime;
+uniform sampler2D colortex0;
+uniform sampler2D colortex1;
+uniform sampler2D colortex2;
+uniform sampler2D colortex3;
+uniform sampler2D colortex4;
+uniform sampler2D colortex5;
 
 in vec2 vUV;
 

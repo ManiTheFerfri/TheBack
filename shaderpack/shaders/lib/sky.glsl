@@ -1,6 +1,12 @@
 // Poolrooms 6-phase procedural sky, clouds, sun disc/halo, and stars.
 // Ported from upstream PoolroomsDayCycle.java & include/sky.glsl with Iris sunPosition alignment.
 
+uniform vec3 sunPosition;
+uniform vec3 shadowLightPosition;
+uniform sampler2D puddleNoiseTex;
+uniform sampler2D clouds2Tex;
+uniform sampler2D starsTex;
+
 const vec3 POOL_SKY_COLOR  = vec3(0.42, 0.85, 1.1);
 const vec3 POOL_SKY_COLOR2 = vec3(1.0, 0.8, 0.2);
 

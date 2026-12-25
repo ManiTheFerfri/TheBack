@@ -1,3 +1,5 @@
+uniform sampler2D colortex0;
+
 in vec2 vUV;
 
 /* RENDERTARGETS: 0 */

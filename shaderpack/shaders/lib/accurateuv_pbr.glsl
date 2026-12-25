@@ -4,6 +4,10 @@
 #define POM_STEPS 75 // [0 32 75]
 #define CRATE_FALLBACK 0 // [0 1]
 
+uniform sampler2D gtexture;
+uniform sampler2D normals;
+uniform sampler2D specular;
+
 struct PbrSpec {
     bool  valid;
     bool  enableHeight;

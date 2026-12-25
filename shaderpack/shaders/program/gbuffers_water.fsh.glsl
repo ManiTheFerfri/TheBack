@@ -1,9 +1,12 @@
+uniform sampler2D gtexture;
+
 in vec2 vUV0;
 in vec4 vColor;
 flat in int vBlockId;
 
-/* RENDERTARGETS: 6 */
+/* RENDERTARGETS: 6,7 */
 layout(location = 0) out vec4 fragColortex6;
+layout(location = 1) out vec4 fragColortex7;
 
 void main() {
     vec4 vanillaWater = texture(gtexture, vUV0) * vColor;
@@ -11,5 +14,11 @@ void main() {
         discard;
     }
 
-    fragColortex6 = vec4(vanillaWater.rgb, vBlockId == 207 ? vanillaWater.a : -vanillaWater.a);
+    if (vBlockId == 207) {
+        fragColortex6 = vanillaWater;
+        fragColortex7 = vec4(0.0);
+    } else {
+        fragColortex6 = vec4(0.0);
+        fragColortex7 = vanillaWater;
+    }
 }

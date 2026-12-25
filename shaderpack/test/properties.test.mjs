@@ -110,8 +110,28 @@ test('shaders.properties satisfies Iris GL43 contracts, resource limits, and cre
   // Per-buffer blending
   for (const buf of [1, 2, 3, 4, 5]) {
     assert.equal(props.get(`blend.gbuffers_entities.colortex${buf}`), 'off');
+    assert.equal(props.get(`blend.gbuffers_hand.colortex${buf}`), 'off');
   }
-  assert.equal(props.get('blend.gbuffers_water.colortex6'), 'off');
+  for (const buf of [1, 2, 3, 5]) {
+    assert.equal(props.get(`blend.gbuffers_beaconbeam.colortex${buf}`), 'off');
+  }
+  assert.equal(
+    props.get('blend.gbuffers_water.colortex6'),
+    'SRC_ALPHA ONE_MINUS_SRC_ALPHA ONE ONE_MINUS_SRC_ALPHA'
+  );
+  assert.equal(
+    props.get('blend.gbuffers_water.colortex7'),
+    'SRC_ALPHA ONE_MINUS_SRC_ALPHA ONE ONE_MINUS_SRC_ALPHA'
+  );
+  assert.equal(
+    props.get('blend.gbuffers_weather.colortex7'),
+    'SRC_ALPHA ONE_MINUS_SRC_ALPHA ONE ONE_MINUS_SRC_ALPHA'
+  );
+
+  // Buffer format / clear contract includes colortex7
+  const buffersText = readText('lib/buffers.glsl');
+  assert.match(buffersText, /const int colortex7Format = RGBA16F;/);
+  assert.match(buffersText, /const bool colortex7Clear = true;/);
 
   // Scalar flags
   assert.equal(props.get('shadow.culling'), 'reversed');

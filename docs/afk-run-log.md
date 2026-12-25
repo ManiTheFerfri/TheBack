@@ -431,6 +431,20 @@
 - **Stage 3 Review Fixes (`0 BLOCKER, 1 MAJOR, 4 MINOR`):** Added `projectedCoords.w <= 1e-5` and NaN-safe OOB/caller guards in `waterRayMarch`/`getWaterReflection`; switched `lib/sky.glsl` cloud fetches to `textureLod(..., 0.0)`; added `else if (isWater) { waterOverlay = waterBuf; }` fallback for non-Poolrooms/non-L324 water; aligned `shadow.vsh.glsl` `distortShadowPos` guard with `deferred1.fsh.glsl` (`USE_WORLDTIME_FALLBACK == 0`). Verified `THEBACK_STAGE_` grep == `0` matches in `shaderpack/shaders/`.
 - **Verification Gate:** `node shaderpack/build-shaders.mjs` (`Cinema-GL43=3751543 B`, `Compat-GL41=3750928 B`), `node --test shaderpack/test/properties.test.mjs` (`6/6` pass), `pwsh -File tools/glsl-matrix-check.ps1` (`GLSL_MATRIX_PASS: 282 shader variants compiled with 0 errors, 0 warnings`), `LEGACY_COUNT=0`.
 
+### PR #10 CodeRabbit Review Fixes (`6510167514`)
+- **Review:** `2 Major`, `6 Minor` inline + `8 Minor` additional + `1 Minor` architecture note (verified empirically against `iris-fabric-1.10.8+mc1.21.11.jar` via `javap`).
+- **Fixes Applied:**
+  - **MAJOR #1 (`5056972780`) & #2 (`5056972783`):** Stripped ALL `uniform`, `in`, and `const int MC_RENDER_STAGE_*` declarations from `tools/glsl-iris-preamble.glsl` (keeping only genuine Iris `StandardMacros` `#define`s, fixing `MC_RENDER_STAGE_TERRAIN_SOLID = 8`), and added explicit Core-profile `uniform`/`sampler`/`in` declarations across all shipped GLSL sources (`in ivec2 vaUV2`, `in ivec2 mc_Entity`, `in vec4 at_midBlock`, `SodiumCoreTransformer` matrices, fullscreen `vaPosition`/`vaUV0`).
+  - **Inline #4 (`5056972763`), #8 (`5056972777`) & Additional #1/#2/#3/#5/#6:** Added `colortex7` (`RGBA16F`, `Clear=true`) separating water (`colortex6`) from non-water translucency & foreground weather (`colortex7`) with `SRC_ALPHA ONE_MINUS_SRC_ALPHA ONE ONE_MINUS_SRC_ALPHA` blending (unpremultiplying water RGB in `composite.fsh` and compositing `colortex7` after `waterOverlay`); added `PASSTHROUGH_COLOR_ONLY` (`gbuffers_armor_glint.fsh`, `gbuffers_clouds.fsh`), `PASSTHROUGH_WEATHER_ONLY` (`gbuffers_weather.fsh`), UV-less `gbuffers_clouds` (`PASSTHROUGH_USE_TEXTURE 0`), and `off` blends for `gbuffers_beaconbeam.colortex{1,2,3,5}` and `gbuffers_hand.colortex{1,2,3,4,5}`.
+  - **Inline #7 (`5056972775`) & Additional #4:** Applied `textureMatrix` to `vaUV0` for `gbuffers_armor_glint` (`PASSTHROUGH_USE_TEXTURE_MATRIX 1`) and `gbuffers_entities`.
+  - **Inline #3 (`5056972757`, empirical pushback):** Kept fixed `2.0 / resolution` line width in `gbuffers_line` and documented why (Iris 1.10.8 binds `LineWidth` as `iris_LineWidth`, `TransformPatcher` rejects `iris_` prefixes, `VanillaCoreTransformer` does not expose `vaLineWidth`, no `lineWidth` uniform exists).
+  - **Inline #5 (`5056972765`):** Added slab AABB ray clipping against `[-64,-32,-64]..[64,32,64]` in `lib/dda_voxel.glsl` before DDA traversal.
+  - **Inline #6 (`5056972769`):** Changed post-loop return in `waterRayMarch` (`lib/water_ssr.glsl`) to `vec2(-1.0)`.
+  - **Additional #7:** Added `slerpDir` to `lib/common.glsl` and wired into `program/begin.csh.glsl` and `lib/flashlight.glsl`.
+  - **Additional #8:** Replaced `process.exit(1)` with `process.exitCode = 1; return;` in `tools/glsl-matrix-check.mjs` so `finally` cleans up `tempRoot`.
+  - **Arch #1 (`worldDayCrossVersion`):** Added hot-reloadable `shader.world-day-cross-version` to `config.yml`, `TheBackConfig`, and `TheBackPlugin` (`onEnable()` + `reloadActiveConfig()` calling `setCrossVersionMode`), with unit tests in `CarrierRegistryTest`.
+- **Post-fix Verification Gate:** `node shaderpack/build-shaders.mjs` (`Cinema-GL43=3753593 B`, `Compat-GL41=3752986 B`), `node --test shaderpack/test/properties.test.mjs` (`6/6` pass), `pwsh -File tools/glsl-matrix-check.ps1` (`GLSL_MATRIX_PASS: 282 shader variants compiled with 0 errors, 0 warnings`), `LEGACY_COUNT=0`, `THEBACK_STAGE_COUNT=0`, `PREAMBLE_UNIFORM_COUNT=0`, `PREAMBLE_IN_COUNT=0`, `INCLUDED_VERSION_COUNT=0`, Gradle `test shadowJar verifyJarBudget` (`BUILD SUCCESSFUL in 31s`, jar `2.314 MB < 5 MB`).
+
 ---
 
 ---

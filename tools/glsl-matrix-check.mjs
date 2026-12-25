@@ -383,7 +383,8 @@ function main() {
         console.error(f);
         console.error('---');
       }
-      process.exit(1);
+      process.exitCode = 1;
+      return;
     }
 
     console.log(`GLSL_MATRIX_PASS: ${totalCompiled} shader variants compiled with 0 errors, 0 warnings`);

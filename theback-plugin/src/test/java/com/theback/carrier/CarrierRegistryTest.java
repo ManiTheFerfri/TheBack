@@ -499,6 +499,7 @@ class CarrierRegistryTest {
         assertFalse(cfg.gameplay().stuckInTheBackrooms());
         assertTrue(cfg.overworld().noteBlockCarrierGuard());
         assertEquals(2, cfg.entities().skinWalker().requireMinPlayers());
+        assertEquals("NATIVE_WORLDDAY", cfg.shader().worldDayCrossVersion());
 
         // Invalid enum / range fails closed
         YamlConfiguration badRng = YamlConfiguration.loadConfiguration(
@@ -545,6 +546,78 @@ class CarrierRegistryTest {
         assertEquals(2, result.restartRequiredWarnings().size());
         assertTrue(result.restartRequiredWarnings().stream().anyMatch(w -> w.contains("world.exit-spawn-radius")));
         assertTrue(result.restartRequiredWarnings().stream().anyMatch(w -> w.contains("world.rng-mode")));
+    }
+
+    @Test
+    void shaderWorldDayCrossVersionLoadsReloadsAndFallsBackWithWarning() throws Exception {
+        YamlConfiguration baseYaml;
+        try (InputStream in = getClass().getResourceAsStream("/config.yml")) {
+            assertNotNull(in);
+            baseYaml = YamlConfiguration.loadConfiguration(new InputStreamReader(in, StandardCharsets.UTF_8));
+        }
+
+        List<String> warnings = new java.util.ArrayList<>();
+        java.util.logging.Logger testLogger = java.util.logging.Logger.getLogger("theback.test.shaderConfig");
+        testLogger.setUseParentHandlers(false);
+        java.util.logging.Handler capture = new java.util.logging.Handler() {
+            @Override
+            public void publish(java.util.logging.LogRecord record) {
+                if (record.getLevel().intValue() >= java.util.logging.Level.WARNING.intValue()) {
+                    warnings.add(record.getMessage());
+                }
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        testLogger.addHandler(capture);
+        try {
+            // Default config loads NATIVE_WORLDDAY with no warnings
+            TheBackConfig defaultCfg = TheBackConfig.load(baseYaml, testLogger);
+            assertEquals("NATIVE_WORLDDAY", defaultCfg.shader().worldDayCrossVersion());
+            assertTrue(warnings.isEmpty(), "Expected no warnings for default config, got: " + warnings);
+
+            // Explicit FALLBACK_WORLDTIME_NON_SUNLIT loads and persists across reload (hot-reloadable)
+            YamlConfiguration fallbackYaml = YamlConfiguration.loadConfiguration(
+                    new java.io.StringReader(baseYaml.saveToString()));
+            fallbackYaml.set("shader.world-day-cross-version", "  fallback_worldtime_non_sunlit  ");
+            TheBackConfig fallbackCfg = TheBackConfig.load(fallbackYaml, testLogger);
+            assertEquals("FALLBACK_WORLDTIME_NON_SUNLIT", fallbackCfg.shader().worldDayCrossVersion());
+            assertTrue(warnings.isEmpty(), "Expected no warnings for valid normalized mode, got: " + warnings);
+
+            ReloadResult reloadFallback = defaultCfg.reload(fallbackYaml, testLogger);
+            assertEquals("FALLBACK_WORLDTIME_NON_SUNLIT", reloadFallback.config().shader().worldDayCrossVersion());
+            assertTrue(reloadFallback.restartRequiredWarnings().isEmpty());
+            assertTrue(warnings.isEmpty());
+
+            // Persists across subsequent reload when unchanged
+            ReloadResult reloadAgain = reloadFallback.config().reload(fallbackYaml, testLogger);
+            assertEquals("FALLBACK_WORLDTIME_NON_SUNLIT", reloadAgain.config().shader().worldDayCrossVersion());
+            assertTrue(reloadAgain.restartRequiredWarnings().isEmpty());
+
+            // Invalid value warns and defaults safely to NATIVE_WORLDDAY on load and reload
+            YamlConfiguration invalidYaml = YamlConfiguration.loadConfiguration(
+                    new java.io.StringReader(baseYaml.saveToString()));
+            invalidYaml.set("shader.world-day-cross-version", "BOGUS_MODE");
+            TheBackConfig invalidLoaded = TheBackConfig.load(invalidYaml, testLogger);
+            assertEquals("NATIVE_WORLDDAY", invalidLoaded.shader().worldDayCrossVersion());
+            assertEquals(1, warnings.size());
+            assertTrue(warnings.get(0).contains("BOGUS_MODE"));
+            assertTrue(warnings.get(0).contains("NATIVE_WORLDDAY"));
+
+            warnings.clear();
+            invalidYaml.set("shader.world-day-cross-version", "   ");
+            ReloadResult invalidReloaded = fallbackCfg.reload(invalidYaml, testLogger);
+            assertEquals("NATIVE_WORLDDAY", invalidReloaded.config().shader().worldDayCrossVersion());
+            assertTrue(invalidReloaded.restartRequiredWarnings().isEmpty());
+            assertEquals(1, warnings.size());
+            assertTrue(warnings.get(0).contains("shader.world-day-cross-version"));
+        } finally {
+            testLogger.removeHandler(capture);
+        }
     }
 
     @Test

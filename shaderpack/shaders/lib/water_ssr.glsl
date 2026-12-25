@@ -4,6 +4,13 @@
 
 #define SSR_STEPS 175 // [48 90 100 175]
 
+uniform mat4 gbufferProjection;
+uniform sampler2D depthtex0;
+uniform sampler2D colortex0;
+uniform sampler2D waterNoiseTex;
+uniform sampler2D waterNormalTex;
+uniform sampler2D causticsTex;
+
 const float WATER_RAY_STEP = 0.04;
 const float WATER_REFLECTIVITY = 0.6;
 const float WATER_REFRACTION_MULT = 0.02;
@@ -38,7 +45,7 @@ vec2 waterRayMarch(vec3 dir, vec3 origin) {
         }
     }
 
-    return projectedCoords.xy;
+    return vec2(-1.0);
 }
 
 vec4 getWaterReflection(vec4 fragColor, vec3 normalVS, float depth, vec2 uv, vec3 viewPos, float jitterMult) {

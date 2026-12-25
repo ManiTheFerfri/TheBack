@@ -2,6 +2,11 @@
 #include "/lib/worldday_decode.glsl"
 #include "/lib/sky.glsl"
 
+uniform int worldDay;
+uniform int worldTime;
+uniform float viewWidth;
+uniform float viewHeight;
+
 in vec4 vColor;
 
 /* RENDERTARGETS: 0,2,5 */

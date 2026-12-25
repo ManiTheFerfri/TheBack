@@ -3,6 +3,12 @@
 #include "/lib/accurateuv_pbr.glsl"
 #include "/lib/sky.glsl"
 
+uniform int worldDay;
+uniform int worldTime;
+uniform float viewWidth;
+uniform float viewHeight;
+uniform sampler2D lightmap;
+
 in vec2 vUV0;
 in vec2 vLmCoord;
 in vec2 vLightLevels;

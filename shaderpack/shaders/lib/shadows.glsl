@@ -7,6 +7,11 @@ vec3 distortShadowPos(vec3 clipPos) {
 }
 
 #ifndef THEBACK_SHADOW_VSH
+uniform sampler2D rnoiseTex;
+uniform sampler2D shadowtex0;
+uniform mat4 shadowModelView;
+uniform mat4 shadowProjection;
+
 const int POOLROOMS_SHADOW_SAMPLES = 3;
 const float POOLROOMS_SHADOW_STRENGTH = 0.5;
 

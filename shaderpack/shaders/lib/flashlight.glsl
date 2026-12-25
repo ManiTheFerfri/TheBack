@@ -1,6 +1,14 @@
 // Exact Veil point/area lighting math and dual-cone Half-Lambert flashlight.
 #define FLASHLIGHT_ENHANCEMENTS 0 // [0 1]
 
+#ifndef GL43_CINEMA
+uniform mat4 gbufferPreviousModelView;
+uniform float frameTime;
+#endif
+#if FLASHLIGHT_ENHANCEMENTS == 1
+uniform mat4 gbufferProjection;
+#endif
+
 const float MINECRAFT_AMBIENT_LIGHT = 0.4;
 
 float attenuateNoCusp(float dist, float radius) {
@@ -128,7 +136,7 @@ vec3 evalFlashlight(vec3 albedo, vec3 normalVS, vec3 viewPos, vec3 relShadedPos,
     #else
     vec3 prevFwd = safeNormalize(transpose(mat3(gbufferPreviousModelView)) * vec3(0.0, 0.0, -1.0));
     float alpha = clamp(0.7 * max(frameTime, 0.0001) * 20.0, 0.0, 1.0);
-    vec3 flashDir = (dot(prevFwd, camFwd) < -0.999) ? camFwd : safeNormalize(mix(prevFwd, camFwd, alpha));
+    vec3 flashDir = slerpDir(prevFwd, camFwd, alpha);
     #endif
 
     vec3 flashRelPos = fract(cameraPosition);

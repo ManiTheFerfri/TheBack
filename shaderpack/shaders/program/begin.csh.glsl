@@ -4,6 +4,10 @@ layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
 #include "/lib/worldday_decode.glsl"
 #include "/lib/voxel_lights.glsl"
 
+uniform float frameTime;
+uniform int worldDay;
+uniform int worldTime;
+
 void main() {
     emitterCount = 0u;
     shadowPassRan = 0u;
@@ -22,11 +26,7 @@ void main() {
         laggedFlashlightDir = vec4(camFwd, 1.0);
     } else {
         vec3 prevDir = safeNormalize(laggedFlashlightDir.xyz);
-        if (dot(prevDir, camFwd) < -0.999) {
-            laggedFlashlightDir.xyz = camFwd;
-        } else {
-            float alpha = clamp(0.7 * max(frameTime, 0.0001) * 20.0, 0.0, 1.0);
-            laggedFlashlightDir.xyz = safeNormalize(mix(prevDir, camFwd, alpha));
-        }
+        float alpha = clamp(0.7 * max(frameTime, 0.0001) * 20.0, 0.0, 1.0);
+        laggedFlashlightDir.xyz = slerpDir(prevDir, camFwd, alpha);
     }
 }

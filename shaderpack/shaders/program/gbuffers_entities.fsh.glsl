@@ -1,5 +1,11 @@
 #include "/lib/common.glsl"
 
+uniform sampler2D gtexture;
+uniform sampler2D normals;
+uniform sampler2D specular;
+uniform sampler2D lightmap;
+uniform vec4 entityColor;
+
 in vec2 vUV0;
 in vec2 vLmCoord;
 in vec2 vLightLevels;

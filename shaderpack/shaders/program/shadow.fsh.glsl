@@ -1,6 +1,10 @@
 #include "/lib/consts.glsl"
 #include "/lib/worldday_decode.glsl"
 
+uniform int worldDay;
+uniform int worldTime;
+uniform sampler2D gtexture;
+
 in vec3 vWorldPos;
 flat in int vBlockId;
 in vec2 vUV0;

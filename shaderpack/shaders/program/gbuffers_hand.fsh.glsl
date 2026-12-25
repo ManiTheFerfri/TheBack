@@ -2,6 +2,9 @@
 
 #include "/lib/common.glsl"
 
+uniform sampler2D gtexture;
+uniform sampler2D lightmap;
+
 in vec2 vUV0;
 in vec2 vLmCoord;
 in vec2 vLightLevels;
