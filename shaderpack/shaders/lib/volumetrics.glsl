@@ -18,11 +18,6 @@ float dither(vec2 uv, vec2 screenSize, float mult) {
     return ditherMap[ix][iy] / 16.0 - 0.5;
 }
 
-vec3 applyDistanceFog(vec3 color, float dist, float startDist, float endDist, vec3 fogCol) {
-    float fogFactor = smoothstep(startDist, endDist, dist);
-    return mix(color, fogCol, fogFactor);
-}
-
 #ifndef THEBACK_SHADOW_VSH
 vec3 applyPoolroomsShafts(vec3 color, vec2 uv, vec3 playerPos, float sunsetTimer) {
 #if VOLUMETRIC_LIGHT == 1
@@ -37,7 +32,7 @@ vec3 applyPoolroomsShafts(vec3 color, vec2 uv, vec3 playerPos, float sunsetTimer
 
     float dist = 0.0;
     float brightness = 0.0;
-    for (int i = 0; i < 150; i++) {
+    for (int i = 0; i <= 150; i++) {
         if (dist > maxDist) {
             break;
         }

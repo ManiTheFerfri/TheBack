@@ -1,6 +1,7 @@
 // Double-buffered SSBO boid birds (GL 4.3 Cinema) & procedural sky-flock silhouettes (GL 4.1 Compat).
 
 #ifdef GL43_CINEMA
+#ifdef THEBACK_COMPOSITE2_CSH
 
 // Strictly 32-byte std430 stride (2 x vec4, fixes Bug #13).
 // Double-buffered: 2 * 4096 * 32 B = 262,144 B (matches bufferObject.1 = 262144).
@@ -13,12 +14,12 @@ layout(std430, binding = 1) buffer BirdBuffer {
     BirdData birds[2][4096];
 };
 
-#ifdef THEBACK_COMPOSITE2_CSH
 layout(r8) uniform writeonly image2D birdMaskImg;
-#endif
 
 bool isValidBird(BirdData b) {
-    return length(b.rotAndSeed.xyz) >= 0.1;
+    return (dot(b.posAndFlock.xyz, b.posAndFlock.xyz) < 1e16)
+        && (length(b.rotAndSeed.xyz) >= 0.1)
+        && (length(b.rotAndSeed.xyz) < 1e6);
 }
 
 vec3 getBirdFlockCenter(int flockIdx, float t) {
@@ -64,6 +65,7 @@ BirdData initBird(uint idx, float t) {
     return b;
 }
 
+#endif
 #else
 
 // GL 4.1 Compat fallback: crisp dark silhouetted sky-flock birds in Infinite Field.
@@ -108,7 +110,7 @@ vec3 evalProceduralBirds(vec3 color, vec3 rayDirWorld, float gt) {
             float size = 0.0045 + h.x * 0.002;
             float wingFlap = sin(t * (7.0 + h.y * 3.0) + seed) * size * 0.45;
             float wingY = abs(d.x) * (0.35 + 0.25 * wingFlap / max(size, 1e-4));
-            float wingSpan = smoothstep(size * 1.4, size * 0.2, abs(d.x));
+            float wingSpan = 1.0 - smoothstep(size * 0.2, size * 1.4, abs(d.x));
             float wingDist = abs(d.y - wingY);
 
             if (abs(d.x) < size * 1.5 && wingDist < size * 0.28 * wingSpan + size * 0.08) {

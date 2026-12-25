@@ -2,6 +2,8 @@
 // and L1/L324 puddle plane masking. Reuses hash(vec3), luminance, cameraBobOffset,
 // projectAndDivide, and safeNormalize from /lib/common.glsl.
 
+uniform mat4 gbufferProjection;
+
 const float PUDDLE_REFLECTIVITY = 0.6;
 const float PUDDLE_RAY_STEP = 0.1;
 const int PUDDLE_MAX_STEPS = 100;

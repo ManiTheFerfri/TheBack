@@ -126,3 +126,8 @@ vec2 unpackLightmap(float a) {
 bool isBlock(int m) {
     return (m <= 3 || m >= 18);
 }
+
+vec3 applyDistanceFog(vec3 color, float dist, float startDist, float endDist, vec3 fogCol) {
+    float fogFactor = smoothstep(startDist, endDist, dist);
+    return mix(color, fogCol, fogFactor);
+}

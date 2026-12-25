@@ -4,6 +4,19 @@
 
 #define PUDDLES 1 // [0 1]
 
+uniform int worldDay;
+uniform int worldTime;
+uniform sampler2D colortex0;
+uniform sampler2D colortex1;
+uniform sampler2D colortex2;
+uniform sampler2D colortex3;
+uniform sampler2D colortex4;
+uniform sampler2D colortex6;
+uniform sampler2D depthtex0;
+uniform sampler2D depthtex1;
+uniform sampler2D puddleNoiseTex;
+uniform sampler2D puddleNoise2Tex;
+
 in vec2 vUV;
 
 /* RENDERTARGETS: 0 */

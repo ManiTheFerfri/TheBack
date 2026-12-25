@@ -6,6 +6,12 @@ layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 #include "/lib/voxel_lights.glsl"
 #include "/lib/birds.glsl"
 
+uniform int worldDay;
+uniform int worldTime;
+uniform int frameCounter;
+uniform mat4 gbufferProjection;
+uniform sampler2D depthtex0;
+
 void main() {
     uint idx = gl_GlobalInvocationID.x;
 
@@ -108,8 +114,8 @@ void main() {
 
         position += newRot * 0.01;
     } else {
-        vec2 rh = hash22(position.xy + frameTimeCounter * 0.01);
-        float rz = hash12(position.zx + float(idx) * 0.13);
+        vec2 rh = hash22(vec2(float(idx) * 0.173, frameTimeCounter * 0.01));
+        float rz = hash12(vec2(float(idx) * 0.173 + 0.13, frameTimeCounter * 0.01));
         position = currentCenter + vec3(rh.x, rh.y, rz) * 4.0;
     }
 
@@ -121,7 +127,7 @@ void main() {
     // Depth-tested scatter-splat into half-res birdMaskImg (r8).
     vec3 relPos = nextSelf.posAndFlock.xyz - cameraPosition;
     vec4 clip = gbufferProjection * (gbufferModelView * vec4(relPos, 1.0));
-    if (clip.w <= 1e-5) {
+    if (!(clip.w > 1e-5)) {
         return;
     }
 

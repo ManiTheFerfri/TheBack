@@ -192,13 +192,25 @@ function cartesianOptions(options) {
 function baselinePlusSingleOverrides(options) {
   if (options.length === 0) return [{}];
   const baseline = {};
+  const highest = {};
   for (const opt of options) {
     baseline[opt.name] = opt.values[0];
+    highest[opt.name] = opt.values[opt.values.length - 1];
   }
-  const combos = [baseline];
+  const combos = [];
+  const seen = new Set();
+  const pushUnique = (combo) => {
+    const key = options.map((opt) => `${opt.name}=${combo[opt.name]}`).join(',');
+    if (!seen.has(key)) {
+      seen.add(key);
+      combos.push(combo);
+    }
+  };
+  pushUnique(baseline);
+  pushUnique(highest);
   for (const opt of options) {
     for (let i = 1; i < opt.values.length; i++) {
-      combos.push({ ...baseline, [opt.name]: opt.values[i] });
+      pushUnique({ ...baseline, [opt.name]: opt.values[i] });
     }
   }
   return combos;

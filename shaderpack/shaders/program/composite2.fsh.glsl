@@ -2,6 +2,22 @@
 #include "/lib/worldday_decode.glsl"
 #include "/lib/sky.glsl"
 #include "/lib/shadows.glsl"
+
+uniform int worldDay;
+uniform int worldTime;
+uniform vec4 lightningBoltPosition;
+uniform float viewWidth;
+uniform float viewHeight;
+uniform sampler2D colortex0;
+uniform sampler2D colortex2;
+uniform sampler2D colortex4;
+uniform sampler2D depthtex0;
+uniform sampler2D depthtex1;
+uniform sampler2D superNoiseTex;
+#ifdef GL43_CINEMA
+uniform sampler2D birdMaskSampler;
+#endif
+
 #include "/lib/volumetrics.glsl"
 #include "/lib/grass_shells.glsl"
 #include "/lib/birds.glsl"
@@ -55,21 +71,28 @@ void main() {
     }
 
     // 3. Shell-raymarched 3D windswept grass (InfField & L324)
+    float grassHitDist = opaqueDist;
     if (levelId == 5 || levelId == 6) {
         bool lightningActive = (lightningBoltPosition.w > 0.5);
-        color = evalShellGrass(color, worldRayDir, opaqueDist, levelId, gt, lightningActive);
+        color = evalShellGrass(color, worldRayDir, opaqueDist, levelId, gt, lightningActive, grassHitDist);
     }
 
-    // 4. Infinite Field birds (O(1) birdMaskSampler tap on GL43; procedural silhouettes on GL41)
-    if (levelId == 5 && depth >= 0.99999) {
+    // 4. Infinite Field birds (O(1) nearest birdMaskSampler tap on GL43; sky-only procedural silhouettes on GL41)
+    if (levelId == 5) {
         #ifdef GL43_CINEMA
-        float birdDistNorm = texture(birdMaskSampler, vUV).r;
+        ivec2 maskSize = textureSize(birdMaskSampler, 0);
+        ivec2 maskPx = clamp(ivec2(vUV * vec2(maskSize)), ivec2(0), maskSize - ivec2(1));
+        float birdDistNorm = texelFetch(birdMaskSampler, maskPx, 0).r;
         if (birdDistNorm > 0.0) {
             float birdDist = birdDistNorm * 128.0;
-            color = applyDistanceFog(vec3(0.0), birdDist, -10.0, 90.0, vec3(0.8));
+            if (birdDist < grassHitDist) {
+                color = applyDistanceFog(vec3(0.0), birdDist, -10.0, 90.0, vec3(0.8));
+            }
         }
         #else
-        color = evalProceduralBirds(color, worldRayDir, gt);
+        if (depth >= 0.99999) {
+            color = evalProceduralBirds(color, worldRayDir, gt);
+        }
         #endif
     }
 

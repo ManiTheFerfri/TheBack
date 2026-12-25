@@ -8,10 +8,10 @@
 uniform sampler2D depthtex0;
 
 #include "/lib/flashlight.glsl"
-#include "/lib/volumetrics.glsl"
 
 uniform int worldDay;
 uniform int worldTime;
+uniform vec4 lightningBoltPosition;
 uniform sampler2D colortex0;
 uniform sampler2D colortex1;
 uniform sampler2D colortex2;

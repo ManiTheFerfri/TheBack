@@ -2,6 +2,14 @@
 
 #define SSAO_SAMPLES 10 // [0 10 16 25]
 
+uniform mat4 gbufferProjection;
+uniform sampler2D colortex1;
+uniform sampler2D colortex2;
+uniform sampler2D colortex4;
+uniform sampler2D depthtex0;
+uniform sampler2D depthtex1;
+uniform sampler2D rnoiseDirTex;
+
 in vec2 vUV;
 
 /* RENDERTARGETS: 4 */

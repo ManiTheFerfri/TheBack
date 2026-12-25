@@ -3,11 +3,9 @@
 
 #define GRASS_SHELLS 32 // [8 16 32]
 
-vec3 evalShellGrass(vec3 color, vec3 rayDirWorld, float opaqueDist, int levelId, float gt, bool lightningActive) {
+vec3 evalShellGrass(vec3 color, vec3 rayDirWorld, float opaqueDist, int levelId, float gt, bool lightningActive, out float grassHitDist) {
+    grassHitDist = opaqueDist;
     if (levelId != 5 && levelId != 6) {
-        return color;
-    }
-    if (abs(rayDirWorld.y) < 1e-5) {
         return color;
     }
 
@@ -18,12 +16,24 @@ vec3 evalShellGrass(vec3 color, vec3 rayDirWorld, float opaqueDist, int levelId,
     float yMin = groundY;
     float yMax = groundY + grassH + 1.75;
 
-    float invDirY = 1.0 / rayDirWorld.y;
-    float t0 = (yMin - cameraPosition.y) * invDirY;
-    float t1 = (yMax - cameraPosition.y) * invDirY;
-    float tEnter = max(min(t0, t1), 0.0);
-    float tExit = min(max(t0, t1), opaqueDist);
-    if (tExit <= tEnter) {
+    float tEnter;
+    float tExit;
+    if (abs(rayDirWorld.y) < 1e-4) {
+        if (cameraPosition.y < yMin || cameraPosition.y > yMax) {
+            return color;
+        }
+        tEnter = 0.0;
+        tExit = opaqueDist;
+    } else {
+        float invDirY = 1.0 / rayDirWorld.y;
+        float t0 = (yMin - cameraPosition.y) * invDirY;
+        float t1 = (yMax - cameraPosition.y) * invDirY;
+        tEnter = max(min(t0, t1), 0.0);
+        tExit = min(max(t0, t1), opaqueDist);
+    }
+
+    tExit = min(tExit, 90.0 / max(length(rayDirWorld.xz), 1e-5));
+    if (tEnter >= tExit) {
         return color;
     }
 
@@ -33,15 +43,12 @@ vec3 evalShellGrass(vec3 color, vec3 rayDirWorld, float opaqueDist, int levelId,
         return color;
     }
 
-    float yStart = clamp(cameraPosition.y + rayDirWorld.y * tEnter, yMin, yMax);
-    float yEnd   = clamp(cameraPosition.y + rayDirWorld.y * tExit,  yMin, yMax);
-
     const float bladeFreq = 7.0;
 
     for (int i = 0; i < GRASS_SHELLS; i++) {
         float f = (float(i) + 0.5) / float(GRASS_SHELLS);
-        float y = mix(yStart, yEnd, f);
-        float tSlice = (y - cameraPosition.y) * invDirY;
+        float tSlice = mix(tEnter, tExit, f);
+        float y = cameraPosition.y + rayDirWorld.y * tSlice;
         if (tSlice < 0.0 || tSlice >= opaqueDist) {
             continue;
         }
@@ -78,6 +85,7 @@ vec3 evalShellGrass(vec3 color, vec3 rayDirWorld, float opaqueDist, int levelId,
         float bladeHeight = 0.35 + 0.65 * hash12(advCell);
 
         if (bladeHeight >= h && dBlade < bladeWidth) {
+            grassHitDist = tSlice;
             float shadeH = clamp((y - groundY) / grassH, 0.0, 1.0);
             float ao = clamp(shadeH, 0.2, 1.0);
             vec3 baseCol = (levelId == 5)
