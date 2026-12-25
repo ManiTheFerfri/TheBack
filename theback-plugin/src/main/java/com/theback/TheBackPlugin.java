@@ -6,15 +6,25 @@ import com.theback.carrier.DisplayChunkIndex;
 import com.theback.carrier.NarrowPoleCollisionListener;
 import com.theback.carrier.NoteBlockCarrierGuard;
 import com.theback.carrier.NoteBlockProtectionListener;
+import com.theback.command.CastToTheBackroomsCommand;
+import com.theback.command.GimmeMyInventoryBackCommand;
 import com.theback.command.LevelCommand;
 import com.theback.command.SpbCommand;
+import com.theback.compat.MultiPackDeliveryListener;
 import com.theback.config.TheBackConfig;
+import com.theback.cutscene.CutsceneManager;
 import com.theback.datapack.DatapackInstaller;
 import com.theback.diagnostics.PaperSelfTest;
+import com.theback.flashlight.FlashlightManager;
+import com.theback.flicker.FlickerEngine;
 import com.theback.level.BackroomsLevelId;
 import com.theback.level.LevelManager;
 import com.theback.light.LightLeaseRegistry;
 import com.theback.nbt.StructureRepository;
+import com.theback.session.PlayerDataDurabilityVerifier;
+import com.theback.session.SessionLifecycleManager;
+import com.theback.session.SessionStore;
+import com.theback.shader.WorldDayShaderChannel;
 import com.theback.worldgen.MacroCellCache;
 import com.theback.worldgen.inffield.InfGrassChunkGenerator;
 import com.theback.worldgen.level0.Level0ChunkGenerator;
@@ -26,7 +36,9 @@ import com.theback.worldgen.level2.Level2Synthesizer;
 import com.theback.worldgen.level324.Level324ChunkGenerator;
 import com.theback.worldgen.poolrooms.PoolroomsChunkGenerator;
 import com.theback.worldgen.poolrooms.PoolroomsSynthesizer;
+import org.bukkit.Bukkit;
 import org.bukkit.World;
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -43,6 +55,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 
 public final class TheBackPlugin extends JavaPlugin {
@@ -62,6 +75,13 @@ public final class TheBackPlugin extends JavaPlugin {
     private NoteBlockCarrierGuard noteBlockCarrierGuard;
     private DisplayChunkIndex displayChunkIndex;
     private NarrowPoleCollisionListener narrowPoleCollisionListener;
+    private WorldDayShaderChannel worldDayShaderChannel;
+    private MultiPackDeliveryListener multiPackDeliveryListener;
+    private SessionStore sessionStore;
+    private SessionLifecycleManager sessionLifecycleManager;
+    private FlashlightManager flashlightManager;
+    private CutsceneManager cutsceneManager;
+    private FlickerEngine flickerEngine;
     private PaperSelfTest paperSelfTest;
 
     @Override
@@ -73,7 +93,8 @@ public final class TheBackPlugin extends JavaPlugin {
         validateRuntimeRngMode(config.world().rngMode());
         this.activeConfig = config;
 
-        installBundledDatapack();
+        String levelName = readServerProperty("level-name", "world");
+        installBundledDatapack(levelName);
 
         long worldSeed = readConfiguredWorldSeed();
         TheBackConfig.WorldConfig worldCfg = config.world();
@@ -144,6 +165,58 @@ public final class TheBackPlugin extends JavaPlugin {
                 displayChunkIndex,
                 BackroomsLevelId::isBackroomsWorld
         );
+        this.worldDayShaderChannel = new WorldDayShaderChannel(
+                this,
+                WorldDayShaderChannel.MODE_NATIVE_WORLDDAY
+        );
+        this.multiPackDeliveryListener = new MultiPackDeliveryListener(
+                this,
+                config.resourcePack()
+        );
+        Path sessionsDir = getDataFolder().toPath().resolve("sessions");
+        this.sessionStore = new SessionStore(sessionsDir, getLogger());
+        Path playerdataDir = getServer().getWorldContainer().toPath().resolve(levelName).resolve("playerdata");
+        PlayerDataDurabilityVerifier durabilityVerifier = new PlayerDataDurabilityVerifier(playerdataDir, getLogger());
+        this.sessionLifecycleManager = new SessionLifecycleManager(
+                this,
+                sessionStore,
+                durabilityVerifier,
+                levelManager
+        );
+        AtomicReference<CutsceneManager> cutsceneManagerRef = new AtomicReference<>();
+        this.flashlightManager = new FlashlightManager(
+                lightLeaseRegistry,
+                worldDayShaderChannel,
+                uuid -> {
+                    CutsceneManager cm = cutsceneManagerRef.get();
+                    if (cm != null && cm.isInCutscene(uuid)) {
+                        return true;
+                    }
+                    if (sessionLifecycleManager.isEnteringFall(uuid)) {
+                        return true;
+                    }
+                    Player player = Bukkit.getPlayer(uuid);
+                    boolean inBackroomsWorld = player != null && BackroomsLevelId.isBackroomsWorld(player.getWorld());
+                    return sessionLifecycleManager.isQuarantined(uuid, inBackroomsWorld);
+                },
+                config.mechanics().flashlightSwapOffhandToggle()
+        );
+        this.cutsceneManager = new CutsceneManager(
+                this,
+                sessionLifecycleManager,
+                sessionStore,
+                durabilityVerifier,
+                worldDayShaderChannel,
+                flashlightManager,
+                levelManager
+        );
+        cutsceneManagerRef.set(this.cutsceneManager);
+        this.flickerEngine = new FlickerEngine(
+                carrierRegistry,
+                lightLeaseRegistry,
+                worldDayShaderChannel,
+                config
+        );
         this.paperSelfTest = new PaperSelfTest(this, levelManager, lightLeaseRegistry);
 
         PluginManager pm = getServer().getPluginManager();
@@ -153,8 +226,19 @@ public final class TheBackPlugin extends JavaPlugin {
         pm.registerEvents(noteBlockCarrierGuard, this);
         pm.registerEvents(displayChunkIndex, this);
         pm.registerEvents(narrowPoleCollisionListener, this);
+        pm.registerEvents(worldDayShaderChannel, this);
+        pm.registerEvents(multiPackDeliveryListener, this);
+        pm.registerEvents(sessionLifecycleManager, this);
+        pm.registerEvents(cutsceneManager, this);
+        pm.registerEvents(flashlightManager, this);
+        pm.registerEvents(flickerEngine, this);
 
         levelManager.configureLoadedWorlds();
+
+        worldDayShaderChannel.startHeartbeat(this);
+        flashlightManager.startTask(this);
+        cutsceneManager.startTask(this);
+        flickerEngine.startTask(this);
 
         SpbCommand spbCommand = new SpbCommand(
                 version,
@@ -162,10 +246,29 @@ public final class TheBackPlugin extends JavaPlugin {
                 lightLeaseRegistry,
                 () -> activeConfig,
                 this::reloadActiveConfig,
-                paperSelfTest::runInteractive
+                paperSelfTest::runInteractive,
+                player -> {
+                    if (sessionLifecycleManager.hasSession(player.getUniqueId())) {
+                        return sessionLifecycleManager.escapeToOverworld(player, levelManager.isStuckInTheBackrooms());
+                    }
+                    World overworld = levelManager.getWorld(BackroomsLevelId.OVERWORLD);
+                    return overworld != null && player.teleport(overworld.getSpawnLocation());
+                },
+                player -> cutsceneManager.isInCutscene(player.getUniqueId())
+                        || sessionLifecycleManager.isEnteringFall(player.getUniqueId())
         );
         registerCommand("spb", "TheBack administrative and utility command", spbCommand);
         registerCommand("level", "Teleport to a Backrooms level spawn", new LevelCommand(levelManager));
+        registerCommand(
+                GimmeMyInventoryBackCommand.COMMAND_NAME,
+                "Restore Backrooms stashed player inventories",
+                new GimmeMyInventoryBackCommand(sessionLifecycleManager, cutsceneManager::cancelForAdminRestore)
+        );
+        registerCommand(
+                CastToTheBackroomsCommand.COMMAND_NAME,
+                "Cast player(s) into the Backrooms cutscene",
+                new CastToTheBackroomsCommand(cutsceneManager)
+        );
 
         if (config.diagnostics().selfTestOnStartup()) {
             pm.registerEvents(new Listener() {
@@ -184,6 +287,21 @@ public final class TheBackPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (worldDayShaderChannel != null) {
+            worldDayShaderChannel.stopHeartbeat();
+        }
+        if (cutsceneManager != null) {
+            cutsceneManager.cancelAndCleanupAll();
+        }
+        if (flashlightManager != null) {
+            flashlightManager.stopTask();
+        }
+        if (flickerEngine != null) {
+            flickerEngine.stopTask();
+        }
+        if (sessionStore != null) {
+            sessionStore.flushAll();
+        }
         if (lightLeaseRegistry != null) {
             lightLeaseRegistry.clearAll();
         }
@@ -251,12 +369,14 @@ public final class TheBackPlugin extends JavaPlugin {
         this.activeConfig = result.config();
         noteBlockCarrierGuard.setEnabled(activeConfig.overworld().noteBlockCarrierGuard());
         levelManager.applyConfig(activeConfig);
+        multiPackDeliveryListener.applyConfig(activeConfig.resourcePack());
+        flashlightManager.applyConfig(activeConfig.mechanics());
+        flickerEngine.applyConfig(activeConfig);
         return result;
     }
 
-    private void installBundledDatapack() {
+    private void installBundledDatapack(String levelName) {
         Path worldContainer = getServer().getWorldContainer().toPath();
-        String levelName = readServerProperty("level-name", "world");
         Path datapacksDir = worldContainer.resolve(levelName).resolve("datapacks");
         try {
             boolean installed = DatapackInstaller.ensureInstalled(datapacksDir);

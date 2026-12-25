@@ -35,6 +35,8 @@ public final class SpbCommand implements BasicCommand {
     private final Supplier<TheBackConfig> configSupplier;
     private final Supplier<TheBackConfig.ReloadResult> reloadHandler;
     private final Consumer<CommandSender> selfTestRunner;
+    private final Function<Player, Boolean> leaveHandler;
+    private final java.util.function.Predicate<Player> leaveBlocked;
 
     public SpbCommand(
             String version,
@@ -51,7 +53,43 @@ public final class SpbCommand implements BasicCommand {
                 lightLeaseRegistry,
                 configSupplier,
                 reloadHandler,
-                selfTestRunner
+                selfTestRunner,
+                null
+        );
+    }
+
+    public SpbCommand(
+            String version,
+            LevelManager levelManager,
+            LightLeaseRegistry lightLeaseRegistry,
+            Supplier<TheBackConfig> configSupplier,
+            Supplier<TheBackConfig.ReloadResult> reloadHandler,
+            Consumer<CommandSender> selfTestRunner,
+            Function<Player, Boolean> leaveHandler
+    ) {
+        this(version, levelManager, lightLeaseRegistry, configSupplier, reloadHandler, selfTestRunner, leaveHandler, p -> false);
+    }
+
+    public SpbCommand(
+            String version,
+            LevelManager levelManager,
+            LightLeaseRegistry lightLeaseRegistry,
+            Supplier<TheBackConfig> configSupplier,
+            Supplier<TheBackConfig.ReloadResult> reloadHandler,
+            Consumer<CommandSender> selfTestRunner,
+            Function<Player, Boolean> leaveHandler,
+            java.util.function.Predicate<Player> leaveBlocked
+    ) {
+        this(
+                version,
+                levelManager,
+                Objects.requireNonNull(levelManager, "levelManager")::getWorld,
+                lightLeaseRegistry,
+                configSupplier,
+                reloadHandler,
+                selfTestRunner,
+                leaveHandler,
+                leaveBlocked
         );
     }
 
@@ -64,6 +102,33 @@ public final class SpbCommand implements BasicCommand {
             Supplier<TheBackConfig.ReloadResult> reloadHandler,
             Consumer<CommandSender> selfTestRunner
     ) {
+        this(version, levelManager, worldLookup, lightLeaseRegistry, configSupplier, reloadHandler, selfTestRunner, null, p -> false);
+    }
+
+    SpbCommand(
+            String version,
+            LevelManager levelManager,
+            Function<BackroomsLevelId, World> worldLookup,
+            LightLeaseRegistry lightLeaseRegistry,
+            Supplier<TheBackConfig> configSupplier,
+            Supplier<TheBackConfig.ReloadResult> reloadHandler,
+            Consumer<CommandSender> selfTestRunner,
+            Function<Player, Boolean> leaveHandler
+    ) {
+        this(version, levelManager, worldLookup, lightLeaseRegistry, configSupplier, reloadHandler, selfTestRunner, leaveHandler, p -> false);
+    }
+
+    SpbCommand(
+            String version,
+            LevelManager levelManager,
+            Function<BackroomsLevelId, World> worldLookup,
+            LightLeaseRegistry lightLeaseRegistry,
+            Supplier<TheBackConfig> configSupplier,
+            Supplier<TheBackConfig.ReloadResult> reloadHandler,
+            Consumer<CommandSender> selfTestRunner,
+            Function<Player, Boolean> leaveHandler,
+            java.util.function.Predicate<Player> leaveBlocked
+    ) {
         this.version = Objects.requireNonNull(version, "version");
         this.levelManager = Objects.requireNonNull(levelManager, "levelManager");
         this.worldLookup = Objects.requireNonNull(worldLookup, "worldLookup");
@@ -71,6 +136,8 @@ public final class SpbCommand implements BasicCommand {
         this.configSupplier = Objects.requireNonNull(configSupplier, "configSupplier");
         this.reloadHandler = Objects.requireNonNull(reloadHandler, "reloadHandler");
         this.selfTestRunner = Objects.requireNonNull(selfTestRunner, "selfTestRunner");
+        this.leaveHandler = leaveHandler;
+        this.leaveBlocked = Objects.requireNonNull(leaveBlocked, "leaveBlocked");
     }
 
     @Override
@@ -224,6 +291,20 @@ public final class SpbCommand implements BasicCommand {
         }
         if (levelManager.isStuckInTheBackrooms()) {
             player.sendMessage("stuck_in_the_backrooms is enabled; you cannot leave the Backrooms.");
+            return;
+        }
+        if (leaveBlocked.test(player)) {
+            player.sendMessage("You cannot leave while entering the Backrooms.");
+            return;
+        }
+        if (leaveHandler != null) {
+            if (Boolean.TRUE.equals(leaveHandler.apply(player))) {
+                player.sendMessage("Returned to the Overworld.");
+            } else if (!BackroomsLevelId.isBackroomsWorld(player.getWorld())) {
+                player.sendMessage("Returned to the Overworld, but your inventory restore is still pending. Please wait a moment.");
+            } else {
+                player.sendMessage("Could not return you to the Overworld.");
+            }
             return;
         }
         World overworld = worldLookup.apply(BackroomsLevelId.OVERWORLD);

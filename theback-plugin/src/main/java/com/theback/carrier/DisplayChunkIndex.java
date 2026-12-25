@@ -60,7 +60,7 @@ public final class DisplayChunkIndex implements Listener {
         this.missingPropsSupplier = missingPropsSupplier;
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
+    @EventHandler(priority = EventPriority.HIGH)
     public void onChunkLoad(ChunkLoadEvent event) {
         Chunk chunk = event.getChunk();
         World world = chunk.getWorld();
