@@ -68,7 +68,7 @@
 - **Stage 3 Review:** `PASS (with recorded caveats)`:
   - Paper `1.21.11-133` **accepts** top-level `load: STARTUP` in `paper-plugin.yml` and binds `bukkit.yml` `worlds.world_theback_level0.generator` natively (correcting plan text note).
   - Cold Run 1 saw `LIGHT_API_RESULT=12,12` and NMS `runLightUpdates()` threw `UnsupportedOperationException("Ran automatically on a different thread!")` because Paper `1.21.11` runs async Moonrise/Starlight (`ThreadedLevelLightEngine`). Run 1 log was overwritten by Run 2 (`latest.log`); archive caveat recorded.
-  - `NoteBlockCarrierGuard` Spike 1 headless test gaps to close in Phase 2 unit/live tests: (1) `MONITOR, ignoreCancelled=true` non-cancelling tune; (2) real event-bus dispatch with non-null player; (3) tune-away-while-powered 1-tick sync; (4) stale-latch retune cycle; (5) belt-and-suspenders `setPowered(false)` in physics/place; (6) `ChunkUnloadEvent` cleanup; (7) skull placement above already-powered `note_block[note=1]`.
+  - `NoteBlockCarrierGuard` Spike 1 headless test gaps — **CLOSED on PR #4 follow-up** via live `GuardProbePlugin` on Paper `1.21.11-133` (see PR #4 Review Fixes entry below). Live human right-click UX remains in `PENDING_HUMAN_VISUAL_QA`.
 - **Alternative Methods & Decisions:**
   - `paperTarget = "1.21.11"` (`provisional_afk_choice` per `project.md` §1.2 safe fallback so `1.21.11` Iris clients stay native with zero ViaBackwards risk). Paper `26.4` + ViaBackwards `1.21.11` Iris check queued under `PENDING_HUMAN_VISUAL_QA`.
   - `worldDayCrossVersion = "NATIVE_WORLDDAY"` (verified via `javap`; live ViaVersion/client check queued under `PENDING_HUMAN_VISUAL_QA`).
@@ -133,6 +133,14 @@
   - Cleaned throwaway files inside `run/spike1/`, `run/spike2/`, `run/spike3/`
 - **Verification Gates:** See Task 0.5 final verification output recorded during Captain Stage 3 review.
 
+### Phase 0 — PR #4 CodeRabbit Review Fixes
+- **Timestamp:** `2026-12-25T13:52+03:30`
+- **Status:** `DONE` (awaiting Captain review, commit, push, and PR thread replies)
+- **Fixes Applied:**
+  1. **`tools/check-env.ps1` & `tools/check-env.sh`:** Handle JDK 25 `NOTE: Picked up JDK_JAVA_OPTIONS: ...` prefix (`-notmatch '^(NOTE:\s+)?Picked up '` in PowerShell; `|| "$line" == "NOTE: Picked up "*` in Bash). Verified live with and without `JDK_JAVA_OPTIONS="-Xmx128m"`.
+  2. **`docs/plans/phase-1-scaffold-datapack-resourcepack.md` (Task 1.4):** Updated `pack-pbr.mjs` spec and Task 1.4 test/checklist to compute `flipGreen` per texture set using `normalFlipOverrides` (`overrides.has(setName) ? !globalFlip : globalFlip`), asserting both `floor_tiling` flipped and non-overridden sets (`bricks`/`concrete`) unchanged.
+  3. **`NoteBlockCarrierGuard` Strategy A live verification (`docs/phase-0-spike-report.md`):** Re-downloaded pinned Paper `1.21.11-133` (SHA-256 verified), ran `GuardProbePlugin` compiled with `javac --release 25` against `Bukkit.getPluginManager().callEvent(...)` with a dynamic `Player` proxy (`jdk.proxy2.$Proxy75`). All 9 checks passed: `GUARD_PROBE_SUMMARY: ALL_OK=true risingEdges=2 beltCleared=1 physicsCancelled=4 interactCalls=2 placeCalls=1 chunkUnloads=18`. Cleaned up `run/spike1-guard/` completely. (Note: post-interact vanilla note increment was simulated in the headless probe; live human right-click UX stays in `PENDING_HUMAN_VISUAL_QA`.)
+
 ---
 
 ## Pending Human Visual QA Ledger
@@ -151,6 +159,7 @@
   - Load GL 4.1 Compat pack, press `R`, confirm zero Iris `ERROR`/`WARN` lines.
 - [ ] **Live BetterModel `3.9.0` + Core multi-pack stacking & viewer-driven bone evaluation (Spike 3 Step 2):** Push `[Core, BetterModel]` (`replace = false`, namespace `theback_models`) to a real `1.21.11` client; verify simultaneous custom `note_block` textures and animated bone transforms (closing headless `rotEval=0 posEval=0` lazy-eval caveat).
 - [ ] **Live `ItemDisplay` chunk density FPS benchmark (Spike 3 Step 3):** Place 64 and 128 `ItemDisplay` decals in one `16×16` chunk; record FPS in vanilla `1.21.11` and Sodium + Iris `1.21.11` to confirm `decalTripwireThresholdPerChunk = 64`.
+- [ ] **Live `NoteBlockCarrierGuard` human right-click UX:** With a real client connected on Paper `1.21.11-133`, verify right-click tuning into/away from allocated pairs while powered, skull placement above an already-powered `note_block[note=1]`, and audible vanilla mob-head rising-edge sounds (complementing headless `GuardProbePlugin` event-bus proof using a dynamic `Player` proxy).
 - [ ] **Capture the 4 Phase 0 proof screenshots** (instructions in [`docs/screenshots/phase-0/README.md`](screenshots/phase-0/README.md)):
   - [ ] `docs/screenshots/phase-0/spike1-worldday-iris.png`
   - [ ] `docs/screenshots/phase-0/spike2-voxel-ssbo-pbr.png`

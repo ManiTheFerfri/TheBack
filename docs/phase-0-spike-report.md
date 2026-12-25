@@ -28,7 +28,7 @@
 | 11 | `bukkitYmlWorldKeys` | `{"descriptor": "paper-plugin.yml", "level0": "world_theback_level0"}` | Empirically verified on Paper `1.21.11-133`: `paper-plugin.yml` accepts top-level `load: STARTUP` and binds `bukkit.yml` `worlds.world_theback_level0.generator` directly. |
 | 12 | `playerDataVersion` | `4671` | Measured from Paper `1.21.11-133` (`SPIKE1_DAT_SCHEMA: DATA_VERSION=4671`). |
 | 13 | `betterModelBoneMethod` | `"addLocalRotModifier"` | Verified via `javap` on BetterModel `3.9.0` (`RenderedBone#addLocalRotModifier(Predicate<RenderedBone>, Function<Quaternionf, Quaternionf>)`). |
-| 14 | `noteBlockGuardVerified` | `true` | Headless `SPIKE1_NOTEBLOCK_OK=true` (see §2 for 7 remaining unit/live test gaps to close in Phase 2). |
+| 14 | `noteBlockGuardVerified` | `true` | Verified headless on Paper `1.21.11-133`: original `SPIKE1_NOTEBLOCK_OK=true` plus follow-up `GuardProbePlugin` covering all 7 previously missing Strategy A checks (`GUARD_PROBE_SUMMARY: ALL_OK=true`; see §2). Live human right-click UX remains in `PENDING_HUMAN_VISUAL_QA`. |
 | 15 | `playerEquipmentSchema` | `"EQUIPMENT_TAG"` | Verified via `javap` on Paper `1.21.11-133` (`LivingEntity.TAG_EQUIPMENT = "equipment"`). Live `.dat` dump confirmation (Step 4b) queued in `PENDING_HUMAN_VISUAL_QA`. |
 
 ---
@@ -68,15 +68,22 @@
     - `minecraft:block.cherry_wood_hanging_sign.step` (`2` blocks)
     - `minecraft:block.nether_wood_hanging_sign.step` (`4` blocks)
 - **`NoteBlockCarrierGuard` (`noteBlockGuardVerified = true`):**
-  - Headless result: `SPIKE1_NOTEBLOCK: testA(ok=true,inst=WITHER_SKELETON,cancelled=1,powered=false,triggered=1) testB(ok=true,inst=CREEPER,cancelled=0,powered=true,passed=2) testC(ok=true,inMapBeforeUnpower=true,inMapAfterUnpower=false,instAfterSkullRemove=BASS_DRUM,instAfterUpdate=BASS_DRUM,evictedByPlace=true,interactCancelled=true,evictedByInteract=true) SPIKE1_NOTEBLOCK_OK=true`.
-  - **7 test gaps to close in Phase 2 unit/live tests:**
-    1. `MONITOR, ignoreCancelled=true` non-cancelling right-click tune.
-    2. Real Bukkit event-bus dispatch with a non-null `Player`.
-    3. Tune-away-while-powered 1-tick post-tune sync.
-    4. Stale-latch retune cycle (`note=1` powered → `note=0` → unpower → `note=1` → repower).
-    5. Belt-and-suspenders `nb.setPowered(false)` inside physics/place handlers.
-    6. `ChunkUnloadEvent` `wasPowered` map cleanup.
-    7. Skull placement at `y+1` above an already-powered `note_block[note=1]`.
+  - Initial Spike 1 result: `SPIKE1_NOTEBLOCK: testA(ok=true,inst=WITHER_SKELETON,cancelled=1,powered=false,triggered=1) testB(ok=true,inst=CREEPER,cancelled=0,powered=true,passed=2) testC(ok=true,inMapBeforeUnpower=true,inMapAfterUnpower=false,instAfterSkullRemove=BASS_DRUM,instAfterUpdate=BASS_DRUM,evictedByPlace=true,interactCancelled=true,evictedByInteract=true) SPIKE1_NOTEBLOCK_OK=true`.
+  - Follow-up **PR #4 Strategy A `GuardProbePlugin` live event-bus run** on Paper `1.21.11-133` (all events dispatched through `Bukkit.getPluginManager().callEvent(...)`, exact 28-pair set `custom_head:1..24` + `wither_skeleton:1..4`, closing all 7 previously missing headless checks + unallocated `CREEPER:1` + `BlockBreakEvent` cleanup):
+    ```text
+    GUARD_PROBE_INIT: allocatedPairs=28
+    GUARD_PROBE_TEST1_POWERED_TUNE_MONITOR: ok=true delivered=true,notCancelled=true,powered=false,seeded=true,noDoubleSound=true
+    GUARD_PROBE_TEST2_EVENTBUS_PLAYER_PROXY: ok=true proxyNonNull=true,ignoreCancelledSkipped=true,playerClass=jdk.proxy2.$Proxy75
+    GUARD_PROBE_TEST4_STALE_LATCH_RETUNE: ok=true firstEdge=1,evictedAt0=true,secondEdge=2
+    GUARD_PROBE_TEST5_BELT_AND_SUSPENDERS_PHYSICS: ok=true cancelled=true,powered=false,clearedDelta=1
+    GUARD_PROBE_TEST6_CHUNK_UNLOAD_CLEANUP: ok=true chunkARemoved=true,chunkBKept=true
+    GUARD_PROBE_TEST7_SKULL_PLACE_ABOVE_POWERED: ok=true notCancelled=true,powered=false,seeded=true
+    GUARD_PROBE_TEST8_UNALLOCATED_CREEPER_UNBLOCKED: ok=true cancelled1=false,cancelled2=false,powered=true
+    GUARD_PROBE_TEST3_TUNE_AWAY_1TICK_SYNC: ok=true syncUnpowered=true,postNote=5,postPowered=true,keyEvicted=true,noSpuriousSound=true
+    GUARD_PROBE_TEST9_BLOCK_BREAK_CLEANUP: ok=true removed=true
+    GUARD_PROBE_SUMMARY: ALL_OK=true risingEdges=2 beltCleared=1 physicsCancelled=4 interactCalls=2 placeCalls=1 chunkUnloads=18
+    ```
+  - **Honesty caveat:** `PlayerInteractEvent`, `BlockPlaceEvent`, and `BlockBreakEvent` used a lightweight dynamic `java.lang.reflect.Proxy` implementing `org.bukkit.entity.Player` (`jdk.proxy2.$Proxy75`) on the live Paper `1.21.11-133` event bus, and vanilla's post-interact `note = (note + 1) % 25` advance was simulated directly after uncancelled `callEvent(...)` (since `callEvent` does not execute NMS `BlockBehaviour#useWithoutItem`). Live human right-click UX (and real client sound playback) remains queued in `PENDING_HUMAN_VISUAL_QA`.
 
 ---
 

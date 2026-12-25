@@ -4,7 +4,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 
 $javaLines = @(& java -version 2>&1)
 $javaExit = $LASTEXITCODE
-$javaVer = "$($javaLines | Where-Object { "$_" -notmatch '^Picked up ' } | Select-Object -First 1)".Trim()
+$javaVer = "$($javaLines | Where-Object { "$_" -notmatch '^(NOTE:\s+)?Picked up ' } | Select-Object -First 1)".Trim()
 if ($javaExit -ne 0 -or $javaVer -notmatch 'version "25\.') { throw "Expected Java 25 (exit=$javaExit), got: $javaVer" }
 
 $nodeVer = (& node -v)

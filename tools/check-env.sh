@@ -11,7 +11,7 @@ fi
 java_ver=""
 while IFS= read -r line; do
   line="${line%$'\r'}"
-  if [[ "$line" == "Picked up "* ]]; then
+  if [[ "$line" == "Picked up "* || "$line" == "NOTE: Picked up "* ]]; then
     continue
   fi
   java_ver="$line"
