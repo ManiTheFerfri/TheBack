@@ -11,11 +11,12 @@ uniform float viewHeight;
 uniform sampler2D colortex0;
 uniform sampler2D colortex2;
 uniform sampler2D colortex4;
+uniform sampler2D colortex7;
 uniform sampler2D depthtex0;
 uniform sampler2D depthtex1;
 uniform sampler2D superNoiseTex;
 #ifdef GL43_CINEMA
-uniform sampler2D birdMaskSampler;
+uniform usampler2D birdMaskSampler;
 #endif
 
 #include "/lib/volumetrics.glsl"
@@ -82,20 +83,28 @@ void main() {
         #ifdef GL43_CINEMA
         ivec2 maskSize = textureSize(birdMaskSampler, 0);
         ivec2 maskPx = clamp(ivec2(vUV * vec2(maskSize)), ivec2(0), maskSize - ivec2(1));
-        float birdDistNorm = texelFetch(birdMaskSampler, maskPx, 0).r;
-        if (birdDistNorm > 0.0) {
-            float birdDist = birdDistNorm * 128.0;
+        uint invDist = texelFetch(birdMaskSampler, maskPx, 0).r;
+        if (invDist > 0u) {
+            float birdDist = (1.0 - float(invDist) / 65535.0) * 128.0;
             if (birdDist < grassHitDist) {
                 color = applyDistanceFog(vec3(0.0), birdDist, -10.0, 90.0, vec3(0.8));
             }
         }
         #else
         if (depth >= 0.99999) {
-            color = evalProceduralBirds(color, worldRayDir, gt);
+            color = evalProceduralBirds(color, worldRayDir, gt, grassHitDist);
         }
         #endif
     }
 
-    // 5. Final LDR clamp (matches upstream everything_prebloom RGBA8)
+    // 5. Preserve foreground weather/translucency (colortex7) when shell grass occludes background
+    if (grassHitDist < opaqueDist - 1e-4) {
+        vec4 fgTrans = texture(colortex7, vUV);
+        if (fgTrans.a > 0.001) {
+            color = color * (1.0 - clamp(fgTrans.a, 0.0, 1.0)) + fgTrans.rgb;
+        }
+    }
+
+    // 6. Final LDR clamp (matches upstream everything_prebloom RGBA8)
     fragColortex0 = vec4(clamp(color.rgb, 0.0, 1.0), 1.0);
 }

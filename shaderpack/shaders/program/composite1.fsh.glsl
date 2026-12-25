@@ -83,7 +83,7 @@ void main() {
     // 2. Wet puddles (L1 Y=21, L324 Y=1 with 16 portal centers & Y=65 gas-station exclusion)
 #if PUDDLES == 1
     float waterAlpha = texture(colortex6, vUV).a;
-    if (((!isEntity && !(waterAlpha > 0.0)) || matId == 22) && !isEmissiveOrLens) {
+    if ((!isEntity || matId == 22) && !(waterAlpha > 0.0) && !isEmissiveOrLens) {
         WorldDayState ws = decodeWorldDay(worldDay, worldTime);
         int levelId = resolveLevelId(ws);
 

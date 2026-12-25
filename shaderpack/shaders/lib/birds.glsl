@@ -14,7 +14,7 @@ layout(std430, binding = 1) buffer BirdBuffer {
     BirdData birds[2][4096];
 };
 
-layout(r8) uniform writeonly image2D birdMaskImg;
+layout(r32ui) uniform uimage2D birdMaskImg;
 
 bool isValidBird(BirdData b) {
     return (dot(b.posAndFlock.xyz, b.posAndFlock.xyz) < 1e16)
@@ -69,7 +69,7 @@ BirdData initBird(uint idx, float t) {
 #else
 
 // GL 4.1 Compat fallback: crisp dark silhouetted sky-flock birds in Infinite Field.
-vec3 evalProceduralBirds(vec3 color, vec3 rayDirWorld, float gt) {
+vec3 evalProceduralBirds(vec3 color, vec3 rayDirWorld, float gt, float grassHitDist) {
     if (rayDirWorld.y <= 0.02) {
         return color;
     }
@@ -120,7 +120,7 @@ vec3 evalProceduralBirds(vec3 color, vec3 rayDirWorld, float gt) {
         }
     }
 
-    if (birdMask > 0.5) {
+    if (birdMask > 0.5 && minBirdDist < grassHitDist) {
         vec3 foggedBird = mix(vec3(0.0), vec3(0.8), smoothstep(-10.0, 90.0, minBirdDist));
         return foggedBird;
     }

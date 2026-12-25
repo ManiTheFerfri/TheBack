@@ -474,6 +474,22 @@
 - **Deliverables:** `shaders.properties` (`profile.{CINEMA,HIGH,MEDIUM,PERFORMANCE}` + `screen = <profile> ...` matching shipped defaults so `Cinema-GL43` loads as `CINEMA`), `lib/shadows.glsl` (`getShadow1Tap` + NaN-safe `inShadowFrustum` guard on `samplePoolroomsShadow`/`getShadow1Tap`/`getShadow`), `program/deferred1.fsh.glsl` (Compat per-level tints with Poolrooms `max(skyContrib, blockContrib)` & `lmColor * 0.5` ambient floor + 1-tap L0 shadow), `shaderpack/build-shaders.mjs` (depth-tracked `stripGl43CinemaBlocks()` handling nested conditionals and block comments, `applyCompatMediumDefaults()`, `transformCompatProperties()` stripping `REVERSED_CULLING`/`voxelizeLightBlocks`/`shadow.culling = reversed`, `assertCompatClean()` with tightened `\bimage2D\b`/`\bstd430\b`/`\br32ui\b` checks), `tools/glsl-matrix-check.mjs` (validating all 4 profiles + edge toggles + Compat zip forbidden-token scan), `shaderpack/test/shader-zips.test.mjs`, and `docs/visual-qa-matrix.md` (`17 × 3 = 51` cells, all `PENDING_HUMAN_VISUAL_QA`).
 - **Verification Gate:** `node shaderpack/build-shaders.mjs` (`Cinema-GL43=3780610 B`, `Compat-GL41=3771967 B`), `node --test shaderpack/test/properties.test.mjs shaderpack/test/shader-zips.test.mjs` (`10/10` pass), `pwsh -File tools/glsl-matrix-check.ps1` (`GLSL_MATRIX_PASS: 526 shader variants compiled with 0 errors, 0 warnings`), `LEGACY_COUNT=0`, `THEBACK_STAGE_COUNT=0`, `PREAMBLE_UNIFORM_COUNT=0`, `PREAMBLE_IN_COUNT=0`, `INCLUDED_VERSION_COUNT=0`.
 
+### PR #11 CodeRabbit Review Fixes (`6510400511`)
+- **Review:** `0 BLOCKER, 0 MAJOR, 10 Minor` inline + `1 Trivial` arch note.
+- **Fixes Applied (all 10 inline + arch note):**
+  - `5057174556`: Added `L324_ALIGNED_ROAD` toggle (`[0 1]`, default `1`) matching `Level324ChunkGenerator` road modes in `lib/grass_shells.glsl`, `shaders.properties`, and `glsl-matrix-check.mjs`.
+  - `5057174560`: Skipped only PCF sampling outside shadow frustum in `getShadow(...)` while preserving shared directional attenuation and gamma conversion.
+  - `5057174563`: Moved `travDist > opaqueDepthDist || rayPos.y < 64.0` check ahead of cone/haze accumulation in `applyLevel324Cones`.
+  - `5057174567`: Changed puddle guard in `composite1.fsh.glsl` to `(!isEntity || matId == 22) && !(waterAlpha > 0.0) && !isEmissiveOrLens`.
+  - `5057174574`: Switched `birdMaskImg` to `r32ui` + inverted-distance `imageAtomicMax` in `composite2.csh.glsl` (`usampler2D birdMaskSampler` in `composite2.fsh.glsl`) for deterministic nearest-bird arbitration.
+  - `5057174577`: Composited `colortex7` foreground translucency/weather over grass hits (`grassHitDist < opaqueDist - 1e-4`) in `composite2.fsh.glsl`.
+  - `5057174581`: Passed `grassHitDist` into `evalProceduralBirds` (`Compat-GL41`) and gated `minBirdDist < grassHitDist`.
+  - `5057174584`: Applied InfField white / L324 black distance fog (at `1000.0`, skipping L324 on lightning) to `matId == 250` passthrough pixels in `deferred1.fsh.glsl`.
+  - `5057174587`: Kept `vPlayerPos`/`vWorldPos` unwarped in `gbuffers_terrain.vsh.glsl` and applied `applyLevel2Warp` only to `projPlayerPos` for `gl_Position`.
+  - `5057174591`: Set `VOLUMETRIC_LIGHT=0` in `profile.PERFORMANCE`.
+  - Arch note: Added `EXTRA_COMBOS` (`POM_STEPS=32, CRATE_FALLBACK=1`) in `tools/glsl-matrix-check.mjs`.
+- **Post-fix Verification Gate:** `node shaderpack/build-shaders.mjs` (`Cinema-GL43=3780965 B`, `Compat-GL41=3772262 B`), `node --test shaderpack/test/properties.test.mjs shaderpack/test/shader-zips.test.mjs` (`10/10` pass), `pwsh -File tools/glsl-matrix-check.ps1` (`GLSL_MATRIX_PASS: 542 shader variants compiled with 0 errors, 0 warnings`), `LEGACY_COUNT=0`, `THEBACK_STAGE_COUNT=0`, `PREAMBLE_UNIFORM_COUNT=0`, `PREAMBLE_IN_COUNT=0`, `INCLUDED_VERSION_COUNT=0`.
+
 ---
 
 ---

@@ -44,13 +44,15 @@ void main() {
     vSpriteSize = max(halfSize * 2.0, vec2(1e-6));
 
     vec3 playerPos = vaPosition + chunkOffset;
-    WorldDayState ws = decodeWorldDay(worldDay, worldTime);
-    if (shouldApplyLevel2Warp(ws)) {
-        playerPos = applyLevel2Warp(playerPos, ws.warpAngle);
-    }
     vPlayerPos = playerPos;
     vWorldPos = playerPos + cameraPosition;
     vWorldNormal = safeNormalize(vaNormal);
+
+    vec3 projPlayerPos = playerPos;
+    WorldDayState ws = decodeWorldDay(worldDay, worldTime);
+    if (shouldApplyLevel2Warp(ws)) {
+        projPlayerPos = applyLevel2Warp(playerPos, ws.warpAngle);
+    }
 
     vec3 N = safeNormalize(normalMatrix * vaNormal);
     vec3 rawT = normalMatrix * at_tangent.xyz;
@@ -71,5 +73,5 @@ void main() {
     vTangentVS = T;
     vBlockId = mc_Entity.x;
 
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(playerPos, 1.0);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(projPlayerPos, 1.0);
 }

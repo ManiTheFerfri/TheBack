@@ -49,16 +49,22 @@ void main() {
     vec4 c2 = texture(colortex2, vUV);
     int matId = int(round(c2.a * 255.0));
 
-    // Vanilla passthrough sentinel
-    if (matId == 250) {
-        fragColortex0 = existing;
-        return;
-    }
-
     WorldDayState ws = decodeWorldDay(worldDay, worldTime);
     int levelId = resolveLevelId(ws);
     float sunsetTimer = getSunsetTimer(worldTime);
     bool lightningBypass = (levelId == 6 && lightningBoltPosition.w > 0.5);
+
+    // Vanilla passthrough sentinel (still receive InfField/L324 distance fog)
+    if (matId == 250) {
+        vec3 passOut = existing.rgb;
+        if (levelId == 5) {
+            passOut = applyDistanceFog(passOut, 1000.0, -10.0, 90.0, vec3(0.8));
+        } else if (levelId == 6 && !lightningBypass) {
+            passOut = applyDistanceFog(passOut, 1000.0, -10.0, 90.0, vec3(0.0));
+        }
+        fragColortex0 = vec4(passOut, 1.0);
+        return;
+    }
 
     // Poolrooms sky (both open skybox and pool_sky tinted_glass blocks, matId == 15)
     if (levelId == 4 && matId == 15) {

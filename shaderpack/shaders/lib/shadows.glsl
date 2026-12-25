@@ -64,17 +64,17 @@ vec3 getShadow(vec3 color, vec3 playerPos, vec3 worldNormal, float viewDist, vec
     if (sunsetTimer <= 0.32 || sunsetTimer >= 0.37) {
         if (lightDir > -0.01) {
             vec3 shadowScreenSpace = getShadowCoords(playerPos, worldNormal, viewDist, true);
-            if (!inShadowFrustum(shadowScreenSpace)) return color;
-            float shadowDepth = shadowScreenSpace.z;
-
             float shadowSum = 0.0;
-            mat2 randRotation = randRotMat(uv);
-            for (int x = -POOLROOMS_SHADOW_SAMPLES; x <= POOLROOMS_SHADOW_SAMPLES; x++) {
-                for (int y = -POOLROOMS_SHADOW_SAMPLES; y <= POOLROOMS_SHADOW_SAMPLES; y++) {
-                    vec2 offset = randRotation * vec2(float(x), float(y)) * 0.5;
-                    float shadowSampler = texture(shadowtex0, shadowScreenSpace.xy + offset).r;
-                    if (shadowDepth > shadowSampler) {
-                        shadowSum += 1.0;
+            if (inShadowFrustum(shadowScreenSpace)) {
+                float shadowDepth = shadowScreenSpace.z;
+                mat2 randRotation = randRotMat(uv);
+                for (int x = -POOLROOMS_SHADOW_SAMPLES; x <= POOLROOMS_SHADOW_SAMPLES; x++) {
+                    for (int y = -POOLROOMS_SHADOW_SAMPLES; y <= POOLROOMS_SHADOW_SAMPLES; y++) {
+                        vec2 offset = randRotation * vec2(float(x), float(y)) * 0.5;
+                        float shadowSampler = texture(shadowtex0, shadowScreenSpace.xy + offset).r;
+                        if (shadowDepth > shadowSampler) {
+                            shadowSum += 1.0;
+                        }
                     }
                 }
             }

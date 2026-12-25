@@ -140,6 +140,9 @@ vec3 applyLevel324Cones(vec3 color, vec2 uv, vec3 worldRayDir, float opaqueDepth
         float travDist = 0.2 * float(i);
         vec3 ditherPos = cameraPosition + ditherDirection * travDist;
         vec3 rayPos = cameraPosition + direction * travDist;
+        if (travDist > opaqueDepthDist || rayPos.y < 64.0) {
+            break;
+        }
 
         if (rayPos.y < 66.0 && length(rayPos.xz - vec2(13.0, 12.0)) < 20.0) {
             acc += vec3(0.005) * ((66.0 - rayPos.y) * 0.5);
@@ -154,10 +157,6 @@ vec3 applyLevel324Cones(vec3 color, vec2 uv, vec3 worldRayDir, float opaqueDepth
                     acc += vec3(0.015) * pow(0.1, r / max(R, 1e-5));
                 }
             }
-        }
-
-        if (travDist > opaqueDepthDist || rayPos.y < 64.0) {
-            break;
         }
     }
 

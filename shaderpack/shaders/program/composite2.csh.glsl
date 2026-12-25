@@ -124,7 +124,7 @@ void main() {
     nextSelf.rotAndSeed = vec4(newRot, self.rotAndSeed.w);
     birds[writeBuf][idx] = nextSelf;
 
-    // Depth-tested scatter-splat into half-res birdMaskImg (r8).
+    // Depth-tested scatter-splat into half-res birdMaskImg (r32ui, inverted distance via imageAtomicMax).
     vec3 relPos = nextSelf.posAndFlock.xyz - cameraPosition;
     vec4 clip = gbufferProjection * (gbufferModelView * vec4(relPos, 1.0));
     if (!(clip.w > 1e-5)) {
@@ -140,7 +140,7 @@ void main() {
     ivec2 centerPx = ivec2(ndc.xy * vec2(maskSize));
     float dist = max(length(relPos), 1e-3);
     int halfW = clamp(int(round(60.0 / dist)), 1, 3);
-    float packedDist = clamp(dist / 128.0, 0.01, 1.0);
+    uint invDist = uint(clamp(round((1.0 - clamp(dist / 128.0, 0.0, 0.9999)) * 65535.0), 1.0, 65535.0));
 
     for (int dy = -halfW; dy <= halfW; dy++) {
         for (int dx = -halfW; dx <= halfW; dx++) {
@@ -150,7 +150,7 @@ void main() {
             }
             float sceneDepth = texture(depthtex0, (vec2(px) + 0.5) / vec2(maskSize)).r;
             if (ndc.z < sceneDepth) {
-                imageStore(birdMaskImg, px, vec4(packedDist, 0.0, 0.0, 0.0));
+                imageAtomicMax(birdMaskImg, px, invDist);
             }
         }
     }

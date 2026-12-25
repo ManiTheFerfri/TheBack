@@ -29,6 +29,7 @@ const OPTION_VALUES = new Map([
   ['VOLUMETRIC_LIGHT', ['0', '1']],
   ['LEVEL1_FOG', ['0', '1']],
   ['GRASS_SHELLS', ['8', '16', '32']],
+  ['L324_ALIGNED_ROAD', ['0', '1']],
   ['BLOOM_FALLOFF_TUNE', ['0.0', '1.0']],
   ['MOTION_BLUR_SAMPLES', ['0', '16', '25', '51']],
   ['OPTIONAL_SCANLINES', ['0', '1']],
@@ -45,6 +46,11 @@ const EDGE_TOGGLE_OPTIONS = [
   'OPTIONAL_SCANLINES',
   'OPTIONAL_VIGNETTE',
   'USE_WORLDTIME_FALLBACK',
+  'L324_ALIGNED_ROAD',
+];
+
+const EXTRA_COMBOS = [
+  { label: 'custom:POM32+CRATE_FALLBACK1', overrides: { POM_STEPS: '32', CRATE_FALLBACK: '1' } },
 ];
 
 const COMPAT_FORBIDDEN_PATTERNS = [
@@ -197,6 +203,12 @@ function buildProfileAndEdgeCombos(options, profiles) {
     const values = OPTION_VALUES.get(optName) ?? [];
     for (const val of values) {
       pushUnique(`${optName}=${val}`, { [optName]: val });
+    }
+  }
+
+  for (const extra of EXTRA_COMBOS) {
+    if (Object.keys(extra.overrides).every((k) => presentNames.has(k))) {
+      pushUnique(extra.label, extra.overrides);
     }
   }
 

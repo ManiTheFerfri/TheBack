@@ -2,6 +2,7 @@
 // Zero geometry shaders; runs identically on GL 4.3 Cinema and GL 4.1 Compat.
 
 #define GRASS_SHELLS 32 // [8 16 32]
+#define L324_ALIGNED_ROAD 1 // [0 1]
 
 vec3 evalShellGrass(vec3 color, vec3 rayDirWorld, float opaqueDist, int levelId, float gt, bool lightningActive, out float grassHitDist) {
     grassHitDist = opaqueDist;
@@ -60,7 +61,14 @@ vec3 evalShellGrass(vec3 color, vec3 rayDirWorld, float opaqueDist, int levelId,
 
         // L324 road & gas-station exclusion mask
         if (levelId == 6) {
-            if ((mod(pXZ.x, 1000.0) < 8.0) ||
+#if L324_ALIGNED_ROAD == 1
+            bool onRoad = (mod(pXZ.x, 1000.0) < 8.0);
+#else
+            float chunkX = floor(pXZ.x / 16.0);
+            float iLocal = pXZ.x - chunkX * 16.0;
+            bool onRoad = (mod(iLocal + abs(chunkX * 16.0), 1000.0) < 8.0);
+#endif
+            if (onRoad ||
                 (pXZ.y > 0.0 && pXZ.y < 27.0 && pXZ.x > 8.0 && pXZ.x < 56.0)) {
                 continue;
             }
