@@ -1,0 +1,159 @@
+#include "/lib/common.glsl"
+#include "/lib/worldday_decode.glsl"
+#include "/lib/voxel_lights.glsl"
+#include "/lib/dda_voxel.glsl"
+#include "/lib/flashlight.glsl"
+
+in vec2 vUV;
+
+/* RENDERTARGETS: 0 */
+layout(location = 0) out vec4 fragColortex0;
+
+void main() {
+    vec4 existing = texture(colortex0, vUV);
+
+    // Hand mask passthrough
+    float handMask = texture(colortex4, vUV).b;
+    if (handMask > 0.5) {
+        fragColortex0 = existing;
+        return;
+    }
+
+    vec4 c2 = texture(colortex2, vUV);
+    int matId = int(round(c2.a * 255.0));
+
+    // Vanilla passthrough sentinel
+    if (matId == 250) {
+        fragColortex0 = existing;
+        return;
+    }
+
+    // Sky passthrough
+    float depth = texture(depthtex0, vUV).r;
+    if (depth >= 0.99999) {
+        fragColortex0 = existing;
+        return;
+    }
+
+    vec3 albedo = c2.rgb;
+    vec4 c1 = texture(colortex1, vUV);
+    vec3 normalVS = safeNormalize(c1.xyz);
+    float smoothness = c1.w;
+    vec3 worldNormal = safeNormalize((gbufferModelViewInverse * vec4(normalVS, 0.0)).xyz);
+
+    vec4 c3 = texture(colortex3, vUV);
+    float f0 = c3.r;
+    float emissive = c3.b;
+    vec2 lmLevels = unpackLightmap(c3.a);
+
+    // Emissive handling: only matId 100 is fullbright white; other emissive pixels preserve albedo.
+    // Do NOT blanket-match matId == 19 || (matId >= 27 && matId <= 31).
+    if (matId == 100) {
+        fragColortex0 = vec4(1.0);
+        return;
+    }
+    if (emissive > 0.0) {
+        fragColortex0 = vec4(albedo, 1.0);
+        return;
+    }
+
+    vec3 ndc = vec3(vUV * 2.0 - 1.0, depth * 2.0 - 1.0);
+    vec3 viewPos = projectAndDivide(gbufferProjectionInverse, ndc);
+    vec3 feetPos = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
+    vec3 relShadedPos = feetPos + fract(cameraPosition);
+
+    WorldDayState ws = decodeWorldDay(worldDay, worldTime);
+    int levelId = resolveLevelId(ws);
+
+    // Base ambient / fallback:
+    // - L0/L1/L2/L324 start at 0.0
+    // - Poolrooms (4) & InfField (5) use colortex5 * albedo
+    // - Compat GL41 or Cinema when shadowPassRan == 0u (NEVER emitterCount == 0u) falls back to colortex5 * albedo
+    vec3 lmColor = texture(colortex5, vUV).rgb;
+    bool useVanillaBase = (levelId == 4 || levelId == 5);
+    #ifdef GL43_CINEMA
+    bool useFallback = (shadowPassRan == 0u);
+    #else
+    bool useFallback = true;
+    #endif
+
+    // Phase 6D hook: integrate getShadow (shadowtex0) and Poolrooms tint here
+    vec3 lit = (useVanillaBase || useFallback) ? (lmColor * albedo) : vec3(0.0);
+
+    #ifdef GL43_CINEMA
+    if (shadowPassRan != 0u) {
+        uint count = min(emitterCount, 256u);
+        for (uint i = 0u; i < count; i++) {
+            Emitter e = emitters[i];
+            vec3 ePos = e.posAndRadius.xyz;
+            float eRadius = e.posAndRadius.w;
+            vec3 eColor = e.colorAndType.rgb;
+            int eType = int(round(e.colorAndType.w));
+
+            if (eType == 0 || eType == 3) {
+                vec3 offset = ePos - relShadedPos;
+                float dist = length(offset);
+                if (dist >= eRadius || dist < 1e-5) continue;
+
+                vec3 origin = relShadedPos;
+                if (eType == 0) {
+                    vec3 T, B;
+                    buildOrthonormalBasis(worldNormal, T, B);
+                    vec2 jitter = (hash22(vUV * 453.346) * 2.0 - 1.0) * 0.01;
+                    origin += T * jitter.x + B * jitter.y;
+                }
+                if (ddaVoxelOccluded(origin, ePos, worldNormal)) continue;
+
+                vec3 lightDirVS = safeNormalize((gbufferModelView * vec4(offset, 0.0)).xyz);
+                lit += evalPointLight(albedo, normalVS, lightDirVS, dist, eRadius, eColor);
+            } else if (eType == 1) {
+                if (length(ePos - relShadedPos) >= eRadius + 1.5) continue;
+
+                vec3 N = safeNormalize(e.dirAndAngle.xyz);
+                vec3 T, B;
+                buildOrthonormalBasis(N, T, B);
+                mat4 planeMat = buildAreaPlaneMatrix(T, B, N, ePos);
+                mat4 invPlaneMat = buildAreaInvPlaneMatrix(T, B, N, ePos);
+                AreaLightResult ar = closestPointOnPlaneAndAngle(relShadedPos, planeMat, invPlaneMat, vec2(0.9, 0.0));
+
+                vec3 offset = ar.position - relShadedPos;
+                float dist = length(offset);
+                if (dist >= eRadius || dist < 1e-5) continue;
+                if (ddaVoxelOccluded(relShadedPos, ar.position, worldNormal)) continue;
+
+                vec3 lightDirVS = safeNormalize((gbufferModelView * vec4(offset, 0.0)).xyz);
+                lit += evalAreaLight(albedo, normalVS, lightDirVS, dist, eRadius, ar.angle, e.dirAndAngle.w, eColor);
+            } else if (eType == 2) {
+                vec3 offset = ePos - relShadedPos;
+                float dist = length(offset);
+                if (dist >= eRadius || dist < 1e-5) continue;
+                if (ddaVoxelOccluded(relShadedPos, ePos, worldNormal)) continue;
+
+                vec3 lightDirVS = safeNormalize((gbufferModelView * vec4(offset, 0.0)).xyz);
+                lit += evalPointLight(albedo, normalVS, lightDirVS, dist, eRadius, vec3(0.5, 0.0, 0.0));
+
+                vec3 axis1 = safeNormalize(e.dirAndAngle.xyz);
+                float maxAngle = e.dirAndAngle.w;
+                vec3 T1, B1;
+                buildOrthonormalBasis(axis1, T1, B1);
+                mat4 pm1 = buildAreaPlaneMatrix(T1, B1, axis1, ePos);
+                mat4 ipm1 = buildAreaInvPlaneMatrix(T1, B1, axis1, ePos);
+                AreaLightResult ar1 = closestPointOnPlaneAndAngle(relShadedPos, pm1, ipm1, vec2(0.0));
+                lit += evalAreaLight(albedo, normalVS, lightDirVS, dist, eRadius, ar1.angle, maxAngle, eColor);
+
+                vec3 axis2 = -axis1;
+                vec3 T2, B2;
+                buildOrthonormalBasis(axis2, T2, B2);
+                mat4 pm2 = buildAreaPlaneMatrix(T2, B2, axis2, ePos);
+                mat4 ipm2 = buildAreaInvPlaneMatrix(T2, B2, axis2, ePos);
+                AreaLightResult ar2 = closestPointOnPlaneAndAngle(relShadedPos, pm2, ipm2, vec2(0.0));
+                lit += evalAreaLight(albedo, normalVS, lightDirVS, dist, eRadius, ar2.angle, maxAngle, eColor);
+            }
+        }
+    }
+    #endif
+
+    lit += evalFlashlight(albedo, normalVS, viewPos, relShadedPos, smoothness, f0, ws, levelId);
+
+    fragColortex0 = vec4(clamp(lit, 0.0, 1.0), 1.0);
+}

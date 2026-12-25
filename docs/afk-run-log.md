@@ -419,6 +419,12 @@
 - **Stage 3 Review Fixes (`0 BLOCKER, 1 MAJOR, 5 MINOR`):** Added `vHasTangent` + orthonormal fallback basis preventing rank-1 degenerate TBN when `at_tangent` is missing/zero/collinear; moved implicit-derivative `texture()` fetches above `discard` in `gbuffers_entities.fsh.glsl`; re-orthogonalized `B = safeNormalize(cross(N, T) * vTangentSign)`; passed `vPlayerPos` for cancellation-free `viewRayWorld`; cached `nTap` in POM loop avoiding duplicate `normals` fetch. (`POM_STEPS == 32` miss-hole parity noted for Medium preset live QA.)
 - **Verification Gate:** `node shaderpack/build-shaders.mjs` (`Cinema-GL43=3734318 B`, `Compat-GL41=3734155 B`), `node --test shaderpack/test/properties.test.mjs` (`6/6` pass), `pwsh -File tools/glsl-matrix-check.ps1` (`GLSL_MATRIX_PASS: 204 shader variants compiled with 0 errors, 0 warnings`), `LEGACY_TOKEN_COUNT=0`.
 
+### Slice 6C — Voxelization, SSBO 0 Emitters, 48-Step 3D DDA & Deferred Lighting
+- **Status:** `DONE` (Stage 3 independent review findings fixed, live Iris `1.21.11` check queued under `PENDING_HUMAN_VISUAL_QA`)
+- **Deliverables:** `lib/voxel_lights.glsl` (`std430` `Emitter` 48 B, `EmitterBuffer` 12,320 B <= 16,384 B, `r32ui` `voxelImg`), `lib/dda_voxel.glsl` (48-step Bug #4 fix: positive `tMax`, `<=` tie-breaking, `0.009` bias, `texelFetch`), `lib/flashlight.glsl` (`FLASHLIGHT_ENHANCEMENTS ∈ {0,1}`, Veil Point/Area helpers, dual-cone Half-Lambert flashlight with GL43 SSBO lag & GL41 `gbufferPreviousModelView` fallback), `begin.csh` + `program/begin.csh.glsl`, `shadow.{vsh,fsh}` + `program/shadow.{vsh,fsh}.glsl` (`at_midBlock.xyz`, `104/15/207` + emitter exclusion keeping `id == 0` solid, `imageAtomicOr(..., 0x8000u)` dedup, L0 `y >= 25.0` clip), `shadowcomp.csh` + `program/shadowcomp.csh.glsl` (`shadowPassRan = 1u`, `<= 256u`, emergency beacon rotation), `deferred1.{vsh,fsh}` + `program/deferred1.{vsh,fsh}.glsl` (`colortex5` fallback gated strictly on `shadowPassRan == 0u`, floor-relative coords, `matId == 100` vs `emissive > 0.0`, LDR clamp), plus `tools/glsl-iris-preamble.glsl` & `tools/glsl-matrix-check.mjs` updates.
+- **Stage 3 Review Fixes (`1 BLOCKER, 2 MAJOR, 4 MINOR`):** Added missing `chunkOffset` (`feetPos`) in `shadow.vsh.glsl` `gl_Position`; added camera-plane/`clip.w` guard in `flashlightContactShadow` & UB-safe Fresnel polynomial replacing `pow(..., 5.0)`; added antiparallel `mix` snap-to-`camFwd` in `begin.csh.glsl` / `flashlight.glsl`; picked `up = (0,0,1)` for vertical normals so `ceiling_light` `0.9m` strip aligns along world X; aligned `ddaVoxelOccluded(origin, target, normal)` parameter order.
+- **Verification Gate:** `node shaderpack/build-shaders.mjs` (`Cinema-GL43=3744684 B`, `Compat-GL41=3744069 B`), `node --test shaderpack/test/properties.test.mjs` (`6/6` pass), `pwsh -File tools/glsl-matrix-check.ps1` (`GLSL_MATRIX_PASS: 246 shader variants compiled with 0 errors, 0 warnings`), `Legacy GLSL token count: 0`, zero `.csh` in `Compat-GL41` zip.
+
 ---
 
 ---
@@ -426,6 +432,9 @@
 ## Pending Human Visual QA Ledger
 
 *(Consolidated checklist of every verification step requiring a live GUI Minecraft / Iris client.)*
+
+### Phase 6C — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
+- [ ] **Voxel DDA, SSBO emitters & dual-cone flashlight:** Verify L0 warm yellow `(1.0, 0.9412, 0.3922)` + maze wall shadows with zero light leak, L0 blackout + `F` flashlight lag & dual-cone falloff, L2 blue tubes `(1.0, 1.0, 1.275)`, `ceiling_light` strip oriented along world X, red rotating `400°/s` emergency beacon (`type == 2`), `Compat-GL41` `colortex5` fallback, and zero runaway `emitterCount`.
 
 ### Phase 6B — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
 - [ ] **Multi-block PBR, `floor_tiling` handedness & 75-step POM:** Verify L0 `carpet_block` (`1.25×` normal-only) & `bricks` (`5×5` POM, no block-edge seam), L1 `concrete11` (`8×8` POM), L324 `road`/`pavement`/`floor_tiling` (confirm no double-flip on `floor_tiling` lighting orientation), `wooden_crate` (`depthMult=0.90` miss discard at `CRATE_FALLBACK=0` & Medium `POM_STEPS=32`), and `ItemDisplay` LabPBR props (`chain_fence`, `pillar`, `window`, `red_metal_casing`, `emergency_light`, `thin/tiny_fluorescent_light`) with unblended `colortex1..5`.

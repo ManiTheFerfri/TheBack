@@ -2,6 +2,7 @@
 // Injected AFTER #version and #define GL43_CINEMA / GL41_COMPAT.
 
 uniform float frameTimeCounter;
+uniform float frameTime;
 uniform int worldDay;
 uniform int worldTime;
 uniform int heldItemId;
@@ -32,10 +33,12 @@ uniform mat4 shadowProjectionInverse;
 uniform vec3 sunPosition;
 uniform vec3 moonPosition;
 uniform vec3 shadowLightPosition;
+uniform vec4 lightningBoltPosition;
 uniform vec4 entityColor;
 uniform int entityId;
 uniform int blockEntityId;
 uniform int renderStage;
+const int MC_RENDER_STAGE_TERRAIN_SOLID = 12;
 uniform int isEyeInWater;
 uniform float rainStrength;
 uniform vec3 fogColor;
@@ -74,6 +77,10 @@ uniform sampler2D vhsNoiseTex;
 uniform sampler2D youCantEscapeTex;
 uniform sampler2D creepyFace1Tex;
 uniform sampler2D creepyFace2Tex;
+
+#if defined(GL43_CINEMA) && defined(THEBACK_STAGE_FRAG)
+uniform usampler3D voxelSampler;
+#endif
 
 #ifdef THEBACK_STAGE_VERT
 in vec3 vaPosition;

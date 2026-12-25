@@ -20,6 +20,9 @@ const STAGE_BY_EXT = new Map([
 const OPTION_VALUES = new Map([
   ['SHOW_HANDS', ['0', '1']],
   ['USE_WORLDTIME_FALLBACK', ['0', '1']],
+  ['POM_STEPS', ['0', '32', '75']],
+  ['CRATE_FALLBACK', ['0', '1']],
+  ['FLASHLIGHT_ENHANCEMENTS', ['0', '1']],
 ]);
 
 function findGlslangValidator() {
@@ -304,7 +307,11 @@ function checkTarget({ label, shadersRoot, profile, useOwnHeader, glslangBin, pr
 
     for (const combo of combos) {
       const variantBody = applyOptionOverrides(body, combo);
-      const stageMacro = entry.ext === '.vsh' ? '#define THEBACK_STAGE_VERT' : null;
+      const stageMacro = entry.ext === '.vsh'
+        ? '#define THEBACK_STAGE_VERT'
+        : entry.ext === '.fsh'
+          ? '#define THEBACK_STAGE_FRAG'
+          : '#define THEBACK_STAGE_COMP';
       const assembled = [
         headerVersion,
         headerMacro,
