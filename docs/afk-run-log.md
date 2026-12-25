@@ -141,11 +141,43 @@
   2. **`docs/plans/phase-1-scaffold-datapack-resourcepack.md` (Task 1.4):** Updated `pack-pbr.mjs` spec and Task 1.4 test/checklist to compute `flipGreen` per texture set using `normalFlipOverrides` (`overrides.has(setName) ? !globalFlip : globalFlip`), asserting both `floor_tiling` flipped and non-overridden sets (`bricks`/`concrete`) unchanged.
   3. **`NoteBlockCarrierGuard` Strategy A live verification (`docs/phase-0-spike-report.md`):** Re-downloaded pinned Paper `1.21.11-133` (SHA-256 verified), ran `GuardProbePlugin` compiled with `javac --release 25` against `Bukkit.getPluginManager().callEvent(...)` with a dynamic `Player` proxy (`jdk.proxy2.$Proxy75`). All 9 checks passed: `GUARD_PROBE_SUMMARY: ALL_OK=true risingEdges=2 beltCleared=1 physicsCancelled=4 interactCalls=2 placeCalls=1 chunkUnloads=18`. Cleaned up `run/spike1-guard/` completely. (Note: post-interact vanilla note increment was simulated in the headless probe; live human right-click UX stays in `PENDING_HUMAN_VISUAL_QA`.)
 
+### Phase 0 PR #4 Merged
+- **PR:** https://github.com/ManiTheFerfri/TheBack/pull/4 (`merge commit 7477e4a`)
+- **CodeRabbit Review:** Real review completed (`submitted_at: 2026-12-25T10:18:21Z`, 3 Minor findings); all 3 fixed in `ad5e792`, replied on all 3 inline threads, merged cleanly.
+
+---
+
+## Phase 1 — Clean Scaffold, Datapack, Carrier Manifest v2, LabPBR 1.3, 3 Multi-Version RP Zips & BetterModel Rigs
+- **Branch:** `phase/1-scaffold-datapack-rp` (PR #5 against `main`)
+- **Timestamp:** `2026-12-25T14:16+03:30`
+- **Status:** `DONE` (all 6 tasks passed Stage 3 independent review + full Phase 1 Test Gate green; live-client Overworld RP visual verification queued under `PENDING_HUMAN_VISUAL_QA`)
+- **Task Commits:**
+  - `6771868` — **Task 1.1:** GPL-3.0 `LICENSE` (`upstream/LICENSE` + SpacePotato/Herr Chaos/MetaOne credits), Gradle `9.9.4` wrapper (`gradlew` LF, `100755`), Shadow `9.6.1`, Java 25 toolchain, `paper-plugin.yml` (`load: STARTUP`, map `dependencies.server` `required: false`), `Caffeine 3.2.0` (relocated + excluded from `minimize`), `JOML 1.10.8`, `ViaVersion 5.13.2`, `voicechat-api 2.5.27` (`2.5.26` returned 404), `bettermodel-bukkit-api 3.9.0`, `PluginBuildContractTest` (`2/2` pass), fixed `.gitignore` `/node_modules/` → `**/node_modules/`.
+  - `84f5c51` — **Task 1.2:** All `19` `1.21.11` (`[94, 1]`) datapack JSON files (flat `monster_spawn_light_level`, `piglins_zombify: true`, `carvers: []`, `#rrggbb` hex colors, `mood.sound: "theback:silence"`, no `default_clock`, verbatim `acid_water`/`smiler`), `DatapackInstaller.java` (atomic replace, zip-slip guard, content SHA-256), `DatapackSchemaTest` (`7/7` pass).
+  - `83d1bdf` — **Task 1.3:** `resourcepack/build-manifest.mjs`, `carrier-manifest.json` (`74` blocks, `333` runtime states, `28` `note_block` powered mob-head states `1..24`, `101` items CMD `1001..1266`, N↔S & E↔W facing swaps on `new_stairs` & `slope`), `docs/carrier-fidelity.md`, `manifest.test.mjs` (`12/12` pass).
+  - `c521ca6` — **Task 1.4:** `resourcepack/pack-pbr.mjs` (pure-Node 1/2/4/8/16-bit PNG decoder + `pngjs` 8-bit RGBA output, per-set `normalFlipOverrides` flipping ONLY `floor_tiling`, LabPBR `_n.a>=1` / `_n.b=255` / non-emissive `_s.a=255` / emissive `_s.a=250` & `254` / porosity sentinels `_s.b=250..254`, preserved `emergency_light_white.png`, `dirt_color`→`dirt`), `pbr.test.mjs` (`7/7` pass, `135` files).
+  - `fc4c4ee` — **Task 1.5:** `resourcepack/ogg-duration.mjs`, `generate.mjs`, `sound-durations.json` (`65` upstream sound keys + `vanilla_wood_step`/`vanilla_copper_step`, `light_blink` dedup `10→8` with weight `3`, `139/143` `.ogg`s, `15` looping tracks), `v26_1_plus` complete `1,350`-state `note_block.json` overlay, `format=lab-pbr/1.3` in all 3 zips, `17` composited stamina font frames, `30` Smiler alpha-prebaked billboards, `resourcepack.test.mjs` (`9/9` pass), updated `phase-1` plan line 374 (`136/21` → `109/25`).
+  - `4d5780c` — **Task 1.6:** `models/build-bbmodels.mjs` (+ `"render-mode"` for BetterModel `3.9.0`), `skin_walker_final.bbmodel` (`37` bones, `28` cubes, `4` textures, baked `11.0s` `transition` with zero Molang/step), `skin_walker_disguise.bbmodel` (`13` bones, `12` cubes), `walker.bbmodel` (`52` bones, `47` cubes, `±90°` legs, fullbright `eyes` on `walker.png`), `TheBack-BetterModel-Sources.zip` (`95,192` B), `resourcepack/build-bettermodel-legacy.mjs` (bounds-checked pure-Node zip reader, code-unit sort, CMD `>= 50000`), `models/test/bbmodel.test.mjs` (`5/5` pass).
+- **Full Phase 1 Test Gate (exit `0`, `22s`):**
+  - `node --test resourcepack/test/*.test.mjs models/test/*.test.mjs` → **`33/33` pass, `0` fail** (`3.73s`).
+  - `.\gradlew.bat test shadowJar verifyJarBudget --offline` → **`BUILD SUCCESSFUL` (`9/9` JUnit pass)**, **`TheBack-plugin-0.1.0.jar = 1,896,381 B (1.809 MB < 5 MB)`**, `711` relocated Caffeine classes, `0` `.png`/`.ogg`.
+  - Core RP zips (all `<= 150 MB`): `TheBack-RP-v1_21_9_plus.zip` (`62.82 MB`), `TheBack-RP-v1_21_4_to_8.zip` (`62.82 MB`), `TheBack-RP-Legacy.zip` (`62.79 MB`).
+- **Issues & Notes:**
+  - `voicechat-api:2.5.26` returned 404 on Max Henkel's Maven; pinned `2.5.27`.
+  - `bettermodel-paper-api` does not exist on Maven Central; used `bettermodel-bukkit-api:3.9.0` (transitively pulls `bettermodel-api:3.9.0`).
+  - `pack-pbr.mjs` latent note: 1/2/4-bit Gray + `tRNS` sample scaling before comparison (no upstream asset uses that mode).
+  - `resourcepack/generate.mjs` minor note: unreferenced upstream orphan `models/item/staircase.json` points to nonexistent `theback:block/staircase`.
+  - `models/build-bbmodels.mjs`: added `"render-mode"` alongside `"render_mode"` for BetterModel `3.9.0`; `animators.effects` uses Blockbench `effect` (not BetterModel `script`) — sound triggers stay driven by Phase 5 Java code.
+
 ---
 
 ## Pending Human Visual QA Ledger
 
 *(Consolidated checklist of every verification step requiring a live GUI Minecraft / Iris client.)*
+
+### Phase 1 — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
+- [ ] **Overworld vanilla integrity check:** Load `TheBack-RP-v1_21_9_plus.zip` (+ BetterModel generated pack once exported) on a live `1.21.11` client in an Overworld world and verify barrels, diorite stairs, iron bars, sea lanterns, grass, stone, wood, and unpowered/melodic note blocks look 100% vanilla.
+- [ ] **Smiler & Stamina overlay visual check:** Spot-check `smiler_{1,2,3}_a{01..10}` alpha ramp, `stamina_00..16` lightning-bolt composite frames, and `power_pole` 16-face cylinder rendering in-game.
 
 ### Phase 0 — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
 - [ ] **Paper `26.4` + ViaBackwards `1.21.11` Iris test (Spike 1 Step 3):** Test whether a real `1.21.11` Fabric + Sodium + Iris client connecting via ViaBackwards `v5.x` to Paper `26.4` preserves `dimension.properties` / fallback, exact 23-bit `worldDay` with `worldTime=6000`, light propagation, and BetterModel `3.9.0` entity rigs. (`paperTarget = "1.21.11"` is locked as `provisional_afk_choice` until tested.)
