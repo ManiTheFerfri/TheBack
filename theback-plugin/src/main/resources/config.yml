@@ -26,6 +26,11 @@ resource-pack:
   bettermodel-legacy-url: ""
   bettermodel-legacy-sha1: ""
 
+shader:
+  # Must match the shader pack build's worldDayCrossVersion mode:
+  # NATIVE_WORLDDAY or FALLBACK_WORLDTIME_NON_SUNLIT
+  world-day-cross-version: NATIVE_WORLDDAY
+
 transitions:
   party-mode: false                    # false = solo default; true = fixed multi-player party transfer
   enable-level1-to-level324: false     # upstream route is commented out; opt-in here

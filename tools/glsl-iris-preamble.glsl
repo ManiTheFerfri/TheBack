@@ -1,0 +1,42 @@
+// Iris StandardMacros environment defines for glslangValidator CI.
+// Verified against iris-fabric-1.10.8+mc1.21.11.jar (StandardMacros & WorldRenderingPhase).
+// Injected AFTER #version and #define GL43_CINEMA / GL41_COMPAT.
+
+#define IS_IRIS 1
+#define MC_VERSION 12111
+#ifdef GL43_CINEMA
+#define MC_GLSL_VERSION 430
+#else
+#define MC_GLSL_VERSION 410
+#endif
+#define MC_NORMAL_MAP
+#define MC_SPECULAR_MAP
+#define MC_RENDER_QUALITY 1.0
+#define MC_SHADOW_QUALITY 1.0
+#define MC_HAND_DEPTH 0.125
+
+// Exact net.irisshaders.iris.pipeline.WorldRenderingPhase ordinals (0..23)
+#define MC_RENDER_STAGE_NONE 0
+#define MC_RENDER_STAGE_SKY 1
+#define MC_RENDER_STAGE_SUNSET 2
+#define MC_RENDER_STAGE_CUSTOM_SKY 3
+#define MC_RENDER_STAGE_SUN 4
+#define MC_RENDER_STAGE_MOON 5
+#define MC_RENDER_STAGE_STARS 6
+#define MC_RENDER_STAGE_VOID 7
+#define MC_RENDER_STAGE_TERRAIN_SOLID 8
+#define MC_RENDER_STAGE_TERRAIN_CUTOUT_MIPPED 9
+#define MC_RENDER_STAGE_TERRAIN_CUTOUT 10
+#define MC_RENDER_STAGE_ENTITIES 11
+#define MC_RENDER_STAGE_BLOCK_ENTITIES 12
+#define MC_RENDER_STAGE_DESTROY 13
+#define MC_RENDER_STAGE_OUTLINE 14
+#define MC_RENDER_STAGE_DEBUG 15
+#define MC_RENDER_STAGE_HAND_SOLID 16
+#define MC_RENDER_STAGE_TERRAIN_TRANSLUCENT 17
+#define MC_RENDER_STAGE_TRIPWIRE 18
+#define MC_RENDER_STAGE_PARTICLES 19
+#define MC_RENDER_STAGE_CLOUDS 20
+#define MC_RENDER_STAGE_RAIN_SNOW 21
+#define MC_RENDER_STAGE_WORLD_BORDER 22
+#define MC_RENDER_STAGE_HAND_TRANSLUCENT 23

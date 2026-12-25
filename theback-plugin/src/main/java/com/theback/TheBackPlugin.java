@@ -130,7 +130,7 @@ public final class TheBackPlugin extends JavaPlugin {
         String version = getPluginMeta().getVersion();
 
         saveDefaultConfig();
-        TheBackConfig config = TheBackConfig.load(getConfig());
+        TheBackConfig config = TheBackConfig.load(getConfig(), getLogger());
         validateRuntimeRngMode(config.world().rngMode());
         this.activeConfig = config;
 
@@ -208,7 +208,7 @@ public final class TheBackPlugin extends JavaPlugin {
         );
         this.worldDayShaderChannel = new WorldDayShaderChannel(
                 this,
-                WorldDayShaderChannel.MODE_NATIVE_WORLDDAY
+                config.shader().worldDayCrossVersion()
         );
         this.multiPackDeliveryListener = new MultiPackDeliveryListener(
                 this,
@@ -661,11 +661,14 @@ public final class TheBackPlugin extends JavaPlugin {
 
     private TheBackConfig.ReloadResult reloadActiveConfig() {
         reloadConfig();
-        TheBackConfig.ReloadResult result = activeConfig.reload(getConfig());
+        TheBackConfig.ReloadResult result = activeConfig.reload(getConfig(), getLogger());
         this.activeConfig = result.config();
         noteBlockCarrierGuard.setEnabled(activeConfig.overworld().noteBlockCarrierGuard());
         levelManager.applyConfig(activeConfig);
         multiPackDeliveryListener.applyConfig(activeConfig.resourcePack());
+        if (worldDayShaderChannel != null) {
+            worldDayShaderChannel.setCrossVersionMode(activeConfig.shader().worldDayCrossVersion());
+        }
         flashlightManager.applyConfig(activeConfig.mechanics());
         flickerEngine.applyConfig(activeConfig);
         staminaController.applyConfig(activeConfig);
