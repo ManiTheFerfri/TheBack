@@ -129,13 +129,31 @@ void main() {
     bool useVanillaBase = (levelId == 4 || levelId == 5);
     #ifdef GL43_CINEMA
     bool useFallback = (shadowPassRan == 0u);
-    #else
-    bool useFallback = true;
-    #endif
-
     vec3 baseColor = (levelId == 4)
         ? (lmColor * getPoolroomsLightColor(sunsetTimer) * albedo)
         : (lmColor * albedo);
+    #else
+    bool useFallback = true;
+    vec3 baseColor;
+    if (levelId == 1) {
+        baseColor = lmColor * vec3(1.0, 0.9412, 0.3922) * albedo;
+    } else if (levelId == 2) {
+        baseColor = lmColor * vec3(0.612, 0.612, 0.612) * albedo;
+    } else if (levelId == 3) {
+        baseColor = lmColor * vec3(1.0, 1.0, 1.275) * albedo;
+    } else if (levelId == 4) {
+        vec3 skyContrib = getPoolroomsLightColor(sunsetTimer) * (lmLevels.y / 15.0);
+        vec3 blockContrib = vec3(0.6125, 0.6125, 0.8925) * (lmLevels.x / 15.0);
+        vec3 poolTint = clamp(max(skyContrib, blockContrib), 0.0, 1.0);
+        baseColor = max(poolTint, lmColor * 0.5) * albedo;
+    } else if (levelId == 5) {
+        baseColor = lmColor * vec3(1.0) * albedo;
+    } else if (levelId == 6) {
+        baseColor = lmColor * vec3(0.85, 0.85, 0.90) * albedo;
+    } else {
+        baseColor = lmColor * albedo;
+    }
+    #endif
     vec3 lit = (useVanillaBase || useFallback) ? baseColor : vec3(0.0);
 
     #ifdef GL43_CINEMA
@@ -214,7 +232,15 @@ void main() {
     if (!lightningBypass && (levelId == 4 || (levelId == 1 && USE_WORLDTIME_FALLBACK == 0))) {
         vec3 shadowLightDirWS = safeNormalize((gbufferModelViewInverse * vec4(shadowLightPosition, 0.0)).xyz);
         float lightDir = dot(shadowLightDirWS, worldNormal);
+        #ifdef GL43_CINEMA
         lit = getShadow(lit, feetPos, worldNormal, viewDist, vUV, sunsetTimer, lightDir);
+        #else
+        if (levelId == 4) {
+            lit = getShadow(lit, feetPos, worldNormal, viewDist, vUV, sunsetTimer, lightDir);
+        } else {
+            lit = getShadow1Tap(lit, feetPos, worldNormal, viewDist);
+        }
+        #endif
     }
 
     lit += evalFlashlight(albedo, normalVS, viewPos, relShadedPos, smoothness, f0, ws, levelId);

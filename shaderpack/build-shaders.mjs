@@ -275,15 +275,257 @@ function stampEntryStub(content, profile) {
   return [targetVersion, targetMacro, ...filtered].join('\n');
 }
 
+const COMPAT_STRIPPED_LIBS = new Set([
+  'lib/voxel_lights.glsl',
+  'lib/dda_voxel.glsl',
+]);
+
+const COMPAT_STRIPPED_INCLUDES = new Set([
+  '/lib/voxel_lights.glsl',
+  '/lib/dda_voxel.glsl',
+]);
+
+const COMPAT_MEDIUM_DEFAULTS = new Map([
+  ['POM_STEPS', '0'],
+  ['SSR_STEPS', '90'],
+  ['SSAO_SAMPLES', '10'],
+  ['GRASS_SHELLS', '16'],
+  ['MOTION_BLUR_SAMPLES', '16'],
+  ['VOLUMETRIC_LIGHT', '1'],
+  ['PUDDLES', '1'],
+  ['LEVEL1_FOG', '1'],
+]);
+
+const FORBIDDEN_COMPAT_PATTERNS = [
+  ['GL43_CINEMA', /\bGL43_CINEMA\b/],
+  ['imageAtomicOr', /\bimageAtomicOr\b/],
+  ['atomicAdd', /\batomicAdd\b/],
+  ['imageStore', /\bimageStore\b/],
+  ['layout(r32ui)', /layout\s*\(\s*r32ui\b/],
+  ['layout(r8)', /layout\s*\(\s*r8\b/],
+  ['layout(std430)', /layout\s*\(\s*std430\b/],
+  ['uimage3D', /\buimage3D\b/],
+  ['image2D', /\bimage2D\b/],
+  ['usampler3D', /\busampler3D\b/],
+  ['voxelizeLightBlocks', /\bvoxelizeLightBlocks\b/],
+  ['shadow.culling = reversed', /\bshadow\.culling\s*=\s*reversed\b/],
+  ['REVERSED_CULLING', /\bREVERSED_CULLING\b/],
+  ['#version 430', /#version\s+430\b/],
+];
+
+const FORBIDDEN_COMPAT_CODE_PATTERNS = [
+  ['std430', /\bstd430\b/],
+  ['r32ui', /\br32ui\b/],
+  ['bufferObject.', /\bbufferObject\./],
+  ['image.', /\bimage\./],
+  ['CUSTOM_IMAGES', /\bCUSTOM_IMAGES\b/],
+  ['SSBO', /\bSSBO\b/],
+  ['COMPUTE_SHADERS', /\bCOMPUTE_SHADERS\b/],
+];
+
+const TEXT_EXTENSIONS = new Set(['.glsl', '.vsh', '.fsh', '.csh', '.gsh', '.properties', '.lang', '.txt', '.md']);
+
+function stripLineAndBlockComments(text) {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/.*$/gm, '');
+}
+
+function evalGl43Guard(directive, expr) {
+  const c = expr.replace(/\s+/g, ' ').trim();
+  if (directive === 'ifdef') {
+    if (c === 'GL43_CINEMA') return false;
+    if (c === 'GL41_COMPAT') return true;
+    return null;
+  }
+  if (directive === 'ifndef') {
+    if (c === 'GL43_CINEMA') return true;
+    if (c === 'GL41_COMPAT') return false;
+    return null;
+  }
+  if (directive === 'if' || directive === 'elif') {
+    if (/^defined\s*\(\s*GL43_CINEMA\s*\)$/.test(c) || /^defined\s+GL43_CINEMA$/.test(c)) return false;
+    if (/^!\s*defined\s*\(\s*GL43_CINEMA\s*\)$/.test(c) || /^!\s*defined\s+GL43_CINEMA$/.test(c)) return true;
+    if (/^defined\s*\(\s*GL41_COMPAT\s*\)$/.test(c) || /^defined\s+GL41_COMPAT$/.test(c)) return true;
+    if (/^!\s*defined\s*\(\s*GL41_COMPAT\s*\)$/.test(c) || /^!\s*defined\s+GL41_COMPAT$/.test(c)) return false;
+    return null;
+  }
+  return null;
+}
+
+function stripGl43CinemaBlocks(source, fileLabel) {
+  const lines = source.replace(/\r\n/g, '\n').split('\n');
+  const out = [];
+  // Each frame: { parentActive, managed, seenElse, taken, active }
+  const stack = [];
+  const isParentActive = () => (stack.length === 0 ? true : stack[stack.length - 1].active);
+  let inBlockComment = false;
+
+  for (let idx = 0; idx < lines.length; idx++) {
+    const line = lines[idx];
+    let codePart = '';
+    let j = 0;
+    while (j < line.length) {
+      if (inBlockComment) {
+        const end = line.indexOf('*/', j);
+        if (end === -1) {
+          j = line.length;
+        } else {
+          inBlockComment = false;
+          j = end + 2;
+          codePart += ' ';
+        }
+      } else if (line[j] === '/' && line[j + 1] === '/') {
+        break;
+      } else if (line[j] === '/' && line[j + 1] === '*') {
+        inBlockComment = true;
+        j += 2;
+        codePart += ' ';
+      } else {
+        codePart += line[j];
+        j++;
+      }
+    }
+
+    const dirMatch = codePart.match(/^\s*#\s*(ifdef|ifndef|if|elif|else|endif)\b(.*)$/);
+
+    if (dirMatch) {
+      const directive = dirMatch[1];
+      const rest = dirMatch[2].trim();
+
+      if (directive === 'ifdef' || directive === 'ifndef' || directive === 'if') {
+        const parentActive = isParentActive();
+        if (!parentActive) {
+          stack.push({ parentActive: false, managed: false, seenElse: false, taken: false, active: false });
+          continue;
+        }
+        const evalResult = evalGl43Guard(directive, rest);
+        if (evalResult !== null) {
+          stack.push({
+            parentActive: true,
+            managed: true,
+            seenElse: false,
+            taken: evalResult,
+            active: evalResult,
+          });
+          continue;
+        }
+        if (/\b(GL43_CINEMA|GL41_COMPAT)\b/.test(rest)) {
+          throw new Error(`Unsupported compound GL43/GL41 preprocessor guard in ${fileLabel}:${idx + 1}: ${line}`);
+        }
+        stack.push({ parentActive: true, managed: false, seenElse: false, taken: false, active: true });
+        out.push(line);
+        continue;
+      }
+
+      if (directive === 'elif') {
+        if (stack.length === 0) {
+          throw new Error(`Unmatched #elif in ${fileLabel}:${idx + 1}`);
+        }
+        const frame = stack[stack.length - 1];
+        if (!frame.parentActive) {
+          continue;
+        }
+        if (frame.seenElse) {
+          throw new Error(`#elif after #else in ${fileLabel}:${idx + 1}`);
+        }
+        if (frame.managed) {
+          if (frame.taken) {
+            frame.active = false;
+          } else {
+            const evalResult = evalGl43Guard('elif', rest);
+            if (evalResult === null) {
+              throw new Error(`Unsupported #elif guard following GL43/GL41 branch in ${fileLabel}:${idx + 1}: ${line}`);
+            }
+            frame.active = evalResult;
+            frame.taken = evalResult;
+          }
+          continue;
+        }
+        if (/\b(GL43_CINEMA|GL41_COMPAT)\b/.test(rest)) {
+          throw new Error(`Unsupported #elif GL43/GL41 guard inside unmanaged #if in ${fileLabel}:${idx + 1}: ${line}`);
+        }
+        frame.active = true;
+        out.push(line);
+        continue;
+      }
+
+      if (directive === 'else') {
+        if (stack.length === 0) {
+          throw new Error(`Unmatched #else in ${fileLabel}:${idx + 1}`);
+        }
+        const frame = stack[stack.length - 1];
+        if (!frame.parentActive) {
+          continue;
+        }
+        if (frame.seenElse) {
+          throw new Error(`Duplicate #else in ${fileLabel}:${idx + 1}`);
+        }
+        frame.seenElse = true;
+        if (frame.managed) {
+          frame.active = !frame.taken;
+          frame.taken = true;
+          continue;
+        }
+        frame.active = true;
+        out.push(line);
+        continue;
+      }
+
+      if (directive === 'endif') {
+        if (stack.length === 0) {
+          throw new Error(`Unmatched #endif in ${fileLabel}:${idx + 1}`);
+        }
+        const frame = stack.pop();
+        if (frame.parentActive && !frame.managed) {
+          out.push(line);
+        }
+        continue;
+      }
+    }
+
+    if (!isParentActive()) {
+      continue;
+    }
+
+    const incMatch = codePart.trim().match(/^#include\s+"(\/[^"]+)"\s*$/);
+    if (incMatch && COMPAT_STRIPPED_INCLUDES.has(incMatch[1])) {
+      continue;
+    }
+
+    out.push(line);
+  }
+
+  if (stack.length !== 0) {
+    throw new Error(`Unclosed preprocessor conditional(s) (${stack.length}) at EOF in ${fileLabel}`);
+  }
+
+  return out.join('\n');
+}
+
+function applyCompatMediumDefaults(source) {
+  let out = source;
+  for (const [optName, value] of COMPAT_MEDIUM_DEFAULTS) {
+    const re = new RegExp(`^(\\s*#define\\s+${optName}\\s+)(\\S+)(.*)$`, 'gm');
+    out = out.replace(re, `$1${value}$3`);
+  }
+  return out;
+}
+
 function transformCompatProperties(content) {
   const out = [];
   for (const rawLine of content.replace(/\r\n/g, '\n').split('\n')) {
     const trimmed = rawLine.trim();
-    if (out.length === 0 && rawLine.includes('Cinema GL 4.3')) {
-      out.push(rawLine.replace('Cinema GL 4.3', 'Compat GL 4.1'));
+    if (/^# TheBack Iris Shader Pack.*$/.test(rawLine)) {
+      out.push('# TheBack Iris Shader Pack — Compat GL 4.1');
       continue;
     }
-    if (trimmed.startsWith('image.') || trimmed.startsWith('bufferObject.')) {
+    if (
+      trimmed.startsWith('image.') ||
+      trimmed.startsWith('bufferObject.') ||
+      /^voxelizeLightBlocks\b/.test(trimmed) ||
+      /^shadow\.culling\s*=\s*reversed\b/.test(trimmed)
+    ) {
       continue;
     }
     if (trimmed.startsWith('iris.features.required')) {
@@ -292,13 +534,74 @@ function transformCompatProperties(content) {
         .slice(eq + 1)
         .trim()
         .split(/\s+/)
-        .filter((f) => f && f !== 'CUSTOM_IMAGES' && f !== 'SSBO' && f !== 'COMPUTE_SHADERS');
+        .filter((f) => f && f !== 'CUSTOM_IMAGES' && f !== 'SSBO' && f !== 'COMPUTE_SHADERS' && f !== 'REVERSED_CULLING');
       out.push(`iris.features.required = ${feats.join(' ')}`);
       continue;
     }
     out.push(rawLine);
   }
   return out.join('\n');
+}
+
+function assertCompatClean(outShaders) {
+  const files = collectFiles(outShaders);
+  const errors = [];
+  let sawEvalProceduralBirds = false;
+  let sawGetShadow1Tap = false;
+  let sawPrevModelViewFallback = false;
+
+  for (const file of files) {
+    const lowerRel = file.relPath.toLowerCase();
+    const ext = path.extname(lowerRel);
+
+    if (ext === '.csh' || ext === '.gsh' || lowerRel.endsWith('.csh.glsl')) {
+      errors.push(`Forbidden compute/geometry shader in Compat-GL41: ${file.relPath}`);
+      continue;
+    }
+    if (COMPAT_STRIPPED_LIBS.has(file.relPath)) {
+      errors.push(`Forbidden GL43-only lib in Compat-GL41: ${file.relPath}`);
+      continue;
+    }
+    if (!TEXT_EXTENSIONS.has(ext)) continue;
+
+    const text = fs.readFileSync(file.fullPath, 'utf8');
+    if (file.relPath === 'lib/birds.glsl' && text.includes('evalProceduralBirds')) {
+      sawEvalProceduralBirds = true;
+    }
+    if (file.relPath === 'lib/shadows.glsl' && text.includes('getShadow1Tap')) {
+      sawGetShadow1Tap = true;
+    }
+    if (file.relPath === 'lib/flashlight.glsl' && text.includes('gbufferPreviousModelView')) {
+      sawPrevModelViewFallback = true;
+    }
+
+    for (const [label, re] of FORBIDDEN_COMPAT_PATTERNS) {
+      if (re.test(text)) {
+        errors.push(`Forbidden GL43 token '${label}' found in Compat-GL41/${file.relPath}`);
+      }
+    }
+
+    const codeOnly = file.relPath === 'shaders.properties' ? text : stripLineAndBlockComments(text);
+    for (const [label, re] of FORBIDDEN_COMPAT_CODE_PATTERNS) {
+      if (re.test(codeOnly)) {
+        errors.push(`Forbidden GL43 directive/code token '${label}' found in Compat-GL41/${file.relPath}`);
+      }
+    }
+  }
+
+  if (!sawEvalProceduralBirds) {
+    errors.push('Compat-GL41 self-assertion failed: evalProceduralBirds missing from lib/birds.glsl');
+  }
+  if (!sawGetShadow1Tap) {
+    errors.push('Compat-GL41 self-assertion failed: getShadow1Tap missing from lib/shadows.glsl');
+  }
+  if (!sawPrevModelViewFallback) {
+    errors.push('Compat-GL41 self-assertion failed: gbufferPreviousModelView fallback missing from lib/flashlight.glsl');
+  }
+
+  if (errors.length > 0) {
+    throw new Error(`Compat-GL41 self-assertions failed:\n- ${errors.join('\n- ')}`);
+  }
 }
 
 function stageVariant(variantDirName, profile) {
@@ -309,26 +612,41 @@ function stageVariant(variantDirName, profile) {
 
   const files = collectFiles(shadersDir);
   for (const file of files) {
-    const ext = path.extname(file.relPath).toLowerCase();
-    const isCompute = ext === '.csh';
+    const lowerRel = file.relPath.toLowerCase();
+    const ext = path.extname(lowerRel);
+    const isComputeOrGeom = ext === '.csh' || ext === '.gsh' || lowerRel.endsWith('.csh.glsl');
     const isEntryStub = ext === '.vsh' || ext === '.fsh' || ext === '.csh';
+    const isGlslSource = ext === '.glsl' || ext === '.vsh' || ext === '.fsh';
 
-    if (profile === 'GL41_COMPAT' && isCompute) {
-      continue;
+    if (profile === 'GL41_COMPAT') {
+      if (isComputeOrGeom || COMPAT_STRIPPED_LIBS.has(file.relPath)) {
+        continue;
+      }
     }
 
     const dst = path.join(outShaders, file.relPath);
     fs.mkdirSync(path.dirname(dst), { recursive: true });
 
     if (isEntryStub) {
-      const src = fs.readFileSync(file.fullPath, 'utf8');
+      let src = fs.readFileSync(file.fullPath, 'utf8');
+      if (profile === 'GL41_COMPAT') {
+        src = applyCompatMediumDefaults(stripGl43CinemaBlocks(src, file.relPath));
+      }
       fs.writeFileSync(dst, stampEntryStub(src, profile), 'utf8');
     } else if (profile === 'GL41_COMPAT' && file.relPath === 'shaders.properties') {
       const src = fs.readFileSync(file.fullPath, 'utf8');
       fs.writeFileSync(dst, transformCompatProperties(src), 'utf8');
+    } else if (profile === 'GL41_COMPAT' && isGlslSource) {
+      const src = fs.readFileSync(file.fullPath, 'utf8');
+      const stripped = applyCompatMediumDefaults(stripGl43CinemaBlocks(src, file.relPath));
+      fs.writeFileSync(dst, stripped, 'utf8');
     } else {
       fs.copyFileSync(file.fullPath, dst);
     }
+  }
+
+  if (profile === 'GL41_COMPAT') {
+    assertCompatClean(outShaders);
   }
 
   return outRoot;

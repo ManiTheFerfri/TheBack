@@ -35,6 +35,177 @@ const OPTION_VALUES = new Map([
   ['OPTIONAL_VIGNETTE', ['0', '1']],
 ]);
 
+const REQUIRED_PROFILES = ['CINEMA', 'HIGH', 'MEDIUM', 'PERFORMANCE'];
+
+const EDGE_TOGGLE_OPTIONS = [
+  'CRATE_FALLBACK',
+  'FLASHLIGHT_ENHANCEMENTS',
+  'BLOOM_FALLOFF_TUNE',
+  'SHOW_HANDS',
+  'OPTIONAL_SCANLINES',
+  'OPTIONAL_VIGNETTE',
+  'USE_WORLDTIME_FALLBACK',
+];
+
+const COMPAT_FORBIDDEN_PATTERNS = [
+  ['GL43_CINEMA', /\bGL43_CINEMA\b/],
+  ['imageAtomicOr', /\bimageAtomicOr\b/],
+  ['atomicAdd', /\batomicAdd\b/],
+  ['imageStore', /\bimageStore\b/],
+  ['layout(r32ui)', /layout\s*\(\s*r32ui\b/],
+  ['layout(r8)', /layout\s*\(\s*r8\b/],
+  ['layout(std430)', /layout\s*\(\s*std430\b/],
+  ['uimage3D', /\buimage3D\b/],
+  ['image2D', /\bimage2D\b/],
+  ['usampler3D', /\busampler3D\b/],
+  ['voxelizeLightBlocks', /\bvoxelizeLightBlocks\b/],
+  ['shadow.culling = reversed', /\bshadow\.culling\s*=\s*reversed\b/],
+  ['REVERSED_CULLING', /\bREVERSED_CULLING\b/],
+  ['#version 430', /#version\s+430\b/],
+];
+
+const COMPAT_FORBIDDEN_CODE_PATTERNS = [
+  ['std430', /\bstd430\b/],
+  ['r32ui', /\br32ui\b/],
+  ['bufferObject.', /\bbufferObject\./],
+  ['image.', /\bimage\./],
+  ['CUSTOM_IMAGES', /\bCUSTOM_IMAGES\b/],
+  ['SSBO', /\bSSBO\b/],
+  ['COMPUTE_SHADERS', /\bCOMPUTE_SHADERS\b/],
+];
+
+const TEXT_EXTENSIONS = new Set(['.glsl', '.vsh', '.fsh', '.csh', '.gsh', '.properties', '.lang', '.txt', '.md']);
+
+function stripComments(text) {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/.*$/gm, '');
+}
+
+function collectAllFiles(dir, baseDir = dir) {
+  const results = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectAllFiles(full, baseDir));
+    } else if (entry.isFile()) {
+      results.push({
+        fullPath: full,
+        relPath: path.relative(baseDir, full).replaceAll(path.sep, '/'),
+      });
+    }
+  }
+  return results;
+}
+
+function parsePropertiesFile(propPath) {
+  const text = fs.readFileSync(propPath, 'utf8');
+  const map = new Map();
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq === -1) continue;
+    map.set(line.slice(0, eq).trim(), line.slice(eq + 1).trim());
+  }
+  return map;
+}
+
+function parseAndValidateProfiles(propPath, label) {
+  if (!fs.existsSync(propPath)) {
+    throw new Error(`Missing shaders.properties in ${label}: ${propPath}`);
+  }
+  const props = parsePropertiesFile(propPath);
+  const profiles = new Map();
+  for (const name of REQUIRED_PROFILES) {
+    const key = `profile.${name}`;
+    const raw = props.get(key);
+    if (!raw) {
+      throw new Error(`Missing ${key} in ${label}/shaders.properties`);
+    }
+    const overrides = {};
+    for (const token of raw.split(/\s+/).filter(Boolean)) {
+      const eq = token.indexOf('=');
+      if (eq === -1) {
+        throw new Error(`Invalid profile assignment '${token}' in ${label}/shaders.properties ${key}`);
+      }
+      overrides[token.slice(0, eq)] = token.slice(eq + 1);
+    }
+    profiles.set(name, overrides);
+  }
+  const screen = props.get('screen') ?? '';
+  if (!/(^|\s)<profile>(\s|$)/.test(screen)) {
+    throw new Error(`Missing '<profile>' token in 'screen' directive of ${label}/shaders.properties`);
+  }
+  return profiles;
+}
+
+function scanCompatZipSafety(shadersRoot) {
+  const files = collectAllFiles(shadersRoot);
+  const errors = [];
+  for (const file of files) {
+    const lower = file.relPath.toLowerCase();
+    const ext = path.extname(lower);
+    if (ext === '.csh' || ext === '.gsh' || lower.endsWith('.csh.glsl')) {
+      errors.push(`Compat-GL41 zip contains forbidden shader file: ${file.relPath}`);
+      continue;
+    }
+    if (!TEXT_EXTENSIONS.has(ext)) continue;
+    const text = fs.readFileSync(file.fullPath, 'utf8');
+    for (const [label, re] of COMPAT_FORBIDDEN_PATTERNS) {
+      if (re.test(text)) {
+        errors.push(`Compat-GL41 zip contains forbidden GL43 token '${label}' in ${file.relPath}`);
+      }
+    }
+    const codeOnly = file.relPath === 'shaders.properties' ? text : stripComments(text);
+    for (const [label, re] of COMPAT_FORBIDDEN_CODE_PATTERNS) {
+      if (re.test(codeOnly)) {
+        errors.push(`Compat-GL41 zip contains forbidden GL43 directive/code token '${label}' in ${file.relPath}`);
+      }
+    }
+  }
+  if (errors.length > 0) {
+    throw new Error(`Compat-GL41 zip validation failed:\n- ${errors.join('\n- ')}`);
+  }
+}
+
+function buildProfileAndEdgeCombos(options, profiles) {
+  const presentNames = new Set(options.map((o) => o.name));
+  const combos = [];
+  const seen = new Set();
+
+  const pushUnique = (label, overrides) => {
+    const filtered = {};
+    for (const opt of options) {
+      if (Object.prototype.hasOwnProperty.call(overrides, opt.name)) {
+        filtered[opt.name] = overrides[opt.name];
+      }
+    }
+    const key = options.map((o) => `${o.name}=${filtered[o.name] ?? '<default>'}`).join(',');
+    if (!seen.has(key)) {
+      seen.add(key);
+      combos.push({ label, overrides: filtered });
+    }
+  };
+
+  for (const profileName of REQUIRED_PROFILES) {
+    pushUnique(`profile:${profileName}`, profiles.get(profileName) ?? {});
+  }
+
+  for (const optName of EDGE_TOGGLE_OPTIONS) {
+    if (!presentNames.has(optName)) continue;
+    const values = OPTION_VALUES.get(optName) ?? [];
+    for (const val of values) {
+      pushUnique(`${optName}=${val}`, { [optName]: val });
+    }
+  }
+
+  if (combos.length === 0) {
+    combos.push({ label: 'default', overrides: {} });
+  }
+  return combos;
+}
+
 function findGlslangValidator() {
   const candidates = [
     path.join(repoRoot, '.tools', 'glslangValidator.exe'),
@@ -242,15 +413,15 @@ function runGlslang(glslangBin, stage, tempFile) {
   return { ok: true, output: combined.trim() };
 }
 
-function checkTarget({ label, shadersRoot, profile, useOwnHeader, glslangBin, preamble, tempDir, useReducedMatrix }) {
+function checkTarget({ label, shadersRoot, profile, useOwnHeader, glslangBin, preamble, tempDir, profiles }) {
   const entries = collectEntryShaders(shadersRoot);
   if (entries.length === 0) {
     throw new Error(`No entry shaders found under ${shadersRoot}`);
   }
   if (profile === 'GL41_COMPAT') {
-    const csh = entries.filter((e) => e.ext === '.csh');
-    if (useOwnHeader && csh.length > 0) {
-      throw new Error(`Compat-GL41 package must not contain compute shaders: ${csh.map((e) => e.relPath).join(', ')}`);
+    const bad = entries.filter((e) => e.ext === '.csh' || e.ext === '.gsh' || e.relPath.toLowerCase().endsWith('.csh.glsl'));
+    if (useOwnHeader && bad.length > 0) {
+      throw new Error(`Compat-GL41 package must not contain compute/geometry shaders: ${bad.map((e) => e.relPath).join(', ')}`);
     }
   }
 
@@ -348,10 +519,10 @@ function checkTarget({ label, shadersRoot, profile, useOwnHeader, glslangBin, pr
 
     const body = bodyLines.join('\n');
     const options = detectOptions(body);
-    const combos = useReducedMatrix ? baselinePlusSingleOverrides(options) : cartesianOptions(options);
+    const combos = buildProfileAndEdgeCombos(options, profiles);
 
     for (const combo of combos) {
-      const variantBody = applyOptionOverrides(body, combo);
+      const variantBody = applyOptionOverrides(body, combo.overrides);
       const stageMacro = entry.ext === '.vsh'
         ? '#define THEBACK_STAGE_VERT'
         : entry.ext === '.fsh'
@@ -366,9 +537,7 @@ function checkTarget({ label, shadersRoot, profile, useOwnHeader, glslangBin, pr
         '',
       ].join('\n');
 
-      const optSuffix = Object.entries(combo)
-        .map(([k, v]) => `${k}=${v}`)
-        .join(',');
+      const optSuffix = combo.label === 'default' ? '' : combo.label;
       const safeName = `${label}_${entry.relPath}_${optSuffix || 'default'}`.replace(/[^a-zA-Z0-9._-]/g, '_');
       const tempFile = path.join(tempDir, `${safeName}.${entry.stage}`);
       fs.writeFileSync(tempFile, assembled, 'utf8');
@@ -401,25 +570,27 @@ function main() {
     extractZip(cinemaZip, cinemaExtract);
     extractZip(compatZip, compatExtract);
 
+    const cinemaShadersRoot = path.join(cinemaExtract, 'shaders');
+    const compatShadersRoot = path.join(compatExtract, 'shaders');
+
+    scanCompatZipSafety(compatShadersRoot);
+
     const targets = [
       { label: 'src-GL43', shadersRoot: sourceShadersDir, profile: 'GL43_CINEMA', useOwnHeader: false },
       { label: 'src-GL41', shadersRoot: sourceShadersDir, profile: 'GL41_COMPAT', useOwnHeader: false },
-      { label: 'zip-Cinema-GL43', shadersRoot: path.join(cinemaExtract, 'shaders'), profile: 'GL43_CINEMA', useOwnHeader: true },
-      { label: 'zip-Compat-GL41', shadersRoot: path.join(compatExtract, 'shaders'), profile: 'GL41_COMPAT', useOwnHeader: true },
+      { label: 'zip-Cinema-GL43', shadersRoot: cinemaShadersRoot, profile: 'GL43_CINEMA', useOwnHeader: true },
+      { label: 'zip-Compat-GL41', shadersRoot: compatShadersRoot, profile: 'GL41_COMPAT', useOwnHeader: true },
     ];
 
-    let estimatedTotal = 0;
+    const profilesByTarget = new Map();
     for (const t of targets) {
-      for (const entry of collectEntryShaders(t.shadersRoot)) {
-        if (t.profile === 'GL41_COMPAT' && entry.ext === '.csh') continue;
-        const expanded = expandIncludes(entry.fullPath, t.shadersRoot);
-        estimatedTotal += estimateCartesianCount(detectOptions(expanded));
-      }
+      profilesByTarget.set(
+        t.label,
+        parseAndValidateProfiles(path.join(t.shadersRoot, 'shaders.properties'), t.label)
+      );
     }
-    const useReducedMatrix = estimatedTotal > 500;
-    if (useReducedMatrix) {
-      console.log(`GLSL_MATRIX_MODE: baseline+single-override (full Cartesian would be ${estimatedTotal} > 500)`);
-    }
+
+    console.log(`GLSL_MATRIX_MODE: profiles(${REQUIRED_PROFILES.join(',')})+edge-toggles(${EDGE_TOGGLE_OPTIONS.join(',')})`);
 
     let totalCompiled = 0;
     const allFailures = [];
@@ -429,7 +600,7 @@ function main() {
         glslangBin,
         preamble,
         tempDir: path.join(tempRoot, t.label),
-        useReducedMatrix,
+        profiles: profilesByTarget.get(t.label),
       });
       totalCompiled += compiled;
       allFailures.push(...failures);

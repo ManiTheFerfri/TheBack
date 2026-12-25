@@ -35,10 +35,27 @@ vec3 getShadowCoords(vec3 playerPos, vec3 worldNormal, float viewDist, bool useN
     return shadowScreenSpace;
 }
 
+bool inShadowFrustum(vec3 shadowScreenSpace) {
+    return shadowScreenSpace.x >= 0.0 && shadowScreenSpace.x <= 1.0 &&
+           shadowScreenSpace.y >= 0.0 && shadowScreenSpace.y <= 1.0 &&
+           shadowScreenSpace.z >= 0.0 && shadowScreenSpace.z <= 1.0;
+}
+
 float samplePoolroomsShadow(vec3 playerPos) {
     vec3 shadowScreenSpace = getShadowCoords(playerPos, vec3(0.0, 1.0, 0.0), 0.0, false);
+    if (!inShadowFrustum(shadowScreenSpace)) return 1.0;
     float shadowSampler = texture(shadowtex0, shadowScreenSpace.xy).r;
     return step(shadowScreenSpace.z, shadowSampler);
+}
+
+vec3 getShadow1Tap(vec3 color, vec3 playerPos, vec3 worldNormal, float viewDist) {
+    vec3 shadowScreenSpace = getShadowCoords(playerPos, worldNormal, viewDist, true);
+    if (!inShadowFrustum(shadowScreenSpace)) return color;
+    vec3 c = pow(max(color, vec3(0.0)), vec3(2.2));
+    float shadowSampler = texture(shadowtex0, shadowScreenSpace.xy).r;
+    float lit = step(shadowScreenSpace.z, shadowSampler);
+    c *= clamp(mix(1.0 - POOLROOMS_SHADOW_STRENGTH, 1.0, lit), 1.0 - POOLROOMS_SHADOW_STRENGTH, 1.0);
+    return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
 }
 
 vec3 getShadow(vec3 color, vec3 playerPos, vec3 worldNormal, float viewDist, vec2 uv, float sunsetTimer, float lightDir) {
@@ -47,6 +64,7 @@ vec3 getShadow(vec3 color, vec3 playerPos, vec3 worldNormal, float viewDist, vec
     if (sunsetTimer <= 0.32 || sunsetTimer >= 0.37) {
         if (lightDir > -0.01) {
             vec3 shadowScreenSpace = getShadowCoords(playerPos, worldNormal, viewDist, true);
+            if (!inShadowFrustum(shadowScreenSpace)) return color;
             float shadowDepth = shadowScreenSpace.z;
 
             float shadowSum = 0.0;
