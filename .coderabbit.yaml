@@ -2,3 +2,4 @@ reviews:
   path_filters:
     - "!tools/parity-refs/**"
     - "!tools/parity-golden/**"
+    - "!shaderpack/shaders/textures/*.png"

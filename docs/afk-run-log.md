@@ -398,6 +398,21 @@
   - **Parity Gate:** `PARITY_GATE_PASS: 120/120 Fabric reference + 120/120 deterministic golden matched 100%`
   - **Live Headless Paper `1.21.11-133` `SelfTest` (NO BetterModel, NO SVC):** `SELFTEST: PASS (all 6 Backrooms dimensions verified, light 0->12->0 confirmed)`, `NoClassDefFoundError=0`, `ClassNotFoundException=0`, `ERROR/SEVERE=0`, `[TheBack] WARN=0`, `bypasses_cooldown.json` auto-installed cleanly (`{"values": ["theback:smiler"]}`), `THEBACK_CLASSES=295 NON_ISOLATED=287 LEAK_HITS=0`, `run/selftest/` removed.
 
+### Phase 5 PR #9 Merged
+- **PR:** https://github.com/ManiTheFerfri/TheBack/pull/9 (`merge commit 7aeb667`, fixes commit `2fd07a7`)
+- **CodeRabbit Review:** Real review completed (`6509771595`, `3 Major` + `12 Minor` inline + `2 Minor` additional + `2` arch notes); ALL findings addressed (Arch #2 SVC voice-collection scope noted as parity trade-off), verified (`265/265` JUnit, `PARITY_GATE_PASS`, live Paper `SELFTEST: PASS` w/o BetterModel/SVC), replied on all 15 inline threads + summary posted, merged cleanly.
+
+---
+
+## Phase 6 — Iris Cinema Shader Pack (`6A–6D` → PR #10)
+- **Branch:** `phase/6a-6d-shaders-core-lighting` (branched from `main` @ `7aeb667`, PR #10 pending)
+
+### Slice 6A — Core-Profile Shader Skeleton, `worldDay` Decoder & GLSL CI Matrix
+- **Status:** `DONE` (Stage 3 independent review findings fixed, live Iris `1.21.11` check queued under `PENDING_HUMAN_VISUAL_QA`)
+- **Deliverables:** `shaderpack/build-shaders.mjs` (pure-Node builder & deterministic ZIP writer; stages `Cinema-GL43` / `Compat-GL41` under gitignored `shaderpack/build/`), `shaderpack/test/properties.test.mjs`, `shaders.properties` (GPL-3.0 + credits, `PER_BUFFER_BLENDING`, global `customTexture.*` bindings), `dimension.properties` (`overworld` covering vanilla OW/Nether/End), `item.properties`, `entity.properties`, manifest-generated `block.properties`, 14 upstream PNGs + 3 `.mcmeta` (`"blur": true`), `lib/{buffers,consts,common,worldday_decode,config_generated}.glsl`, core `program/*.glsl` + single shared `gbuffers_passthrough.{vsh,fsh}.glsl` parameterized by `#define` flags (staying under CodeRabbit's 100-file free-tier cap), `overworld/final.{vsh,fsh}`, and `tools/{glsl-iris-preamble.glsl,glsl-matrix-check.{mjs,ps1,sh}}`.
+- **Stage 3 Review Fixes (`0 BLOCKER, 2 MAJOR, 5 MINOR`):** Near-zero `w` guard in `gbuffers_line`; `safeNormalize` helper preventing `NaN` normals in `colortex1.rgb`; `spawnSync` capturing `stderr` on exit `0` + `#version` placement/uniqueness check in `glsl-matrix-check.mjs`; sunlit fallback `oIdx` parity in `worldday_decode.glsl`; `vaUV2`/`unpackLightmap` clamps; Compat line-1 comment + `return;` after `discard;` in `gbuffers_hand.fsh.glsl`.
+- **Verification Gate:** `node shaderpack/build-shaders.mjs` (`Cinema-GL43=3730388 B`, `Compat-GL41=3730225 B`), `node --test shaderpack/test/properties.test.mjs` (`6/6` pass), `pwsh -File tools/glsl-matrix-check.ps1` (`GLSL_MATRIX_PASS: 164 shader variants compiled with 0 errors, 0 warnings`), `LEGACY_TOKEN_COUNT=0`.
+
 ---
 
 ---
@@ -405,6 +420,9 @@
 ## Pending Human Visual QA Ledger
 
 *(Consolidated checklist of every verification step requiring a live GUI Minecraft / Iris client.)*
+
+### Phase 6A — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
+- [ ] **Iris `1.21.11` skeleton load & 3× `R` reload:** Load `TheBack-Shaders-Cinema-GL43.zip` (and `Compat-GL41`) with `enableDebugOptions=true` in `config/iris.properties`; verify zero Iris errors/warnings in `logs/latest.log`, crisp untouched Overworld/Nether/End via `overworld/`, and all 6 Backrooms dimensions rendering cleanly with zero black/pink missing buffers.
 
 ### Phase 5 — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
 - [ ] **Smiler (`Billboard.VERTICAL` `2.75m`):** Run `/backroomsevent blackout` in Level 1 or `/spb summon smiler`; verify cylindrical vertical billboarding, `30t` fade-in, `Brightness(15, 15)` emissive glow, LOS glitch audio + `theback:smiler` damage starting at `20t` (`>= 0.25f`) and stopping when the decaying `glitchTimer` falls below `0.25f` (not immediately when LOS breaks), and `20t` stare dispel with flashlight ON.
