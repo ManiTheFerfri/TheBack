@@ -108,14 +108,10 @@ public final class FlashlightDda {
         BlockCoord openImpactPos = null;
         boolean hitOpaque = false;
 
-        double maxDistSq = maxDist * maxDist;
         double currentDist = 0.0;
         int maxSteps = (int) Math.min(Integer.MAX_VALUE - 1, Math.ceil(maxDist * 3.0) + 4);
         for (int step = 0; step < maxSteps; step++) {
-            double distSq = (bx - eyeX) * (bx - eyeX)
-                    + (by - eyeY) * (by - eyeY)
-                    + (bz - eyeZ) * (bz - eyeZ);
-            if (currentDist >= maxDist || distSq > maxDistSq) {
+            if (currentDist >= maxDist) {
                 break;
             }
             BlockCoord cell = new BlockCoord(bx, by, bz);

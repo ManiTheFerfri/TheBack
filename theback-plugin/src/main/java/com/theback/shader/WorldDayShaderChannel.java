@@ -25,6 +25,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.logging.Logger;
 
 /**
@@ -43,6 +44,16 @@ public final class WorldDayShaderChannel implements Listener {
     private static final long HEARTBEAT_PERIOD_TICKS = 20L;
     private static final Component TIME_BLOCKED_MSG =
             Component.text("Vanilla /time is disabled inside the Backrooms.", NamedTextColor.RED);
+    private static final Function<String, String> BUKKIT_PLAYER_WORLD_RESOLVER = name -> {
+        if (Bukkit.getServer() == null) {
+            return null;
+        }
+        Player target = Bukkit.getPlayerExact(name);
+        if (target == null || target.getWorld() == null || target.getWorld().getKey() == null) {
+            return null;
+        }
+        return target.getWorld().getKey().asString();
+    };
 
     private final Logger logger;
     private final Map<UUID, PlayerShaderState> states = new ConcurrentHashMap<>();
@@ -190,7 +201,7 @@ public final class WorldDayShaderChannel implements Listener {
         String senderWorldKey = (senderWorld != null && senderWorld.getKey() != null)
                 ? senderWorld.getKey().asString()
                 : null;
-        return isBlockedTimeCommand(rawCommand, senderWorldKey);
+        return isBlockedTimeCommand(rawCommand, senderWorldKey, BUKKIT_PLAYER_WORLD_RESOLVER);
     }
 
     /**
@@ -199,6 +210,19 @@ public final class WorldDayShaderChannel implements Listener {
      * {@code /execute ... in theback:* ... run time ...} forms.
      */
     public static boolean isBlockedTimeCommand(String rawCommand, String senderWorldKey) {
+        return isBlockedTimeCommand(rawCommand, senderWorldKey, null);
+    }
+
+    /**
+     * Pure helper checking whether a raw command string attempts to run vanilla {@code /time} or
+     * {@code /minecraft:time} targeting any {@code theback:*} dimension, tracking {@code in <dim>}
+     * and {@code at <target>} overrides using {@code playerWorldKeyResolver} when present.
+     */
+    public static boolean isBlockedTimeCommand(
+            String rawCommand,
+            String senderWorldKey,
+            Function<String, String> playerWorldKeyResolver
+    ) {
         if (rawCommand == null || rawCommand.isBlank()) {
             return false;
         }
@@ -210,10 +234,16 @@ public final class WorldDayShaderChannel implements Listener {
             return false;
         }
         String[] tokens = normalized.split("\\s+");
-        return isBlockedTimeTokens(tokens, 0, senderWorldKey);
+        return isBlockedTimeTokens(tokens, 0, senderWorldKey, senderWorldKey, playerWorldKeyResolver);
     }
 
-    private static boolean isBlockedTimeTokens(String[] tokens, int startIndex, String activeWorldKey) {
+    private static boolean isBlockedTimeTokens(
+            String[] tokens,
+            int startIndex,
+            String activeWorldKey,
+            String senderWorldKey,
+            Function<String, String> playerWorldKeyResolver
+    ) {
         if (startIndex >= tokens.length) {
             return false;
         }
@@ -225,16 +255,49 @@ public final class WorldDayShaderChannel implements Listener {
             return false;
         }
         String currentWorldKey = activeWorldKey;
+        boolean sawBackroomsIn = isBackroomsWorldKey(activeWorldKey);
         for (int i = startIndex + 1; i < tokens.length; i++) {
             String token = tokens[i].toLowerCase(Locale.ROOT);
             if ("in".equals(token) && i + 1 < tokens.length) {
                 currentWorldKey = tokens[i + 1].toLowerCase(Locale.ROOT);
+                if (isBackroomsWorldKey(currentWorldKey)) {
+                    sawBackroomsIn = true;
+                }
                 i++;
+            } else if ("at".equals(token) && i + 1 < tokens.length) {
+                String target = tokens[i + 1];
+                i++;
+                String resolvedWorldKey = resolveAtTargetWorldKey(target, senderWorldKey, playerWorldKeyResolver);
+                if (resolvedWorldKey != null) {
+                    currentWorldKey = resolvedWorldKey.toLowerCase(Locale.ROOT);
+                    if (isBackroomsWorldKey(currentWorldKey)) {
+                        sawBackroomsIn = true;
+                    }
+                } else if (sawBackroomsIn || isBackroomsWorldKey(senderWorldKey)) {
+                    currentWorldKey = "theback:unknown";
+                }
             } else if ("run".equals(token)) {
-                return isBlockedTimeTokens(tokens, i + 1, currentWorldKey);
+                return isBlockedTimeTokens(tokens, i + 1, currentWorldKey, senderWorldKey, playerWorldKeyResolver);
             }
         }
         return false;
+    }
+
+    private static String resolveAtTargetWorldKey(
+            String target,
+            String senderWorldKey,
+            Function<String, String> playerWorldKeyResolver
+    ) {
+        if (target == null || target.isBlank()) {
+            return null;
+        }
+        if ("@s".equalsIgnoreCase(target)) {
+            return senderWorldKey;
+        }
+        if (target.startsWith("@")) {
+            return null;
+        }
+        return playerWorldKeyResolver != null ? playerWorldKeyResolver.apply(target) : null;
     }
 
     private static String stripLeadingSlashes(String token) {

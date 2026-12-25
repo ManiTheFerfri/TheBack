@@ -29,6 +29,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockRedstoneEvent;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
@@ -114,11 +115,13 @@ public final class FlickerEngine implements Listener {
     private final LightLeaseRegistry lightLeaseRegistry;
     private final FixtureWorldAdapter adapter;
     private final RandomGenerator rng;
+    private final WorldDayShaderChannel shaderChannel;
 
     private final LightState[] levelStates = new LightState[WORLD_COUNT];
     private final Map<String, BackroomsLevelId> levelByWorldKey = new HashMap<>();
     private final List<FixtureRecord> pendingEmergencyOff = new ArrayList<>();
     private final Map<String, Set<Long>> activeChunkScratch = new HashMap<>();
+    private final Set<FixtureRecord> advancedLeadersThisTick = new HashSet<>();
 
     private volatile int activeRadiusChunks;
     private volatile boolean level0PermanentBlackoutLatch;
@@ -136,7 +139,8 @@ public final class FlickerEngine implements Listener {
                 lightLeaseRegistry,
                 new BukkitFixtureWorldAdapter(carrierRegistry, shaderChannel),
                 config,
-                ThreadLocalRandom.current()
+                ThreadLocalRandom.current(),
+                shaderChannel
         );
     }
 
@@ -147,10 +151,22 @@ public final class FlickerEngine implements Listener {
             TheBackConfig config,
             RandomGenerator rng
     ) {
+        this(fixtureIndex, lightLeaseRegistry, adapter, config, rng, null);
+    }
+
+    private FlickerEngine(
+            FixtureIndex fixtureIndex,
+            LightLeaseRegistry lightLeaseRegistry,
+            FixtureWorldAdapter adapter,
+            TheBackConfig config,
+            RandomGenerator rng,
+            WorldDayShaderChannel shaderChannel
+    ) {
         this.fixtureIndex = Objects.requireNonNull(fixtureIndex, "fixtureIndex");
         this.lightLeaseRegistry = Objects.requireNonNull(lightLeaseRegistry, "lightLeaseRegistry");
         this.adapter = Objects.requireNonNull(adapter, "adapter");
         this.rng = Objects.requireNonNull(rng, "rng");
+        this.shaderChannel = shaderChannel;
 
         for (int i = 0; i < WORLD_COUNT; i++) {
             levelStates[i] = LightState.ON;
@@ -272,6 +288,7 @@ public final class FlickerEngine implements Listener {
      */
     public void tick() {
         currentTick++;
+        advancedLeadersThisTick.clear();
         processPendingEmergencyOff();
 
         List<PlayerChunkRef> players = adapter.getOnlinePlayers();
@@ -355,6 +372,10 @@ public final class FlickerEngine implements Listener {
                 followerCount++;
                 continue;
             }
+            if ((rec.type == FixtureType.FLUORESCENT || rec.type == FixtureType.THIN_FLUORESCENT)
+                    && !advancedLeadersThisTick.add(rec)) {
+                continue;
+            }
             if (tickSingleFixture(rec, state, permanentLatch)) {
                 latchDirty = true;
             }
@@ -366,12 +387,60 @@ public final class FlickerEngine implements Listener {
                 if (!rec.copy || rec.copyLeader == null) {
                     continue;
                 }
-                tickCopyFollower(rec);
+                FixtureRecord leader = resolveAndAdvanceLeader(rec, state, permanentLatch);
+                if (leader == null) {
+                    continue;
+                }
+                if (tickCopyFollower(rec, leader, permanentLatch)) {
+                    latchDirty = true;
+                }
             }
         }
         if (latchDirty) {
             persistChunkLatchedLights(arr, state, permanentLatch);
         }
+    }
+
+    private FixtureRecord resolveAndAdvanceLeader(
+            FixtureRecord follower,
+            LightState state,
+            boolean permanentLatch
+    ) {
+        FixtureRecord current = follower.copySource != null ? follower.copySource : follower.copyLeader;
+        if (current == null) {
+            return null;
+        }
+        int guard = 0;
+        Set<FixtureRecord> visited = null;
+        while (current.copySource != null && current.copySource != current && guard++ < 4096) {
+            FixtureRecord next = current.copySource;
+            if (next == follower) {
+                break;
+            }
+            if (guard > 16) {
+                if (visited == null) {
+                    visited = new HashSet<>();
+                    visited.add(follower);
+                }
+                if (!visited.add(current)) {
+                    break;
+                }
+            }
+            current = next;
+        }
+        FixtureRecord leader = current;
+        if (fixtureIndex.getFixtureAt(leader.worldKey, leader.x, leader.y, leader.z) != leader) {
+            return null;
+        }
+        if (leader != follower && advancedLeadersThisTick.add(leader)) {
+            if (tickSingleFixture(leader, state, permanentLatch)) {
+                FixtureRecord[] leaderChunk = fixtureIndex.getChunkFixtureArrayByKey(leader.worldKey, leader.chunkKey);
+                if (leaderChunk.length > 0) {
+                    persistChunkLatchedLights(leaderChunk, state, permanentLatch);
+                }
+            }
+        }
+        return leader;
     }
 
     private boolean tickSingleFixture(FixtureRecord rec, LightState state, boolean permanentLatch) {
@@ -577,12 +646,18 @@ public final class FlickerEngine implements Listener {
         rec.initialized = true;
     }
 
-    private void tickCopyFollower(FixtureRecord rec) {
-        FixtureRecord leader = rec.copyLeader;
-        boolean effectiveLit = leader.on && !leader.blackout;
+    private boolean tickCopyFollower(FixtureRecord rec, FixtureRecord leader, boolean permanentLatch) {
+        boolean prevBlackout = rec.blackout;
+        boolean preserveLatchedBlackout = permanentLatch
+                && rec.type == FixtureType.FLUORESCENT
+                && prevBlackout;
+
+        boolean targetOn = !preserveLatchedBlackout && leader.on;
+        boolean targetBlackout = preserveLatchedBlackout || leader.blackout;
+        boolean effectiveLit = targetOn && !targetBlackout;
         rec.prevOn = rec.on;
-        rec.on = leader.on;
-        rec.blackout = leader.blackout;
+        rec.on = targetOn;
+        rec.blackout = targetBlackout;
 
         // Release any stale lease if this fixture was previously a standalone leader.
         if (rec.lastAppliedLeaseLevel != 0) {
@@ -602,6 +677,7 @@ public final class FlickerEngine implements Listener {
             }
         }
         rec.initialized = true;
+        return prevBlackout != rec.blackout;
     }
 
     private void syncAlwaysOnDisplay(FixtureRecord rec) {
@@ -637,11 +713,13 @@ public final class FlickerEngine implements Listener {
 
     private void updateLease(FixtureRecord rec, int desiredLeaseLevel) {
         if (desiredLeaseLevel > 0) {
-            lightLeaseRegistry.acquire(rec.leaseKey, rec.leaseOwner, desiredLeaseLevel);
+            if (lightLeaseRegistry.acquire(rec.leaseKey, rec.leaseOwner, desiredLeaseLevel)) {
+                rec.lastAppliedLeaseLevel = desiredLeaseLevel;
+            }
         } else {
             lightLeaseRegistry.release(rec.leaseKey, rec.leaseOwner);
+            rec.lastAppliedLeaseLevel = 0;
         }
-        rec.lastAppliedLeaseLevel = desiredLeaseLevel;
     }
 
     /**
@@ -723,12 +801,49 @@ public final class FlickerEngine implements Listener {
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerChangedWorld(PlayerChangedWorldEvent event) {
+        if (shaderChannel == null) {
+            return;
+        }
+        Player player = event.getPlayer();
+        Optional<BackroomsLevelId> levelOpt = BackroomsLevelId.byWorld(player.getWorld());
+        int code = (levelOpt.isPresent() && levelOpt.get().isBackrooms())
+                ? levelStates[levelOpt.get().ordinal()].code()
+                : LightState.ON.code();
+        shaderChannel.update(player, s -> s.lightState(code));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onChunkLoad(ChunkLoadEvent event) {
         Chunk chunk = event.getChunk();
-        if (!BackroomsLevelId.isBackroomsWorld(chunk.getWorld())) {
+        World world = chunk.getWorld();
+        if (!BackroomsLevelId.isBackroomsWorld(world)) {
             return;
         }
         fixtureIndex.hydrateChunk(chunk);
+        NamespacedKey key = world.getKey();
+        String worldKey = key != null ? key.asString() : world.getName();
+        reconcileHydratedEmergencyLights(worldKey, chunk.getX(), chunk.getZ());
+    }
+
+    void reconcileHydratedEmergencyLights(String worldKey, int chunkX, int chunkZ) {
+        FixtureRecord[] arr = fixtureIndex.getChunkFixtureArray(worldKey, chunkX, chunkZ);
+        for (int i = 0; i < arr.length; i++) {
+            FixtureRecord rec = arr[i];
+            if (rec.type != FixtureType.EMERGENCY_LIGHT) {
+                continue;
+            }
+            boolean powered = adapter.isAdjacentRedstonePowered(rec.worldKey, rec.x, rec.y, rec.z);
+            if (powered) {
+                applyEmergencyPowerSignal(rec, true);
+            } else if (rec.on) {
+                rec.redstoneOffDueTick = -1;
+                pendingEmergencyOff.remove(rec);
+                rec.prevOn = rec.on;
+                rec.on = false;
+                syncEmergencyLight(rec);
+            }
+        }
     }
 
     @EventHandler(priority = EventPriority.HIGH)

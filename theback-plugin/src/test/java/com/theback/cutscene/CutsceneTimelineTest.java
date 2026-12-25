@@ -8,10 +8,12 @@ import com.theback.session.SessionState;
 import com.theback.session.SessionStore;
 import com.theback.shader.PlayerShaderState;
 import net.kyori.adventure.key.Key;
+import org.bukkit.GameMode;
 import org.bukkit.entity.Entity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -249,21 +251,339 @@ class CutsceneTimelineTest {
         assertEquals(SessionState.ENTERING_FALL, store.get(playerId).orElseThrow().state());
     }
 
+    @Test
+    void cancelAndCleanupAllAndCancelForAdminRestoreRestoreSurvivalOnActiveFall(@TempDir Path tempDir) {
+        Logger logger = Logger.getLogger("CutsceneTimelineTest");
+        SessionStore store = new SessionStore(tempDir.resolve("sessions"), logger);
+        PlayerDataDurabilityVerifier verifier = new PlayerDataDurabilityVerifier(tempDir.resolve("playerdata"), logger);
+        SessionLifecycleManager lifecycleManager = new SessionLifecycleManager(
+                logger,
+                store,
+                verifier,
+                () -> false,
+                ignored -> {
+                    throw new UnsupportedOperationException();
+                },
+                Runnable::run,
+                () -> new PlayerSession.EscapeTarget("minecraft:overworld", 0.5, 64.0, 0.5, 0.0f, 0.0f),
+                () -> new PlayerSession.EscapeTarget("theback:level0", 1.5, 22.0, 1.5, 0.0f, 0.0f),
+                List::of
+        );
+
+        UUID id1 = UUID.randomUUID();
+        FakeCutsceneBridge b1 = new FakeCutsceneBridge(id1);
+        b1.currentGameMode = GameMode.SURVIVAL;
+        b1.spectator = false;
+
+        UUID id2 = UUID.randomUUID();
+        FakeCutsceneBridge b2 = new FakeCutsceneBridge(id2);
+        b2.currentGameMode = GameMode.SURVIVAL;
+        b2.spectator = false;
+
+        CutsceneManager manager = new CutsceneManager(
+                logger,
+                lifecycleManager,
+                store,
+                verifier,
+                p -> b2,
+                () -> List.of(b1, b2),
+                (delay, action) -> () -> {}
+        );
+
+        // Start both fall cutscenes (switches both to SPECTATOR with rail spawned).
+        manager.startFallCutscene(b1);
+        manager.startFallCutscene(b2);
+        assertEquals(GameMode.SPECTATOR, b1.currentGameMode);
+        assertEquals(GameMode.SPECTATOR, b2.currentGameMode);
+        assertTrue(b1.railSpawned);
+        assertTrue(b2.railSpawned);
+
+        // Cancel b2 via cancelForAdminRestore BEFORE tick 348 -> restores SURVIVAL and removes rail.
+        org.bukkit.entity.Player mockP2 = (org.bukkit.entity.Player) java.lang.reflect.Proxy.newProxyInstance(
+                org.bukkit.entity.Player.class.getClassLoader(),
+                new Class<?>[]{org.bukkit.entity.Player.class},
+                (proxy, method, args) -> "getUniqueId".equals(method.getName()) ? id2 : null
+        );
+        manager.cancelForAdminRestore(mockP2);
+        assertFalse(manager.isInCutscene(id2));
+        assertFalse(b2.railSpawned);
+        assertEquals(GameMode.SURVIVAL, b2.currentGameMode);
+        assertFalse(b2.shader.isCutscene());
+        assertEquals(0, b2.shader.overlayState());
+
+        // Cancel remaining b1 via cancelAndCleanupAll -> restores SURVIVAL and removes rail.
+        manager.cancelAndCleanupAll();
+        assertFalse(manager.isInCutscene(id1));
+        assertFalse(b1.railSpawned);
+        assertEquals(GameMode.SURVIVAL, b1.currentGameMode);
+    }
+
+    @Test
+    void tickSuffocationClearsOverlayAndTitleWhenLeavingOverworldBeforeTick40(@TempDir Path tempDir) {
+        Logger logger = Logger.getLogger("CutsceneTimelineTest");
+        SessionStore store = new SessionStore(tempDir.resolve("sessions"), logger);
+        PlayerDataDurabilityVerifier verifier = new PlayerDataDurabilityVerifier(tempDir.resolve("playerdata"), logger);
+        SessionLifecycleManager lifecycleManager = new SessionLifecycleManager(
+                logger,
+                store,
+                verifier,
+                () -> false,
+                ignored -> {
+                    throw new UnsupportedOperationException();
+                },
+                Runnable::run,
+                () -> new PlayerSession.EscapeTarget("minecraft:overworld", 0.5, 64.0, 0.5, 0.0f, 0.0f),
+                () -> new PlayerSession.EscapeTarget("theback:level0", 1.5, 22.0, 1.5, 0.0f, 0.0f),
+                List::of
+        );
+
+        UUID playerId = UUID.randomUUID();
+        FakeCutsceneBridge bridge = new FakeCutsceneBridge(playerId);
+        bridge.inOverworld = true;
+        bridge.insideOccludingBlock = true;
+        bridge.shader.levelId(0).overlayState(0);
+
+        CutsceneManager manager = new CutsceneManager(
+                logger,
+                lifecycleManager,
+                store,
+                verifier,
+                ignored -> {
+                    throw new UnsupportedOperationException();
+                },
+                () -> List.of(bridge),
+                (delay, action) -> () -> {}
+        );
+
+        // Tick 1: starts suffocation overlay + glitch sound.
+        manager.tick();
+        assertEquals(1, bridge.shader.overlayState());
+        assertTrue(bridge.playedSounds.contains(CutsceneManager.GLITCH_SOUND_KEY));
+
+        // Player runs /level level0 before tick 40 -> leaves Overworld.
+        bridge.inOverworld = false;
+        bridge.clearTitleCount = 0;
+        manager.tick();
+
+        assertEquals(0, bridge.shader.overlayState());
+        assertEquals(1, bridge.clearTitleCount);
+        assertTrue(bridge.stoppedSounds.contains(CutsceneManager.GLITCH_SOUND_KEY));
+    }
+
+    @Test
+    void markStateFailureResetsFlashlightGrantedSoRetryLeavesExactOneAndSavesAfterActive(@TempDir Path tempDir) {
+        Logger logger = Logger.getLogger("CutsceneTimelineTest");
+        AtomicBoolean failWrite = new AtomicBoolean(false);
+        SessionStore.FileOps fileOps = new SessionStore.FileOps() {
+            @Override
+            public void atomicWrite(Path tmpPath, Path targetPath, byte[] bytes) throws IOException {
+                if (failWrite.get()) {
+                    throw new IOException("simulated markState write failure");
+                }
+                SessionStore.DEFAULT_FILE_OPS.atomicWrite(tmpPath, targetPath, bytes);
+            }
+
+            @Override
+            public boolean deleteIfExists(Path path) throws IOException {
+                return SessionStore.DEFAULT_FILE_OPS.deleteIfExists(path);
+            }
+        };
+        SessionStore store = new SessionStore(tempDir.resolve("sessions"), logger, fileOps);
+        PlayerDataDurabilityVerifier verifier = new PlayerDataDurabilityVerifier(tempDir.resolve("playerdata"), logger) {
+            @Override
+            public boolean isClearedBackroomsStateDurable(UUID playerId) {
+                return true;
+            }
+        };
+        SessionLifecycleManager lifecycleManager = new SessionLifecycleManager(
+                logger,
+                store,
+                verifier,
+                () -> false,
+                ignored -> {
+                    throw new UnsupportedOperationException();
+                },
+                Runnable::run,
+                () -> new PlayerSession.EscapeTarget("minecraft:overworld", 0.5, 64.0, 0.5, 0.0f, 0.0f),
+                () -> new PlayerSession.EscapeTarget("theback:level0", 1.5, 22.0, 1.5, 0.0f, 0.0f),
+                List::of
+        );
+
+        UUID playerId = UUID.randomUUID();
+        assertTrue(store.stashIfAbsent(playerId, InventorySnapshot.empty(), SessionState.ENTERING_FALL));
+
+        FakeCutsceneBridge bridge = new FakeCutsceneBridge(playerId);
+        CutsceneManager manager = new CutsceneManager(
+                logger,
+                lifecycleManager,
+                store,
+                verifier,
+                ignored -> {
+                    throw new UnsupportedOperationException();
+                },
+                () -> List.of(bridge),
+                (delay, action) -> () -> {}
+        );
+
+        manager.startFallCutscene(bridge);
+        failWrite.set(true);
+
+        // Advance to tick 348: verifier passes, flashlight granted (simulated in inv = 1),
+        // markState(ACTIVE) fails -> must keep ENTERING_FALL and reset flashlightGranted.
+        for (int i = 0; i < CutsceneManager.TICK_PHASE4_RESET; i++) {
+            manager.tick();
+        }
+        assertEquals(SessionState.ENTERING_FALL, store.get(playerId).orElseThrow().state());
+        assertEquals(1, bridge.inventoryFlashlights);
+        assertTrue(manager.isAwaitingEntryVerification(playerId));
+
+        // Now markState succeeds on handleWorldSave retry: clears inv, re-grants EXACTLY 1,
+        // marks ACTIVE, and calls saveData() again after granting.
+        failWrite.set(false);
+        int savesBeforeRetry = bridge.saveDataCount;
+        manager.handleWorldSave();
+        assertEquals(SessionState.ACTIVE, store.get(playerId).orElseThrow().state());
+        assertEquals(1, bridge.inventoryFlashlights);
+        assertEquals(savesBeforeRetry + 2, bridge.saveDataCount);
+        // Cutscene holds Phase 4 black screen until tick 388, then releases cleanly.
+        assertTrue(manager.isInCutscene(playerId));
+        for (int i = CutsceneManager.TICK_PHASE4_RESET; i < CutsceneManager.TICK_CUTSCENE_END; i++) {
+            manager.tick();
+        }
+        assertFalse(manager.isInCutscene(playerId));
+    }
+
+    @Test
+    void handleQuitSavesDataAfterGrantingFlashlightOnActiveTransition(@TempDir Path tempDir) {
+        Logger logger = Logger.getLogger("CutsceneTimelineTest");
+        SessionStore store = new SessionStore(tempDir.resolve("sessions"), logger);
+        AtomicBoolean clearedDurable = new AtomicBoolean(false);
+        PlayerDataDurabilityVerifier verifier = new PlayerDataDurabilityVerifier(tempDir.resolve("playerdata"), logger) {
+            @Override
+            public boolean isClearedBackroomsStateDurable(UUID playerId) {
+                return clearedDurable.get();
+            }
+        };
+        SessionLifecycleManager lifecycleManager = new SessionLifecycleManager(
+                logger,
+                store,
+                verifier,
+                () -> false,
+                ignored -> {
+                    throw new UnsupportedOperationException();
+                },
+                Runnable::run,
+                () -> new PlayerSession.EscapeTarget("minecraft:overworld", 0.5, 64.0, 0.5, 0.0f, 0.0f),
+                () -> new PlayerSession.EscapeTarget("theback:level0", 1.5, 22.0, 1.5, 0.0f, 0.0f),
+                List::of
+        );
+
+        UUID playerId = UUID.randomUUID();
+        assertTrue(store.stashIfAbsent(playerId, InventorySnapshot.empty(), SessionState.ENTERING_FALL));
+
+        FakeCutsceneBridge bridge = new FakeCutsceneBridge(playerId);
+        CutsceneManager manager = new CutsceneManager(
+                logger,
+                lifecycleManager,
+                store,
+                verifier,
+                ignored -> {
+                    throw new UnsupportedOperationException();
+                },
+                () -> List.of(bridge),
+                (delay, action) -> () -> {}
+        );
+
+        manager.startFallCutscene(bridge);
+        for (int i = 0; i < CutsceneManager.TICK_PHASE4_RESET; i++) {
+            manager.tick();
+        }
+        assertEquals(SessionState.ENTERING_FALL, store.get(playerId).orElseThrow().state());
+
+        int savesBeforeQuit = bridge.saveDataCount;
+        clearedDurable.set(true);
+        manager.handleQuit(bridge);
+
+        assertEquals(SessionState.ACTIVE, store.get(playerId).orElseThrow().state());
+        assertEquals(1, bridge.inventoryFlashlights);
+        assertEquals(savesBeforeQuit + 2, bridge.saveDataCount);
+        assertFalse(manager.isAwaitingEntryVerification(playerId));
+    }
+
+    @Test
+    void pendingCastRestoresActualPreviousGameModeWhenEntryCaptureFails(@TempDir Path tempDir) {
+        Logger logger = Logger.getLogger("CutsceneTimelineTest");
+        SessionStore store = new SessionStore(tempDir.resolve("sessions"), logger);
+        PlayerDataDurabilityVerifier verifier = new PlayerDataDurabilityVerifier(tempDir.resolve("playerdata"), logger);
+        SessionLifecycleManager lifecycleManager = new SessionLifecycleManager(
+                logger,
+                store,
+                verifier,
+                () -> false,
+                ignored -> {
+                    throw new UnsupportedOperationException();
+                },
+                Runnable::run,
+                () -> new PlayerSession.EscapeTarget("minecraft:overworld", 0.5, 64.0, 0.5, 0.0f, 0.0f),
+                () -> new PlayerSession.EscapeTarget("theback:level0", 1.5, 22.0, 1.5, 0.0f, 0.0f),
+                List::of
+        );
+
+        List<Runnable> scheduledActions = new ArrayList<>();
+        UUID playerId = UUID.randomUUID();
+        FakeCutsceneBridge bridge = new FakeCutsceneBridge(playerId);
+        bridge.currentGameMode = GameMode.CREATIVE;
+        bridge.captureSucceeds = false;
+
+        CutsceneManager manager = new CutsceneManager(
+                logger,
+                lifecycleManager,
+                store,
+                verifier,
+                ignored -> {
+                    throw new UnsupportedOperationException();
+                },
+                () -> List.of(bridge),
+                (delay, action) -> {
+                    scheduledActions.add(action);
+                    return () -> {};
+                }
+        );
+
+        manager.triggerCastToBackrooms(bridge);
+        assertEquals(2, scheduledActions.size());
+
+        // Tick 200: switches CREATIVE -> SPECTATOR + noGravity(true).
+        scheduledActions.get(0).run();
+        assertEquals(GameMode.SPECTATOR, bridge.currentGameMode);
+
+        // Tick 206: capture fails -> must restore CREATIVE (NOT SURVIVAL).
+        scheduledActions.get(1).run();
+        assertEquals(GameMode.CREATIVE, bridge.currentGameMode);
+        assertFalse(manager.isInCutscene(playerId));
+    }
+
     private static final class FakeCutsceneBridge implements CutsceneManager.CutscenePlayerBridge {
         final UUID id;
         final PlayerShaderState shader = new PlayerShaderState().levelId(1);
         final List<Key> playedSounds = new ArrayList<>();
+        final List<Key> stoppedSounds = new ArrayList<>();
         int stopAllSoundsCount;
         int flashlightGrantCount;
+        int inventoryFlashlights;
         int saveDataCount;
         int clearTitleCount;
         int closeInventoryCount;
         int clearCursorCount;
         int clearInventoryCount;
         boolean online = true;
+        boolean inOverworld;
+        boolean insideOccludingBlock;
         boolean spectator;
+        GameMode currentGameMode = GameMode.SURVIVAL;
         boolean railSpawned;
         boolean teleportSucceeds = true;
+        boolean captureSucceeds = true;
 
         FakeCutsceneBridge(UUID id) {
             this.id = id;
@@ -281,17 +601,22 @@ class CutsceneTimelineTest {
 
         @Override
         public boolean isInOverworld() {
-            return false;
+            return inOverworld;
         }
 
         @Override
         public boolean isSpectator() {
-            return spectator;
+            return currentGameMode == GameMode.SPECTATOR;
+        }
+
+        @Override
+        public GameMode gameMode() {
+            return currentGameMode;
         }
 
         @Override
         public boolean isInsideOccludingBlock() {
-            return false;
+            return insideOccludingBlock;
         }
 
         @Override
@@ -305,12 +630,20 @@ class CutsceneTimelineTest {
 
         @Override
         public void setSpectatorMode() {
+            currentGameMode = GameMode.SPECTATOR;
             spectator = true;
         }
 
         @Override
         public void setSurvivalMode() {
+            currentGameMode = GameMode.SURVIVAL;
             spectator = false;
+        }
+
+        @Override
+        public void setGameMode(GameMode gameMode) {
+            currentGameMode = gameMode;
+            spectator = gameMode == GameMode.SPECTATOR;
         }
 
         @Override
@@ -347,6 +680,7 @@ class CutsceneTimelineTest {
 
         @Override
         public void stopSound(Key soundKey) {
+            stoppedSounds.add(soundKey);
         }
 
         @Override
@@ -374,7 +708,7 @@ class CutsceneTimelineTest {
 
         @Override
         public boolean captureAndStashForEntry() {
-            return true;
+            return captureSucceeds;
         }
 
         @Override
@@ -390,6 +724,7 @@ class CutsceneTimelineTest {
         @Override
         public void clearMainArmorOffhand() {
             clearInventoryCount++;
+            inventoryFlashlights = 0;
         }
 
         @Override
@@ -400,6 +735,7 @@ class CutsceneTimelineTest {
         @Override
         public void giveFlashlightOff() {
             flashlightGrantCount++;
+            inventoryFlashlights++;
         }
     }
 }

@@ -116,6 +116,10 @@ public final class CutsceneManager implements Listener {
 
         boolean isSpectator();
 
+        default GameMode gameMode() {
+            return isSpectator() ? GameMode.SPECTATOR : GameMode.SURVIVAL;
+        }
+
         boolean isInsideOccludingBlock();
 
         boolean teleportToLevel0(double x, double y, double z, float yaw, float pitch);
@@ -125,6 +129,14 @@ public final class CutsceneManager implements Listener {
         void setSpectatorMode();
 
         void setSurvivalMode();
+
+        default void setGameMode(GameMode gameMode) {
+            if (gameMode == GameMode.SPECTATOR) {
+                setSpectatorMode();
+            } else {
+                setSurvivalMode();
+            }
+        }
 
         void setNoGravity(boolean noGravity);
 
@@ -194,7 +206,7 @@ public final class CutsceneManager implements Listener {
     private static final class PendingCastState {
         final CutscenePlayerBridge bridge;
         final List<CancellableTask> tasks;
-        boolean switchedToSpectator;
+        GameMode previousGameMode;
         boolean gravityDisabled;
 
         PendingCastState(CutscenePlayerBridge bridge, List<CancellableTask> tasks) {
@@ -322,6 +334,9 @@ public final class CutsceneManager implements Listener {
         for (ActiveCutscene cutscene : activeCutscenes.values()) {
             cutscene.bridge.removeCameraRail();
             cutscene.bridge.setNoGravity(false);
+            if (cutscene.bridge.isOnline() && (!cutscene.resetApplied || cutscene.bridge.isSpectator())) {
+                cutscene.bridge.setSurvivalMode();
+            }
         }
         activeCutscenes.clear();
         activeBridges.clear();
@@ -399,8 +414,9 @@ public final class CutsceneManager implements Listener {
             if (pendingCasts.get(uuid) != castState || !bridge.isOnline() || isInCutscene(uuid)) {
                 return;
             }
-            if (!bridge.isSpectator()) {
-                castState.switchedToSpectator = true;
+            GameMode currentMode = bridge.gameMode();
+            if (currentMode != GameMode.SPECTATOR) {
+                castState.previousGameMode = currentMode;
                 bridge.setSpectatorMode();
             }
             castState.gravityDisabled = true;
@@ -439,7 +455,7 @@ public final class CutsceneManager implements Listener {
         for (CutscenePlayerBridge bridge : onlinePlayersSupplier.get()) {
             UUID uuid = bridge.uniqueId();
             if (isInCutscene(uuid) || !bridge.isInOverworld() || bridge.isSpectator()) {
-                clearSuffocationIfActive(bridge, false);
+                clearSuffocationIfActive(bridge);
                 continue;
             }
             if (bridge.isInsideOccludingBlock()) {
@@ -459,16 +475,16 @@ public final class CutsceneManager implements Listener {
                     }
                 }
             } else {
-                clearSuffocationIfActive(bridge, true);
+                clearSuffocationIfActive(bridge);
             }
         }
     }
 
-    private void clearSuffocationIfActive(CutscenePlayerBridge bridge, boolean clearOverlayAndTitle) {
+    private void clearSuffocationIfActive(CutscenePlayerBridge bridge) {
         UUID uuid = bridge.uniqueId();
         if (suffocationTicks.remove(uuid) != null) {
             bridge.stopSound(GLITCH_SOUND_KEY);
-            if (clearOverlayAndTitle && !isInCutscene(uuid)) {
+            if (!isInCutscene(uuid)) {
                 bridge.updateShader(s -> s.overlayState(0));
                 bridge.clearTitle();
             }
@@ -592,7 +608,16 @@ public final class CutsceneManager implements Listener {
             }
         }
         sessionStore.markState(uuid, SessionState.ACTIVE);
-        return isSessionActive(uuid);
+        if (!isSessionActive(uuid)) {
+            if (cutsceneOrNull != null) {
+                cutsceneOrNull.flashlightGranted = false;
+            }
+            return false;
+        }
+        if (bridge.isOnline()) {
+            bridge.saveData();
+        }
+        return true;
     }
 
     private boolean isSessionActive(UUID uuid) {
@@ -607,6 +632,9 @@ public final class CutsceneManager implements Listener {
         if (removed != null) {
             removed.bridge.removeCameraRail();
             removed.bridge.setNoGravity(false);
+            if (removed.bridge.isOnline() && (!removed.resetApplied || removed.bridge.isSpectator())) {
+                removed.bridge.setSurvivalMode();
+            }
         }
         lockedAwaitingEntryVerification.remove(uuid);
         lockedHoldRefreshCounters.remove(uuid);
@@ -617,7 +645,7 @@ public final class CutsceneManager implements Listener {
 
     /**
      * Cancels any active cutscene, pending cast, or entry-verification hold for a player
-     * immediately before an admin inventory restore (so tick 348 can never wipe restored items).
+     * after an admin inventory restore succeeds (or directly when invoked by admin tooling).
      */
     public void cancelForAdminRestore(Player player) {
         Objects.requireNonNull(player, "player");
@@ -641,9 +669,9 @@ public final class CutsceneManager implements Listener {
             bridge.setNoGravity(false);
             castState.gravityDisabled = false;
         }
-        if (castState.switchedToSpectator) {
-            bridge.setSurvivalMode();
-            castState.switchedToSpectator = false;
+        if (castState.previousGameMode != null) {
+            bridge.setGameMode(castState.previousGameMode);
+            castState.previousGameMode = null;
         }
     }
 
@@ -725,8 +753,11 @@ public final class CutsceneManager implements Listener {
                 }
                 sessionStore.markState(uuid, SessionState.ACTIVE);
                 if (isSessionActive(uuid)) {
+                    bridge.saveData();
                     lockedAwaitingEntryVerification.remove(uuid);
                     lockedHoldRefreshCounters.remove(uuid);
+                } else {
+                    cutscene.flashlightGranted = false;
                 }
             }
         } else {
@@ -918,6 +949,11 @@ public final class CutsceneManager implements Listener {
         }
 
         @Override
+        public GameMode gameMode() {
+            return player.getGameMode();
+        }
+
+        @Override
         public boolean isInsideOccludingBlock() {
             return player.getEyeLocation().getBlock().getType().isOccluding();
         }
@@ -944,6 +980,11 @@ public final class CutsceneManager implements Listener {
         @Override
         public void setSurvivalMode() {
             player.setGameMode(GameMode.SURVIVAL);
+        }
+
+        @Override
+        public void setGameMode(GameMode gameMode) {
+            player.setGameMode(Objects.requireNonNull(gameMode, "gameMode"));
         }
 
         @Override

@@ -263,5 +263,35 @@ class WorldDayCodecTest {
                 "/execute in theback:level0 in minecraft:overworld run time set day", (String) null));
         assertFalse(WorldDayShaderChannel.isBlockedTimeCommand(
                 "/execute in minecraft:overworld run time set day", "theback:level0"));
+
+        // /execute ... at <player|selector> overrides execution dimension
+        assertFalse(WorldDayShaderChannel.isBlockedTimeCommand(
+                "/execute in theback:level0 at Alice run time set day",
+                "minecraft:overworld",
+                name -> "Alice".equals(name) ? "minecraft:overworld" : null));
+        assertTrue(WorldDayShaderChannel.isBlockedTimeCommand(
+                "/execute in theback:level0 at Alice run time set day",
+                "minecraft:overworld",
+                name -> "Alice".equals(name) ? "theback:level0" : null));
+        assertTrue(WorldDayShaderChannel.isBlockedTimeCommand(
+                "/execute in minecraft:overworld at Alice run time set day",
+                "minecraft:overworld",
+                name -> "Alice".equals(name) ? "theback:level0" : null));
+        assertTrue(WorldDayShaderChannel.isBlockedTimeCommand(
+                "/execute in theback:level0 at Bob run time set day",
+                "minecraft:overworld",
+                name -> null));
+        assertFalse(WorldDayShaderChannel.isBlockedTimeCommand(
+                "/execute in theback:level0 at @s run time set day",
+                "minecraft:overworld"));
+        assertTrue(WorldDayShaderChannel.isBlockedTimeCommand(
+                "/execute in theback:level0 at @s run time set day",
+                "theback:level0"));
+        assertTrue(WorldDayShaderChannel.isBlockedTimeCommand(
+                "/execute in theback:level0 at @e[type=pig] run time set day",
+                "minecraft:overworld"));
+        assertTrue(WorldDayShaderChannel.isBlockedTimeCommand(
+                "/execute in minecraft:overworld at @a run time set day",
+                "theback:level0"));
     }
 }

@@ -68,10 +68,24 @@ public final class SessionLifecycleManager implements Listener {
     public static final String LEVEL0_KEY = PlayerDataDurabilityVerifier.LEVEL0_DIMENSION;
     public static final String QUARANTINE_ACTION_BAR = "Restoring your inventory\u2026";
     public static final String OVERFLOW_FULL_MESSAGE =
-            "Your inventory is full. Free some inventory slots and run /gimmmiemyinventoryback to recover your remaining items.";
+            "Your inventory is full. Free some inventory slots and close your inventory to recover your remaining items. (Server operators can also run /gimmmiemyinventoryback.)";
     public static final String SAFE_RECOVERY_KICK_MESSAGE =
             "Unable to safely synchronize your Backrooms session. Please reconnect.";
     public static final int MAX_ROLLBACK_RETRIES = 10;
+
+    /**
+     * Outcome of attempting to drain {@code theback:pending_overflow}.
+     */
+    public enum OverflowDrainResult {
+        /** No pending overflow entries existed to drain. */
+        NO_WORK,
+        /** All pending overflow entries were drained and verified durable on disk. */
+        COMPLETED,
+        /** A subset of pending overflow entries was drained and verified durable; remainder stays queued. */
+        PARTIAL_VERIFIED,
+        /** Drain could not proceed or disk durability verification has not yet succeeded. */
+        PENDING_OR_QUARANTINED
+    }
 
     /**
      * Abstraction over player inventory/PDC/teleport/save operations so the full lifecycle protocol
@@ -261,6 +275,11 @@ public final class SessionLifecycleManager implements Listener {
     public boolean captureAndStashForEntry(PlayerBridge bridge) {
         Objects.requireNonNull(bridge, "bridge");
         UUID playerId = bridge.uniqueId();
+        if (pendingOverflowDrainVerify.containsKey(playerId)) {
+            logger.warning("Rejecting Backrooms entry capture for " + playerId
+                    + ": pending_overflow drain verification is still active.");
+            return false;
+        }
         InventorySnapshot snapshot = bridge.captureSnapshotReadOnly();
         if (!sessionStore.stashIfAbsent(playerId, snapshot, SessionState.ENTERING_FALL)) {
             return false;
@@ -497,26 +516,42 @@ public final class SessionLifecycleManager implements Listener {
     }
 
     public boolean drainPendingOverflow(PlayerBridge bridge) {
+        OverflowDrainResult result = drainPendingOverflowWithResult(bridge);
+        return result == OverflowDrainResult.COMPLETED
+                || result == OverflowDrainResult.NO_WORK
+                || result == OverflowDrainResult.PARTIAL_VERIFIED;
+    }
+
+    public OverflowDrainResult drainPendingOverflowWithResult(Player player) {
+        return drainPendingOverflowWithResult(bridgeFactory.apply(Objects.requireNonNull(player, "player")));
+    }
+
+    public OverflowDrainResult drainPendingOverflowWithResult(PlayerBridge bridge) {
         Objects.requireNonNull(bridge, "bridge");
         UUID playerId = bridge.uniqueId();
 
         if (!bridge.isInOverworld()) {
-            return false;
+            return OverflowDrainResult.PENDING_OR_QUARANTINED;
         }
-        // Never drain while a .bin backup exists or a restore is still pending.
-        if (sessionStore.get(playerId).isPresent()) {
-            return false;
+        // Never drain while a .bin backup exists, an unresolved backup exists, or a restore is still pending.
+        if (sessionStore.get(playerId).isPresent() || sessionStore.hasUnresolvedBackup(playerId)) {
+            return OverflowDrainResult.PENDING_OR_QUARANTINED;
         }
 
         // If already awaiting on-disk verification of a previous drain, re-verify first.
         PendingDrain pending = pendingOverflowDrainVerify.get(playerId);
         if (pending != null) {
-            return verifyPendingDrain(bridge, pending, false);
+            if (!verifyPendingDrain(bridge, pending, false)) {
+                return OverflowDrainResult.PENDING_OR_QUARANTINED;
+            }
+            return pending.expectedPendingOverflowOrNull() == null
+                    ? OverflowDrainResult.COMPLETED
+                    : OverflowDrainResult.PARTIAL_VERIFIED;
         }
 
         byte[] rawPending = bridge.getPdcBytes(PENDING_OVERFLOW_KEY);
         if (rawPending == null) {
-            return true;
+            return OverflowDrainResult.NO_WORK;
         }
 
         List<byte[]> items;
@@ -524,7 +559,7 @@ public final class SessionLifecycleManager implements Listener {
             items = InventorySnapshot.decodeOverflowList(rawPending);
         } catch (IOException ex) {
             logger.log(Level.SEVERE, "Failed to decode theback:pending_overflow for " + playerId, ex);
-            return false;
+            return OverflowDrainResult.PENDING_OR_QUARANTINED;
         }
 
         if (items.isEmpty()) {
@@ -532,13 +567,15 @@ public final class SessionLifecycleManager implements Listener {
             pendingOverflowDrainVerify.put(playerId, drain);
             bridge.removePdc(PENDING_OVERFLOW_KEY);
             bridge.saveData();
-            return verifyPendingDrain(bridge, drain, false);
+            return verifyPendingDrain(bridge, drain, false)
+                    ? OverflowDrainResult.COMPLETED
+                    : OverflowDrainResult.PENDING_OR_QUARANTINED;
         }
 
         List<byte[]> remainder = bridge.addOverflowItems(items);
         if (byteListsEqual(items, remainder)) {
             bridge.sendMessage(OVERFLOW_FULL_MESSAGE);
-            return false;
+            return OverflowDrainResult.PENDING_OR_QUARANTINED;
         }
 
         byte[] expectedBytes = null;
@@ -547,7 +584,7 @@ public final class SessionLifecycleManager implements Listener {
                 expectedBytes = InventorySnapshot.encodeOverflowList(remainder);
             } catch (IOException ex) {
                 logger.log(Level.SEVERE, "Failed to encode updated theback:pending_overflow for " + playerId, ex);
-                return false;
+                return OverflowDrainResult.PENDING_OR_QUARANTINED;
             }
         }
 
@@ -563,10 +600,14 @@ public final class SessionLifecycleManager implements Listener {
         bridge.saveData();
 
         boolean verified = verifyPendingDrain(bridge, drain, false);
-        if (verified && expectedBytes != null) {
-            bridge.sendMessage(OVERFLOW_FULL_MESSAGE);
+        if (!verified) {
+            return OverflowDrainResult.PENDING_OR_QUARANTINED;
         }
-        return verified;
+        if (expectedBytes != null) {
+            bridge.sendMessage(OVERFLOW_FULL_MESSAGE);
+            return OverflowDrainResult.PARTIAL_VERIFIED;
+        }
+        return OverflowDrainResult.COMPLETED;
     }
 
     private boolean verifyPendingDrain(PlayerBridge bridge, PendingDrain drain, boolean saveFirst) {
@@ -629,6 +670,16 @@ public final class SessionLifecycleManager implements Listener {
                 }
             }
             return;
+        }
+
+        PendingDrain pendingDrain = pendingOverflowDrainVerify.get(playerId);
+        if (pendingDrain != null) {
+            byte[] loadedPendingBytes = bridge.getPdcBytes(PENDING_OVERFLOW_KEY);
+            if (!Arrays.equals(loadedPendingBytes, pendingDrain.expectedPendingOverflowOrNull())) {
+                logger.warning("Reconciling stale pending_overflow drain verification for " + playerId
+                        + " against newly loaded playerdata PDC.");
+                pendingOverflowDrainVerify.remove(playerId, pendingDrain);
+            }
         }
 
         // No .bin session -> auto-drain pending overflow if in minecraft:overworld.

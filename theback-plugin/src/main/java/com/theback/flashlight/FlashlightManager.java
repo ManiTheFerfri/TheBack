@@ -279,8 +279,17 @@ public final class FlashlightManager implements Listener {
         forceOff(event.getPlayer());
     }
 
-    @EventHandler(priority = EventPriority.MONITOR)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPlayerDeath(PlayerDeathEvent event) {
+        List<ItemStack> drops = event.getDrops();
+        for (int i = 0; i < drops.size(); i++) {
+            ItemStack item = drops.get(i);
+            if (FlashlightItemFactory.isFlashlightOn(item)) {
+                ItemStack off = FlashlightItemFactory.createFlashlightOff();
+                off.setAmount(item.getAmount());
+                drops.set(i, off);
+            }
+        }
         forceOff(event.getEntity());
     }
 
@@ -288,6 +297,7 @@ public final class FlashlightManager implements Listener {
     public void onPlayerQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
         UUID uuid = player.getUniqueId();
+        swapInventoryFlashlightsOff(player);
         litPlayers.remove(uuid);
         releasePlayerLights(uuid, player);
     }
@@ -320,7 +330,7 @@ public final class FlashlightManager implements Listener {
 
         boolean currentlyOn = litPlayers.contains(uuid) || FlashlightItemFactory.isFlashlightOn(item);
         if (currentlyOn) {
-            setItemInSlot(inv, slot, FlashlightItemFactory.createFlashlightOff());
+            swapInventoryFlashlightsOff(player);
             litPlayers.remove(uuid);
             releasePlayerLights(uuid, player);
             shaderChannel.update(player, s -> s.flashlightOn(false));

@@ -75,6 +75,7 @@ public final class SessionStore {
     private final FileOps fileOps;
     private final Map<UUID, PlayerSession> sessions = new ConcurrentHashMap<>();
     private final Set<UUID> dirty = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> unresolvedBackups = ConcurrentHashMap.newKeySet();
 
     public SessionStore(Path sessionsDir) {
         this(sessionsDir, Logger.getLogger(SessionStore.class.getName()), DEFAULT_FILE_OPS);
@@ -105,9 +106,14 @@ public final class SessionStore {
         return sessionsDir.resolve(playerId + TMP_SUFFIX);
     }
 
+    public boolean hasUnresolvedBackup(UUID playerId) {
+        return playerId != null && unresolvedBackups.contains(playerId);
+    }
+
     /**
      * Atomically stashes a new Overworld backup if no {@code ACTIVE}, {@code ENTERING_FALL}, or
-     * {@code RESTORING} session already exists for {@code playerId}.
+     * {@code RESTORING} session already exists for {@code playerId}, and no unresolved backup file
+     * exists on disk for {@code playerId}.
      *
      * @return {@code true} only if a new session was durably written to disk
      */
@@ -116,8 +122,20 @@ public final class SessionStore {
         Objects.requireNonNull(snapshot, "snapshot");
         Objects.requireNonNull(initialState, "initialState");
 
+        if (unresolvedBackups.contains(playerId)) {
+            logger.severe("Refusing to stash new session for " + playerId
+                    + ": an unresolved backup file exists on disk.");
+            return false;
+        }
         PlayerSession existing = sessions.get(playerId);
         if (existing != null && existing.state() != SessionState.ESCAPED) {
+            return false;
+        }
+        Path path = binPath(playerId);
+        if (existing == null && Files.exists(path)) {
+            unresolvedBackups.add(playerId);
+            logger.severe("Refusing to stash new session for " + playerId
+                    + ": an unhydrated backup file already exists at " + path);
             return false;
         }
 
@@ -278,6 +296,15 @@ public final class SessionStore {
                     PlayerSession session = PlayerSession.decode(bytes);
                     sessions.put(session.playerId(), session);
                 } catch (IOException | RuntimeException ex) {
+                    String fileName = file.getFileName().toString();
+                    if (fileName.endsWith(BIN_SUFFIX)) {
+                        String rawUuid = fileName.substring(0, fileName.length() - BIN_SUFFIX.length());
+                        try {
+                            unresolvedBackups.add(UUID.fromString(rawUuid));
+                        } catch (IllegalArgumentException ignored) {
+                            // Non-UUID filename; still retained for inspection below.
+                        }
+                    }
                     logger.log(Level.SEVERE, "Corrupt session file retained for inspection: " + file, ex);
                 }
             }

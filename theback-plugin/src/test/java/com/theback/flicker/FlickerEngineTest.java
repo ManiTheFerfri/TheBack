@@ -53,10 +53,11 @@ class FlickerEngineTest {
 
     private static final class FakeLightAdapter implements LightWorldAdapter {
         final Map<BlockKey, Integer> lightLevels = new HashMap<>();
+        final Set<BlockKey> obstructedKeys = new HashSet<>();
 
         @Override
         public BlockSnapshot readBlock(BlockKey key) {
-            return BlockSnapshot.air();
+            return obstructedKeys.contains(key) ? BlockSnapshot.nonReplaceable() : BlockSnapshot.air();
         }
 
         @Override
@@ -76,6 +77,7 @@ class FlickerEngineTest {
         final List<BlinkEvent> blinks = new ArrayList<>();
         final Set<Long> poweredPositions = new HashSet<>();
         final Map<String, LightState> syncedLightStates = new HashMap<>();
+        final Map<Long, long[]> latchedByChunk = new HashMap<>();
         List<PlayerChunkRef> players = List.of(new PlayerChunkRef(L0_KEY, 0, 0));
 
         @Override
@@ -106,6 +108,11 @@ class FlickerEngineTest {
         @Override
         public void syncWorldLightState(String worldKey, LightState state) {
             syncedLightStates.put(worldKey, state);
+        }
+
+        @Override
+        public void syncLatchedLights(String worldKey, int chunkX, int chunkZ, long[] packedPositions) {
+            latchedByChunk.put(FixtureIndex.packChunkKey(chunkX, chunkZ), packedPositions);
         }
     }
 
@@ -406,5 +413,162 @@ class FlickerEngineTest {
         assertEquals(0, leaseRegistry.activeLeaseCount(), "All 2,000 fixtures must release leases on BLACKOUT");
         assertTrue(elapsedMs < 5.0,
                 "2,000-fixture BLACKOUT transition took " + String.format("%.3f", elapsedMs) + " ms (limit < 5.0 ms)");
+    }
+
+    @Test
+    void activeCopyFollowerAdvancesCrossChunkLeaderOutsideRadiusOncePerTick() {
+        var leaseRegistry = new LightLeaseRegistry(new FakeLightAdapter());
+        var worldAdapter = new FakeFixtureWorldAdapter();
+        // Player at chunk (2, 0) with radius 1 -> active chunks are [1, 2, 3]; chunk (0, 0) is OUTSIDE!
+        worldAdapter.players = List.of(new PlayerChunkRef(L0_KEY, 2, 0));
+        var index = new FixtureIndex(registry, new Random(11L));
+        var engine = new FlickerEngine(index, leaseRegistry, worldAdapter, configWith(true, 1), new Random(11L));
+
+        int fluoOnId = registry.resolveStateId("spb-revamped:fluorescent_light", Map.of("on", "true", "blackout", "false"));
+        FixtureRecord leader = index.registerFixture(L0_KEY, 15, 24, 0, FixtureType.FLUORESCENT, fluoOnId);
+        FixtureRecord follower1 = index.registerFixture(L0_KEY, 16, 24, 0, FixtureType.FLUORESCENT, fluoOnId);
+        FixtureRecord follower2 = index.registerFixture(L0_KEY, 17, 24, 0, FixtureType.FLUORESCENT, fluoOnId);
+        index.recomputeCopyChains(L0_KEY);
+
+        assertFalse(leader.copy);
+        assertTrue(follower1.copy && follower1.copyLeader == leader);
+        assertTrue(follower2.copy && follower2.copyLeader == leader);
+
+        engine.setLightState(BackroomsLevelId.LEVEL0, LightState.FLICKER);
+        engine.tick();
+        assertEquals(1, leader.ticks, "Cross-chunk leader outside active radius must advance exactly once per tick");
+        assertEquals(leader.on, follower1.on);
+        assertEquals(leader.on, follower2.on);
+
+        engine.setLightState(BackroomsLevelId.LEVEL0, LightState.ON);
+        engine.tick();
+        worldAdapter.blinks.clear();
+        engine.setLightState(BackroomsLevelId.LEVEL0, LightState.BLACKOUT);
+        engine.tick();
+        assertEquals(3, leader.ticks, "Leader must still advance only once per tick when referenced by multiple followers");
+        assertTrue(leader.blackout && !leader.on);
+        assertTrue(follower1.blackout && !follower1.on);
+        assertTrue(follower2.blackout && !follower2.on);
+        assertTrue(leaseRegistry.activeLevelAt(new BlockKey(L0_KEY, 15, 23, 0)).isEmpty());
+        assertEquals(1, worldAdapter.blinks.size(), "Only the resolved root leader should emit LIGHT_BLINK");
+    }
+
+    @Test
+    void followerOnlyChunkPersistsLatchedLightsOnBlackoutChange() {
+        var leaseRegistry = new LightLeaseRegistry(new FakeLightAdapter());
+        var worldAdapter = new FakeFixtureWorldAdapter();
+        worldAdapter.players = List.of(new PlayerChunkRef(L0_KEY, 2, 0));
+        var index = new FixtureIndex(registry, new Random(13L));
+        var engine = new FlickerEngine(index, leaseRegistry, worldAdapter, configWith(true, 1), new Random(13L));
+
+        int fluoOnId = registry.resolveStateId("spb-revamped:fluorescent_light", Map.of("on", "true", "blackout", "false"));
+        // Chunk (0, 0) has the leader; chunk (1, 0) contains ONLY a copy follower.
+        index.registerFixture(L0_KEY, 15, 24, 0, FixtureType.FLUORESCENT, fluoOnId);
+        index.registerFixture(L0_KEY, 16, 24, 0, FixtureType.FLUORESCENT, fluoOnId);
+        index.recomputeCopyChains(L0_KEY);
+
+        engine.tick();
+        assertTrue(worldAdapter.latchedByChunk.isEmpty());
+
+        engine.setLightState(BackroomsLevelId.LEVEL0, LightState.BLACKOUT);
+        engine.tick();
+
+        long followerChunkKey = FixtureIndex.packChunkKey(1, 0);
+        long[] followerLatched = worldAdapter.latchedByChunk.get(followerChunkKey);
+        assertNotNull(followerLatched, "Follower-only chunk must persist latched_lights_v1 on blackout change");
+        assertArrayEquals(new long[]{FixtureIndex.packBlockPos(16, 24, 0)}, followerLatched);
+
+        long leaderChunkKey = FixtureIndex.packChunkKey(0, 0);
+        long[] leaderLatched = worldAdapter.latchedByChunk.get(leaderChunkKey);
+        assertNotNull(leaderLatched, "Leader chunk outside active radius must also persist latched_lights_v1");
+        assertArrayEquals(new long[]{FixtureIndex.packBlockPos(15, 24, 0)}, leaderLatched);
+    }
+
+    @Test
+    void permanentLatchPreservesBlackedOutFluorescentCopyFollowerWhenNewLeaderIsLit() {
+        var leaseRegistry = new LightLeaseRegistry(new FakeLightAdapter());
+        var worldAdapter = new FakeFixtureWorldAdapter();
+        worldAdapter.players = List.of(new PlayerChunkRef(L0_KEY, 1, 0));
+        var index = new FixtureIndex(registry, new Random(17L));
+        var engine = new FlickerEngine(index, leaseRegistry, worldAdapter, configWith(true, 2), new Random(17L));
+
+        int fluoOnId = registry.resolveStateId("spb-revamped:fluorescent_light", Map.of("on", "true", "blackout", "false"));
+        int fluoOffId = registry.resolveStateId("spb-revamped:fluorescent_light", Map.of("on", "false", "blackout", "false"));
+
+        // Hydrate follower at (16, 24, 0) as permanently latched blackout.
+        long followerPos = FixtureIndex.packBlockPos(16, 24, 0);
+        index.hydrateChunk(
+                L0_KEY, 1, 0,
+                List.of(),
+                List.of(new FixtureIndex.BlockFixtureSeed(16, 24, 0, FixtureType.FLUORESCENT, fluoOnId)),
+                Set.of(followerPos)
+        );
+        FixtureRecord follower = index.getFixtureAt(L0_KEY, 16, 24, 0);
+        assertTrue(follower.blackout && !follower.on);
+
+        // Newly loaded leader at (15, 24, 0) is ON and NOT blacked out.
+        FixtureRecord leader = index.registerFixture(L0_KEY, 15, 24, 0, FixtureType.FLUORESCENT, fluoOnId);
+        index.recomputeCopyChains(L0_KEY);
+        assertTrue(follower.copy && follower.copyLeader == leader);
+
+        engine.setLightState(BackroomsLevelId.LEVEL0, LightState.ON);
+        engine.tick();
+
+        assertTrue(leader.on && !leader.blackout);
+        assertTrue(follower.blackout, "Permanent latch must keep FLUORESCENT copy follower blacked out");
+        assertFalse(follower.on);
+        assertEquals(fluoOffId, worldAdapter.blockStates.get(followerPos));
+    }
+
+    @Test
+    void obstructedLeaseRetriesOnSubsequentTickUntilAcquired() {
+        var lightAdapter = new FakeLightAdapter();
+        var leaseRegistry = new LightLeaseRegistry(lightAdapter);
+        var worldAdapter = new FakeFixtureWorldAdapter();
+        var index = new FixtureIndex(registry, new Random(23L));
+        var engine = new FlickerEngine(index, leaseRegistry, worldAdapter, configWith(true, 6), new Random(23L));
+
+        int fluoOnId = registry.resolveStateId("spb-revamped:fluorescent_light", Map.of("on", "true", "blackout", "false"));
+        FixtureRecord fluo = index.registerFixture(L0_KEY, 0, 24, 0, FixtureType.FLUORESCENT, fluoOnId);
+        BlockKey leaseKey = new BlockKey(L0_KEY, 0, 23, 0);
+
+        lightAdapter.obstructedKeys.add(leaseKey);
+        engine.tick();
+        assertTrue(leaseRegistry.activeLevelAt(leaseKey).isEmpty(), "Obstructed block must not hold a lease");
+        assertEquals(0, fluo.lastAppliedLeaseLevel, "lastAppliedLeaseLevel must stay 0 when acquire() returns false");
+
+        // Clear obstruction -> next tick must retry and acquire level 15!
+        lightAdapter.obstructedKeys.remove(leaseKey);
+        engine.tick();
+        assertEquals(15, leaseRegistry.activeLevelAt(leaseKey).orElse(-1), "Engine must retry lease acquire on next tick");
+        assertEquals(15, fluo.lastAppliedLeaseLevel);
+    }
+
+    @Test
+    void reconcileHydratedEmergencyLightsRestoresPoweredRedStateAndClearsStaleRedState() {
+        var leaseRegistry = new LightLeaseRegistry(new FakeLightAdapter());
+        var worldAdapter = new FakeFixtureWorldAdapter();
+        var index = new FixtureIndex(registry, new Random(29L));
+        var engine = new FlickerEngine(index, leaseRegistry, worldAdapter, configWith(true, 6), new Random(29L));
+
+        int emWhiteId = registry.resolveStateId("spb-revamped:emergency_light", Map.of("face", "wall", "facing", "east", "red_light", "false"));
+        int emRedId = registry.resolveStateId("spb-revamped:emergency_light", Map.of("face", "wall", "facing", "east", "red_light", "true"));
+
+        // Hydrated white while adjacent redstone IS powered -> must turn red immediately on reconcile.
+        FixtureRecord emPowered = index.registerFixture(L0_KEY, 2, 22, 2, FixtureType.EMERGENCY_LIGHT, emWhiteId);
+        worldAdapter.poweredPositions.add(FixtureIndex.packBlockPos(2, 22, 2));
+
+        // Hydrated red while adjacent redstone is NOT powered -> must reset to white immediately on reconcile.
+        FixtureRecord emStaleRed = index.registerFixture(L0_KEY, 6, 22, 2, FixtureType.EMERGENCY_LIGHT, emRedId);
+
+        engine.reconcileHydratedEmergencyLights(L0_KEY, 0, 0);
+
+        assertTrue(emPowered.on, "Powered emergency light must be reconciled to red on chunk load");
+        assertEquals(3, leaseRegistry.activeLevelAt(new BlockKey(L0_KEY, 2, 22, 2)).orElse(-1));
+        assertEquals(emRedId, worldAdapter.displayStates.get(FixtureIndex.packBlockPos(2, 22, 2)));
+
+        assertFalse(emStaleRed.on, "Unpowered stale red emergency light must be reconciled to white on chunk load");
+        assertEquals(9, leaseRegistry.activeLevelAt(new BlockKey(L0_KEY, 6, 22, 2)).orElse(-1));
+        assertEquals(emWhiteId, worldAdapter.displayStates.get(FixtureIndex.packBlockPos(6, 22, 2)));
     }
 }

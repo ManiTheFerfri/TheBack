@@ -804,6 +804,143 @@ class SessionStoreTest {
         assertEquals(List.of(p1.getUniqueId(), p3.getUniqueId()), drained);
     }
 
+    @Test
+    void captureAndStashForEntryRejectsWhilePendingOverflowDrainVerificationActive() throws IOException {
+        Path sessionsDir = tempDir.resolve("sessions-entry-pending-drain");
+        Path playerdataDir = tempDir.resolve("playerdata-entry-pending-drain");
+        Files.createDirectories(playerdataDir);
+
+        SessionStore store = new SessionStore(sessionsDir, TEST_LOGGER);
+        PlayerDataDurabilityVerifier verifier = new PlayerDataDurabilityVerifier(playerdataDir, TEST_LOGGER);
+        UUID playerId = UUID.randomUUID();
+
+        byte[] item1 = "emerald".getBytes(StandardCharsets.UTF_8);
+        byte[] initialBytes = InventorySnapshot.encodeOverflowList(List.of(item1));
+        writePlayerDat(playerdataDir, playerId, "minecraft:overworld", null, initialBytes, List.of(), Map.of());
+
+        FakeBridge bridge = new FakeBridge(playerId, playerdataDir);
+        bridge.inOverworld = true;
+        bridge.pdcBytes.put(SessionLifecycleManager.PENDING_OVERFLOW_KEY, initialBytes);
+        bridge.persistOnSaveData = false; // forces pendingOverflowDrainVerify!
+
+        SessionLifecycleManager manager = newManager(store, verifier, bridge, new ArrayDeque<>());
+        assertEquals(SessionLifecycleManager.OverflowDrainResult.PENDING_OR_QUARANTINED,
+                manager.drainPendingOverflowWithResult(bridge));
+        assertTrue(manager.isPendingOverflowDrainVerification(playerId));
+
+        bridge.operations.clear();
+        assertFalse(manager.captureAndStashForEntry(bridge));
+        assertTrue(bridge.operations.isEmpty());
+        assertTrue(store.get(playerId).isEmpty());
+    }
+
+    @Test
+    void handleJoinReconcilesStalePendingOverflowDrainAgainstReloadedPdc() throws IOException {
+        Path sessionsDir = tempDir.resolve("sessions-reconcile-drain");
+        Path playerdataDir = tempDir.resolve("playerdata-reconcile-drain");
+        Files.createDirectories(playerdataDir);
+
+        SessionStore store = new SessionStore(sessionsDir, TEST_LOGGER);
+        PlayerDataDurabilityVerifier verifier = new PlayerDataDurabilityVerifier(playerdataDir, TEST_LOGGER);
+        UUID playerId = UUID.randomUUID();
+
+        byte[] item1 = "item-1".getBytes(StandardCharsets.UTF_8);
+        byte[] item2 = "item-2".getBytes(StandardCharsets.UTF_8);
+        byte[] initialBytes = InventorySnapshot.encodeOverflowList(List.of(item1, item2));
+        writePlayerDat(playerdataDir, playerId, "minecraft:overworld", null, initialBytes, List.of(), Map.of());
+
+        FakeBridge first = new FakeBridge(playerId, playerdataDir);
+        first.inOverworld = true;
+        first.pdcBytes.put(SessionLifecycleManager.PENDING_OVERFLOW_KEY, initialBytes);
+        first.maxOverflowItemsAccepted = 1;
+        first.persistOnSaveData = false; // in-memory drained item1, but .dat still has [item1, item2]
+
+        SessionLifecycleManager manager = newManager(store, verifier, first, new ArrayDeque<>());
+        assertFalse(manager.drainPendingOverflow(first));
+        assertTrue(manager.isPendingOverflowDrainVerification(playerId));
+
+        // Player rejoins with freshly reloaded playerdata (.dat still has [item1, item2]).
+        FakeBridge rejoined = new FakeBridge(playerId, playerdataDir);
+        rejoined.inOverworld = true;
+        rejoined.pdcBytes.put(SessionLifecycleManager.PENDING_OVERFLOW_KEY, initialBytes);
+        rejoined.maxOverflowItemsAccepted = 10;
+        rejoined.persistOnSaveData = true;
+
+        manager.handleJoin(rejoined);
+
+        // Reconciled from reloaded PDC: drained both items, updated .dat, cleared quarantine!
+        assertEquals(1, rejoined.addOverflowCallCount);
+        assertEquals(2, rejoined.addOverflowCalls.get(0).size());
+        assertNull(rejoined.getPdcBytes(SessionLifecycleManager.PENDING_OVERFLOW_KEY));
+        assertFalse(manager.isPendingOverflowDrainVerification(playerId));
+        assertTrue(verifier.isOverflowDrainDurableOnDisk(playerId, null));
+    }
+
+    @Test
+    void unresolvedCorruptBackupPreventsStashOverwriteAndExposesFlag() throws IOException {
+        Path sessionsDir = tempDir.resolve("sessions-unresolved");
+        Files.createDirectories(sessionsDir);
+        UUID corruptId = UUID.randomUUID();
+        Path corruptFile = sessionsDir.resolve(corruptId + ".bin");
+        byte[] corruptBytes = new byte[]{0x01, 0x02, 0x03, 0x04};
+        Files.write(corruptFile, corruptBytes);
+
+        SessionStore store = new SessionStore(sessionsDir, TEST_LOGGER);
+        assertTrue(store.hasUnresolvedBackup(corruptId));
+        assertTrue(store.get(corruptId).isEmpty());
+        assertFalse(store.stashIfAbsent(corruptId, snapshotWithTag("overwrite"), SessionState.ENTERING_FALL));
+        assertArrayEquals(corruptBytes, Files.readAllBytes(corruptFile));
+
+        // Also guards against an unhydrated .bin file appearing on disk after startup.
+        UUID lateId = UUID.randomUUID();
+        assertFalse(store.hasUnresolvedBackup(lateId));
+        Path lateFile = sessionsDir.resolve(lateId + ".bin");
+        Files.write(lateFile, corruptBytes);
+        assertFalse(store.stashIfAbsent(lateId, snapshotWithTag("late"), SessionState.ENTERING_FALL));
+        assertTrue(store.hasUnresolvedBackup(lateId));
+        assertArrayEquals(corruptBytes, Files.readAllBytes(lateFile));
+    }
+
+    @Test
+    void gimmeMyInventoryBackInvokesOnRestoreSucceededOnlyOnSuccessAndReportsAccurateCounts() {
+        Player pRestored = fakePlayer(UUID.randomUUID(), false);
+        Player pFailed = fakePlayer(UUID.randomUUID(), false);
+        Player pDrained = fakePlayer(UUID.randomUUID(), false);
+        Player pNoWork = fakePlayer(UUID.randomUUID(), false);
+        Player pPartial = fakePlayer(UUID.randomUUID(), false);
+
+        List<UUID> postRestoreCallbacks = new ArrayList<>();
+        GimmeMyInventoryBackCommand cmd = GimmeMyInventoryBackCommand.withDrainResult(
+                (sender, sel) -> List.of(pRestored, pFailed, pDrained, pNoWork, pPartial),
+                p -> p.getUniqueId().equals(pRestored.getUniqueId()) || p.getUniqueId().equals(pFailed.getUniqueId()),
+                p -> p.getUniqueId().equals(pRestored.getUniqueId()),
+                p -> {
+                    if (p.getUniqueId().equals(pDrained.getUniqueId())) {
+                        return SessionLifecycleManager.OverflowDrainResult.COMPLETED;
+                    }
+                    if (p.getUniqueId().equals(pNoWork.getUniqueId())) {
+                        return SessionLifecycleManager.OverflowDrainResult.NO_WORK;
+                    }
+                    if (p.getUniqueId().equals(pPartial.getUniqueId())) {
+                        return SessionLifecycleManager.OverflowDrainResult.PARTIAL_VERIFIED;
+                    }
+                    return SessionLifecycleManager.OverflowDrainResult.NO_WORK;
+                },
+                s -> true,
+                p -> postRestoreCallbacks.add(p.getUniqueId())
+        );
+
+        List<String> messages = new ArrayList<>();
+        cmd.execute(fakeSourceStack(fakeSender(messages)), new String[]{"@a"});
+
+        assertEquals(List.of(pRestored.getUniqueId()), postRestoreCallbacks);
+        assertEquals(1, messages.size());
+        assertEquals(
+                "Processed 5 player(s): 1 restored, 1 overflow drained, 1 no work, 2 pending/partial/quarantined.",
+                messages.get(0)
+        );
+    }
+
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------

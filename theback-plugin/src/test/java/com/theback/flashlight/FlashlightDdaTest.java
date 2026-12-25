@@ -209,6 +209,71 @@ class FlashlightDdaTest {
     }
 
     @Test
+    void negativeAxisReachesWallAtDistance25SymmetricallyWithPositiveAxis() {
+        double maxDist = 25.0;
+
+        RayResult plusX = FlashlightDda.trace(
+                0.5, 22.5, 0.5,
+                1.0, 0.0, 0.0,
+                maxDist,
+                c -> c.x() == 25,
+                c -> true
+        );
+        assertTrue(plusX.hitOpaque());
+        assertEquals(new BlockCoord(24, 22, 0), plusX.impactPos());
+
+        RayResult minusX = FlashlightDda.trace(
+                0.5, 22.5, 0.5,
+                -1.0, 0.0, 0.0,
+                maxDist,
+                c -> c.x() == -25,
+                c -> true
+        );
+        assertTrue(minusX.hitOpaque());
+        assertEquals(new BlockCoord(-24, 22, 0), minusX.impactPos());
+
+        RayResult plusY = FlashlightDda.trace(
+                0.5, 22.5, 0.5,
+                0.0, 1.0, 0.0,
+                maxDist,
+                c -> c.y() == 47,
+                c -> true
+        );
+        assertTrue(plusY.hitOpaque());
+        assertEquals(new BlockCoord(0, 46, 0), plusY.impactPos());
+
+        RayResult minusY = FlashlightDda.trace(
+                0.5, 22.5, 0.5,
+                0.0, -1.0, 0.0,
+                maxDist,
+                c -> c.y() == -3,
+                c -> true
+        );
+        assertTrue(minusY.hitOpaque());
+        assertEquals(new BlockCoord(0, -2, 0), minusY.impactPos());
+
+        RayResult plusZ = FlashlightDda.trace(
+                0.5, 22.5, 0.5,
+                0.0, 0.0, 1.0,
+                maxDist,
+                c -> c.z() == 25,
+                c -> true
+        );
+        assertTrue(plusZ.hitOpaque());
+        assertEquals(new BlockCoord(0, 22, 24), plusZ.impactPos());
+
+        RayResult minusZ = FlashlightDda.trace(
+                0.5, 22.5, 0.5,
+                0.0, 0.0, -1.0,
+                maxDist,
+                c -> c.z() == -25,
+                c -> true
+        );
+        assertTrue(minusZ.hitOpaque());
+        assertEquals(new BlockCoord(0, 22, -24), minusZ.impactPos());
+    }
+
+    @Test
     void shouldMaskSelfImpactOnlyWhenSingleFlashlightOwnerWinsAtLevel13() {
         assertTrue(FlashlightManager.shouldMaskSelfImpact(1, 13));
         assertFalse(FlashlightManager.shouldMaskSelfImpact(2, 13));

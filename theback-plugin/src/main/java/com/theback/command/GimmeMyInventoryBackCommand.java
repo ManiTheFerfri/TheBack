@@ -17,6 +17,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -33,22 +34,23 @@ public final class GimmeMyInventoryBackCommand implements BasicCommand {
     private final BiFunction<CommandSender, String, List<Player>> selectorResolver;
     private final Predicate<Player> hasSession;
     private final Predicate<Player> restoreForAdmin;
-    private final Predicate<Player> drainPendingOverflow;
+    private final Function<Player, SessionLifecycleManager.OverflowDrainResult> drainPendingOverflowWithResult;
     private final Predicate<CommandSender> permissionCheck;
-    private final Consumer<Player> beforeRestore;
+    private final Consumer<Player> onRestoreSucceeded;
 
     public GimmeMyInventoryBackCommand(SessionLifecycleManager lifecycleManager) {
         this(lifecycleManager, p -> {});
     }
 
-    public GimmeMyInventoryBackCommand(SessionLifecycleManager lifecycleManager, Consumer<Player> beforeRestore) {
+    public GimmeMyInventoryBackCommand(SessionLifecycleManager lifecycleManager, Consumer<Player> onRestoreSucceeded) {
         this(
                 GimmeMyInventoryBackCommand::resolvePlayersWithBukkit,
                 p -> lifecycleManager.hasSession(p.getUniqueId()),
                 lifecycleManager::restoreForAdmin,
-                lifecycleManager::drainPendingOverflow,
+                (Function<Player, SessionLifecycleManager.OverflowDrainResult>) lifecycleManager::drainPendingOverflowWithResult,
                 SpbCommand::hasAdminPermission,
-                beforeRestore
+                onRestoreSucceeded,
+                true
         );
         Objects.requireNonNull(lifecycleManager, "lifecycleManager");
     }
@@ -69,14 +71,57 @@ public final class GimmeMyInventoryBackCommand implements BasicCommand {
             Predicate<Player> restoreForAdmin,
             Predicate<Player> drainPendingOverflow,
             Predicate<CommandSender> permissionCheck,
-            Consumer<Player> beforeRestore
+            Consumer<Player> onRestoreSucceeded
+    ) {
+        this(
+                selectorResolver,
+                hasSession,
+                restoreForAdmin,
+                p -> drainPendingOverflow.test(p)
+                        ? SessionLifecycleManager.OverflowDrainResult.COMPLETED
+                        : SessionLifecycleManager.OverflowDrainResult.PENDING_OR_QUARANTINED,
+                permissionCheck,
+                onRestoreSucceeded,
+                true
+        );
+        Objects.requireNonNull(drainPendingOverflow, "drainPendingOverflow");
+    }
+
+    public static GimmeMyInventoryBackCommand withDrainResult(
+            BiFunction<CommandSender, String, List<Player>> selectorResolver,
+            Predicate<Player> hasSession,
+            Predicate<Player> restoreForAdmin,
+            Function<Player, SessionLifecycleManager.OverflowDrainResult> drainPendingOverflowWithResult,
+            Predicate<CommandSender> permissionCheck,
+            Consumer<Player> onRestoreSucceeded
+    ) {
+        return new GimmeMyInventoryBackCommand(
+                selectorResolver,
+                hasSession,
+                restoreForAdmin,
+                drainPendingOverflowWithResult,
+                permissionCheck,
+                onRestoreSucceeded,
+                true
+        );
+    }
+
+    private GimmeMyInventoryBackCommand(
+            BiFunction<CommandSender, String, List<Player>> selectorResolver,
+            Predicate<Player> hasSession,
+            Predicate<Player> restoreForAdmin,
+            Function<Player, SessionLifecycleManager.OverflowDrainResult> drainPendingOverflowWithResult,
+            Predicate<CommandSender> permissionCheck,
+            Consumer<Player> onRestoreSucceeded,
+            boolean internalMarker
     ) {
         this.selectorResolver = Objects.requireNonNull(selectorResolver, "selectorResolver");
         this.hasSession = Objects.requireNonNull(hasSession, "hasSession");
         this.restoreForAdmin = Objects.requireNonNull(restoreForAdmin, "restoreForAdmin");
-        this.drainPendingOverflow = Objects.requireNonNull(drainPendingOverflow, "drainPendingOverflow");
+        this.drainPendingOverflowWithResult = Objects.requireNonNull(
+                drainPendingOverflowWithResult, "drainPendingOverflowWithResult");
         this.permissionCheck = Objects.requireNonNull(permissionCheck, "permissionCheck");
-        this.beforeRestore = Objects.requireNonNull(beforeRestore, "beforeRestore");
+        this.onRestoreSucceeded = Objects.requireNonNull(onRestoreSucceeded, "onRestoreSucceeded");
     }
 
     @Override
@@ -106,26 +151,32 @@ public final class GimmeMyInventoryBackCommand implements BasicCommand {
 
         int restoredCount = 0;
         int drainedCount = 0;
+        int noWorkCount = 0;
         int pendingCount = 0;
 
         for (Player target : targets) {
             if (hasSession.test(target)) {
-                beforeRestore.accept(target);
                 boolean restored = restoreForAdmin.test(target);
                 if (restored) {
                     restoredCount++;
+                    onRestoreSucceeded.accept(target);
                     // Drain pending overflow only after .bin is deleted and Restore Quarantine lifts.
-                    if (!drainPendingOverflow.test(target)) {
+                    SessionLifecycleManager.OverflowDrainResult drainResult =
+                            drainPendingOverflowWithResult.apply(target);
+                    if (drainResult == SessionLifecycleManager.OverflowDrainResult.PENDING_OR_QUARANTINED
+                            || drainResult == SessionLifecycleManager.OverflowDrainResult.PARTIAL_VERIFIED) {
                         pendingCount++;
                     }
                 } else {
                     pendingCount++;
                 }
             } else {
-                if (drainPendingOverflow.test(target)) {
-                    drainedCount++;
-                } else {
-                    pendingCount++;
+                SessionLifecycleManager.OverflowDrainResult drainResult =
+                        drainPendingOverflowWithResult.apply(target);
+                switch (drainResult) {
+                    case COMPLETED -> drainedCount++;
+                    case NO_WORK -> noWorkCount++;
+                    case PARTIAL_VERIFIED, PENDING_OR_QUARANTINED -> pendingCount++;
                 }
             }
         }
@@ -133,7 +184,8 @@ public final class GimmeMyInventoryBackCommand implements BasicCommand {
         sender.sendMessage("Processed " + targets.size() + " player(s): "
                 + restoredCount + " restored, "
                 + drainedCount + " overflow drained, "
-                + pendingCount + " pending/quarantined.");
+                + noWorkCount + " no work, "
+                + pendingCount + " pending/partial/quarantined.");
     }
 
     @Override
