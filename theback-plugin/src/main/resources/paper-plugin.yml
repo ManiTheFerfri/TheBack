@@ -1,0 +1,22 @@
+name: TheBack
+version: '0.1.0'
+description: "1:1 Paper port of SpacePotatoee's SP-Backrooms Revamped (GPL-3.0)"
+main: com.theback.TheBackPlugin
+bootstrapper: com.theback.TheBackBootstrap
+api-version: '1.21.11'
+load: STARTUP
+authors: [Mani Keikhosravi, SpacePotato, Herr Chaos, MetaOne]
+dependencies:
+  server:
+    BetterModel:
+      required: false
+      load: BEFORE
+      join-classpath: true
+    voicechat:
+      required: false
+      load: BEFORE
+      join-classpath: true
+    ViaVersion:
+      required: false
+    ViaBackwards:
+      required: false
