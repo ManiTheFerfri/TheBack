@@ -8,6 +8,7 @@
 uniform sampler2D depthtex0;
 
 #include "/lib/flashlight.glsl"
+#include "/lib/volumetrics.glsl"
 
 uniform int worldDay;
 uniform int worldTime;
@@ -22,6 +23,18 @@ in vec2 vUV;
 
 /* RENDERTARGETS: 0 */
 layout(location = 0) out vec4 fragColortex0;
+
+// FIXED Bug #8: 14 taps (7 X + 7 Y) with coeff = 1.0 / 14.0 and ZERO "* 2" multipliers -> exact 1.0 sum.
+float blurSsao(vec2 uv) {
+    float acc = 0.0;
+    const float coeff = 1.0 / 14.0;
+    const float stepUv = 0.001;
+    for (int x = -3; x <= 3; x++) {
+        acc += coeff * texture(colortex4, uv + vec2(float(x) * stepUv, 0.0)).r;
+        acc += coeff * texture(colortex4, uv + vec2(0.0, float(x) * stepUv)).r;
+    }
+    return clamp(acc, 0.0, 1.0);
+}
 
 void main() {
     vec4 existing = texture(colortex0, vUV);
@@ -45,6 +58,7 @@ void main() {
     WorldDayState ws = decodeWorldDay(worldDay, worldTime);
     int levelId = resolveLevelId(ws);
     float sunsetTimer = getSunsetTimer(worldTime);
+    bool lightningBypass = (levelId == 6 && lightningBoltPosition.w > 0.5);
 
     // Poolrooms sky (both open skybox and pool_sky tinted_glass blocks, matId == 15)
     if (levelId == 4 && matId == 15) {
@@ -54,10 +68,16 @@ void main() {
         return;
     }
 
-    // Sky passthrough
+    // Sky passthrough (with InfField white & L324 black distance fog; lightning bypasses L324 fog)
     float depth = texture(depthtex0, vUV).r;
     if (depth >= 0.99999) {
-        fragColortex0 = existing;
+        vec3 skyOut = existing.rgb;
+        if (levelId == 5) {
+            skyOut = applyDistanceFog(skyOut, 1000.0, -10.0, 90.0, vec3(0.8));
+        } else if (levelId == 6 && !lightningBypass) {
+            skyOut = applyDistanceFog(skyOut, 1000.0, -10.0, 90.0, vec3(0.0));
+        }
+        fragColortex0 = vec4(skyOut, 1.0);
         return;
     }
 
@@ -72,18 +92,32 @@ void main() {
     float emissive = c3.b;
     vec2 lmLevels = unpackLightmap(c3.a);
 
+    vec3 viewPos = viewPosFromDepth(depth, vUV);
+    float viewDist = length(viewPos);
+
     // Emissive handling: only matId 100 is fullbright white; other emissive pixels preserve albedo.
     // Do NOT blanket-match matId == 19 || (matId >= 27 && matId <= 31).
     if (matId == 100) {
-        fragColortex0 = vec4(1.0);
+        vec3 emOut = vec3(1.0);
+        if (levelId == 5) {
+            emOut = applyDistanceFog(emOut, viewDist, -10.0, 90.0, vec3(0.8));
+        } else if (levelId == 6 && !lightningBypass) {
+            emOut = applyDistanceFog(emOut, viewDist, -10.0, 90.0, vec3(0.0));
+        }
+        fragColortex0 = vec4(emOut, 1.0);
         return;
     }
     if (emissive > 0.0) {
-        fragColortex0 = vec4(albedo, 1.0);
+        vec3 emOut = albedo;
+        if (levelId == 5) {
+            emOut = applyDistanceFog(emOut, viewDist, -10.0, 90.0, vec3(0.8));
+        } else if (levelId == 6 && !lightningBypass) {
+            emOut = applyDistanceFog(emOut, viewDist, -10.0, 90.0, vec3(0.0));
+        }
+        fragColortex0 = vec4(emOut, 1.0);
         return;
     }
 
-    vec3 viewPos = viewPosFromDepth(depth, vUV);
     vec3 feetPos = viewToPlayerSpace(viewPos);
     vec3 relShadedPos = feetPos + fract(cameraPosition);
 
@@ -177,13 +211,28 @@ void main() {
     }
     #endif
 
-    if (levelId == 4 || (levelId == 1 && USE_WORLDTIME_FALLBACK == 0)) {
+    if (!lightningBypass && (levelId == 4 || (levelId == 1 && USE_WORLDTIME_FALLBACK == 0))) {
         vec3 shadowLightDirWS = safeNormalize((gbufferModelViewInverse * vec4(shadowLightPosition, 0.0)).xyz);
         float lightDir = dot(shadowLightDirWS, worldNormal);
-        lit = getShadow(lit, feetPos, worldNormal, length(viewPos), vUV, sunsetTimer, lightDir);
+        lit = getShadow(lit, feetPos, worldNormal, viewDist, vUV, sunsetTimer, lightDir);
     }
 
     lit += evalFlashlight(albedo, normalVS, viewPos, relShadedPos, smoothness, f0, ws, levelId);
+    vec3 preEffectLit = lit;
+
+    if (matId != 15) {
+        lit *= blurSsao(vUV);
+    }
+
+    if (levelId == 5) {
+        lit = applyDistanceFog(lit, viewDist, -10.0, 90.0, vec3(0.8));
+    } else if (levelId == 6) {
+        if (lightningBypass) {
+            lit = preEffectLit;
+        } else {
+            lit = applyDistanceFog(lit, viewDist, -10.0, 90.0, vec3(0.0));
+        }
+    }
 
     fragColortex0 = vec4(clamp(lit, 0.0, 1.0), 1.0);
 }

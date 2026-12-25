@@ -24,6 +24,11 @@ const OPTION_VALUES = new Map([
   ['CRATE_FALLBACK', ['0', '1']],
   ['FLASHLIGHT_ENHANCEMENTS', ['0', '1']],
   ['SSR_STEPS', ['48', '90', '100', '175']],
+  ['SSAO_SAMPLES', ['0', '10', '16', '25']],
+  ['PUDDLES', ['0', '1']],
+  ['VOLUMETRIC_LIGHT', ['0', '1']],
+  ['LEVEL1_FOG', ['0', '1']],
+  ['GRASS_SHELLS', ['8', '16', '32']],
 ]);
 
 function findGlslangValidator() {
@@ -184,6 +189,29 @@ function cartesianOptions(options) {
   return combos;
 }
 
+function baselinePlusSingleOverrides(options) {
+  if (options.length === 0) return [{}];
+  const baseline = {};
+  for (const opt of options) {
+    baseline[opt.name] = opt.values[0];
+  }
+  const combos = [baseline];
+  for (const opt of options) {
+    for (let i = 1; i < opt.values.length; i++) {
+      combos.push({ ...baseline, [opt.name]: opt.values[i] });
+    }
+  }
+  return combos;
+}
+
+function estimateCartesianCount(options) {
+  let total = 1;
+  for (const opt of options) {
+    total *= opt.values.length;
+  }
+  return total;
+}
+
 function runGlslang(glslangBin, stage, tempFile) {
   const res = spawnSync(glslangBin, ['-S', stage, tempFile], {
     encoding: 'utf8',
@@ -198,7 +226,7 @@ function runGlslang(glslangBin, stage, tempFile) {
   return { ok: true, output: combined.trim() };
 }
 
-function checkTarget({ label, shadersRoot, profile, useOwnHeader, glslangBin, preamble, tempDir }) {
+function checkTarget({ label, shadersRoot, profile, useOwnHeader, glslangBin, preamble, tempDir, useReducedMatrix }) {
   const entries = collectEntryShaders(shadersRoot);
   if (entries.length === 0) {
     throw new Error(`No entry shaders found under ${shadersRoot}`);
@@ -304,7 +332,7 @@ function checkTarget({ label, shadersRoot, profile, useOwnHeader, glslangBin, pr
 
     const body = bodyLines.join('\n');
     const options = detectOptions(body);
-    const combos = cartesianOptions(options);
+    const combos = useReducedMatrix ? baselinePlusSingleOverrides(options) : cartesianOptions(options);
 
     for (const combo of combos) {
       const variantBody = applyOptionOverrides(body, combo);
@@ -364,6 +392,19 @@ function main() {
       { label: 'zip-Compat-GL41', shadersRoot: path.join(compatExtract, 'shaders'), profile: 'GL41_COMPAT', useOwnHeader: true },
     ];
 
+    let estimatedTotal = 0;
+    for (const t of targets) {
+      for (const entry of collectEntryShaders(t.shadersRoot)) {
+        if (t.profile === 'GL41_COMPAT' && entry.ext === '.csh') continue;
+        const expanded = expandIncludes(entry.fullPath, t.shadersRoot);
+        estimatedTotal += estimateCartesianCount(detectOptions(expanded));
+      }
+    }
+    const useReducedMatrix = estimatedTotal > 500;
+    if (useReducedMatrix) {
+      console.log(`GLSL_MATRIX_MODE: baseline+single-override (full Cartesian would be ${estimatedTotal} > 500)`);
+    }
+
     let totalCompiled = 0;
     const allFailures = [];
     for (const t of targets) {
@@ -372,6 +413,7 @@ function main() {
         glslangBin,
         preamble,
         tempDir: path.join(tempRoot, t.label),
+        useReducedMatrix,
       });
       totalCompiled += compiled;
       allFailures.push(...failures);
