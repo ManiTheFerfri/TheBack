@@ -2,6 +2,7 @@
 /upstream/
 
 # Build & packaging outputs
+/dist/
 **/build/
 **/.gradle/
 **/*.jar
