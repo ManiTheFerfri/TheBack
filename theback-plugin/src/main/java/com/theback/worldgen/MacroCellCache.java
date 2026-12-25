@@ -56,6 +56,10 @@ public final class MacroCellCache {
         cache.invalidateAll();
     }
 
+    public void cleanUp() {
+        cache.cleanUp();
+    }
+
     public long estimatedSize() {
         return cache.estimatedSize();
     }
