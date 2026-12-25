@@ -12,7 +12,7 @@
 /server/
 /run/
 /.tools/
-/node_modules/
+**/node_modules/
 
 # OS / IDE / secrets
 .DS_Store

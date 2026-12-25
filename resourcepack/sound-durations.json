@@ -1,0 +1,1307 @@
+{
+  "schemaVersion": 1,
+  "totalUpstreamOggFiles": 143,
+  "referencedOggFiles": 139,
+  "unreferencedFiles": [
+    "level324/tunnel_abience",
+    "level324/walker-start-screech",
+    "walker/footstep/walker-step1",
+    "walker/footstep/walker-step2"
+  ],
+  "events": {
+    "silence": {
+      "durationMs": 248,
+      "minDurationMs": 248,
+      "maxDurationMs": 248,
+      "sounds": [
+        "silence"
+      ]
+    },
+    "zoomin": {
+      "durationMs": 2595,
+      "minDurationMs": 2595,
+      "maxDurationMs": 2595,
+      "sounds": [
+        "zoomin"
+      ]
+    },
+    "zoomout": {
+      "durationMs": 2595,
+      "minDurationMs": 2595,
+      "maxDurationMs": 2595,
+      "sounds": [
+        "zoomout"
+      ]
+    },
+    "flashlight_click": {
+      "durationMs": 219,
+      "minDurationMs": 190,
+      "maxDurationMs": 219,
+      "sounds": [
+        "flashlight_click1",
+        "flashlight_click2"
+      ]
+    },
+    "fluorescent_light": {
+      "durationMs": 16000,
+      "minDurationMs": 16000,
+      "maxDurationMs": 16000,
+      "sounds": [
+        "fluorescent_light_hum"
+      ]
+    },
+    "fluorescent_light2": {
+      "durationMs": 8500,
+      "minDurationMs": 8500,
+      "maxDurationMs": 8500,
+      "sounds": [
+        "fluorescent_light_hum2"
+      ]
+    },
+    "lights_out": {
+      "durationMs": 2195,
+      "minDurationMs": 2195,
+      "maxDurationMs": 2195,
+      "sounds": [
+        "lights_out"
+      ]
+    },
+    "lights_on": {
+      "durationMs": 3058,
+      "minDurationMs": 3058,
+      "maxDurationMs": 3058,
+      "sounds": [
+        "lights_on"
+      ]
+    },
+    "ambience": {
+      "durationMs": 60056,
+      "minDurationMs": 60056,
+      "maxDurationMs": 60056,
+      "sounds": [
+        "ambience"
+      ]
+    },
+    "light_blink": {
+      "durationMs": 296,
+      "minDurationMs": 48,
+      "maxDurationMs": 296,
+      "sounds": [
+        "light_blink/light_blink1",
+        "light_blink/light_blink2",
+        "light_blink/light_blink3",
+        "light_blink/light_blink4",
+        "light_blink/light_blink5",
+        "light_blink/light_blink6",
+        "light_blink/light_blink7",
+        "light_blink/light_blink8"
+      ]
+    },
+    "intercom_basic1": {
+      "durationMs": 9662,
+      "minDurationMs": 9662,
+      "maxDurationMs": 9662,
+      "sounds": [
+        "level0/intercom_basic1"
+      ]
+    },
+    "intercom_basic2": {
+      "durationMs": 10093,
+      "minDurationMs": 10093,
+      "maxDurationMs": 10093,
+      "sounds": [
+        "level0/intercom_basic2"
+      ]
+    },
+    "intercom_friend": {
+      "durationMs": 36590,
+      "minDurationMs": 36590,
+      "maxDurationMs": 36590,
+      "sounds": [
+        "level0/intercom_friend"
+      ]
+    },
+    "intercom_reversed": {
+      "durationMs": 13987,
+      "minDurationMs": 13987,
+      "maxDurationMs": 13987,
+      "sounds": [
+        "level0/intercom_reversed"
+      ]
+    },
+    "creepy_music1": {
+      "durationMs": 48975,
+      "minDurationMs": 48975,
+      "maxDurationMs": 48975,
+      "sounds": [
+        "level0/creepy_music1"
+      ]
+    },
+    "creepy_music2": {
+      "durationMs": 41053,
+      "minDurationMs": 41053,
+      "maxDurationMs": 41053,
+      "sounds": [
+        "level0/creepy_music2"
+      ]
+    },
+    "far_crowd": {
+      "durationMs": 33068,
+      "minDurationMs": 33068,
+      "maxDurationMs": 33068,
+      "sounds": [
+        "level0/far_crowd"
+      ]
+    },
+    "level1_ambience1": {
+      "durationMs": 33288,
+      "minDurationMs": 33288,
+      "maxDurationMs": 33288,
+      "sounds": [
+        "level1/level1_ambience1"
+      ]
+    },
+    "level1_ambience2": {
+      "durationMs": 26802,
+      "minDurationMs": 26802,
+      "maxDurationMs": 26802,
+      "sounds": [
+        "level1/level1_ambience2"
+      ]
+    },
+    "level1_ambience3": {
+      "durationMs": 57912,
+      "minDurationMs": 57912,
+      "maxDurationMs": 57912,
+      "sounds": [
+        "level1/level1_ambience3"
+      ]
+    },
+    "level1_ambience4": {
+      "durationMs": 50944,
+      "minDurationMs": 50944,
+      "maxDurationMs": 50944,
+      "sounds": [
+        "level1/level1_ambience4"
+      ]
+    },
+    "water_pipe": {
+      "durationMs": 54677,
+      "minDurationMs": 54677,
+      "maxDurationMs": 54677,
+      "sounds": [
+        "level2/water_pipe"
+      ]
+    },
+    "gas_pipe": {
+      "durationMs": 5272,
+      "minDurationMs": 5272,
+      "maxDurationMs": 5272,
+      "sounds": [
+        "level2/gas_pipe"
+      ]
+    },
+    "creaking1": {
+      "durationMs": 9440,
+      "minDurationMs": 9440,
+      "maxDurationMs": 9440,
+      "sounds": [
+        "level2/creaking1"
+      ]
+    },
+    "creaking2": {
+      "durationMs": 7251,
+      "minDurationMs": 7251,
+      "maxDurationMs": 7251,
+      "sounds": [
+        "level2/creaking2"
+      ]
+    },
+    "level2_ambience": {
+      "durationMs": 36039,
+      "minDurationMs": 36039,
+      "maxDurationMs": 36039,
+      "sounds": [
+        "level2/level2_ambience"
+      ]
+    },
+    "level2_warp_creaking_loop": {
+      "durationMs": 201547,
+      "minDurationMs": 201547,
+      "maxDurationMs": 201547,
+      "sounds": [
+        "level2/level2_warp_creaking_loop"
+      ]
+    },
+    "sunset_transition": {
+      "durationMs": 13098,
+      "minDurationMs": 13098,
+      "maxDurationMs": 13098,
+      "sounds": [
+        "poolrooms/sunset_transition"
+      ]
+    },
+    "midnight_transition": {
+      "durationMs": 12498,
+      "minDurationMs": 12498,
+      "maxDurationMs": 12498,
+      "sounds": [
+        "poolrooms/midnight_transition"
+      ]
+    },
+    "sunset_transition_end": {
+      "durationMs": 16127,
+      "minDurationMs": 16127,
+      "maxDurationMs": 16127,
+      "sounds": [
+        "poolrooms/sunset_transition_end"
+      ]
+    },
+    "swim": {
+      "durationMs": 1887,
+      "minDurationMs": 889,
+      "maxDurationMs": 1887,
+      "sounds": [
+        "swim/swim1",
+        "swim/swim2",
+        "swim/swim3",
+        "swim/swim4",
+        "swim/swim5",
+        "swim/swim6",
+        "swim/swim7"
+      ]
+    },
+    "poolrooms_ambience_noon": {
+      "durationMs": 14640,
+      "minDurationMs": 14640,
+      "maxDurationMs": 14640,
+      "sounds": [
+        "poolrooms/poolrooms_ambience_noon"
+      ]
+    },
+    "poolrooms_ambience_sunset": {
+      "durationMs": 14640,
+      "minDurationMs": 14640,
+      "maxDurationMs": 14640,
+      "sounds": [
+        "poolrooms/poolrooms_ambience_sunset"
+      ]
+    },
+    "poolrooms_splash1": {
+      "durationMs": 4852,
+      "minDurationMs": 4852,
+      "maxDurationMs": 4852,
+      "sounds": [
+        "poolrooms/splash1"
+      ]
+    },
+    "poolrooms_splash2": {
+      "durationMs": 7725,
+      "minDurationMs": 7725,
+      "maxDurationMs": 7725,
+      "sounds": [
+        "poolrooms/splash2"
+      ]
+    },
+    "poolrooms_drip1": {
+      "durationMs": 12356,
+      "minDurationMs": 12356,
+      "maxDurationMs": 12356,
+      "sounds": [
+        "poolrooms/drip1"
+      ]
+    },
+    "poolrooms_drip2": {
+      "durationMs": 13575,
+      "minDurationMs": 13575,
+      "maxDurationMs": 13575,
+      "sounds": [
+        "poolrooms/drip2"
+      ]
+    },
+    "falling": {
+      "durationMs": 6853,
+      "minDurationMs": 6853,
+      "maxDurationMs": 6853,
+      "sounds": [
+        "cutscene/falling"
+      ]
+    },
+    "glitch": {
+      "durationMs": 2250,
+      "minDurationMs": 2250,
+      "maxDurationMs": 2250,
+      "sounds": [
+        "cutscene/glitch"
+      ]
+    },
+    "noescape": {
+      "durationMs": 6000,
+      "minDurationMs": 6000,
+      "maxDurationMs": 6000,
+      "sounds": [
+        "noescape"
+      ]
+    },
+    "skinwalker_ambience": {
+      "durationMs": 6000,
+      "minDurationMs": 4500,
+      "maxDurationMs": 6000,
+      "sounds": [
+        "skinwalker/ambience/skinwalker_ambience1",
+        "skinwalker/ambience/skinwalker_ambience2",
+        "skinwalker/ambience/skinwalker_ambience3",
+        "skinwalker/ambience/skinwalker_ambience4",
+        "skinwalker/ambience/skinwalker_ambience5",
+        "skinwalker/ambience/skinwalker_ambience6",
+        "skinwalker/ambience/skinwalker_ambience7",
+        "skinwalker/ambience/skinwalker_ambience8"
+      ]
+    },
+    "skinwalker_sniff": {
+      "durationMs": 2000,
+      "minDurationMs": 1123,
+      "maxDurationMs": 2000,
+      "sounds": [
+        "skinwalker/sniff/skinwalker_sniff1",
+        "skinwalker/sniff/skinwalker_sniff2",
+        "skinwalker/sniff/skinwalker_sniff3",
+        "skinwalker/sniff/skinwalker_sniff4",
+        "skinwalker/sniff/skinwalker_sniff5"
+      ]
+    },
+    "skinwalker_footstep": {
+      "durationMs": 973,
+      "minDurationMs": 584,
+      "maxDurationMs": 973,
+      "sounds": [
+        "skinwalker/footstep/skinwalker_footstep1",
+        "skinwalker/footstep/skinwalker_footstep2",
+        "skinwalker/footstep/skinwalker_footstep3",
+        "skinwalker/footstep/skinwalker_footstep4",
+        "skinwalker/footstep/skinwalker_footstep5",
+        "skinwalker/footstep/skinwalker_footstep6",
+        "skinwalker/footstep/skinwalker_footstep7",
+        "skinwalker/footstep/skinwalker_footstep8"
+      ]
+    },
+    "skinwalker_chase": {
+      "durationMs": 40500,
+      "minDurationMs": 40500,
+      "maxDurationMs": 40500,
+      "sounds": [
+        "skinwalker/skinwalker_chase"
+      ]
+    },
+    "skinwalker_notice": {
+      "durationMs": 4500,
+      "minDurationMs": 4500,
+      "maxDurationMs": 4500,
+      "sounds": [
+        "skinwalker/skinwalker_notice"
+      ]
+    },
+    "skinwalker_bone_crack": {
+      "durationMs": 1500,
+      "minDurationMs": 1500,
+      "maxDurationMs": 1500,
+      "sounds": [
+        "skinwalker/reveal/bone_crack"
+      ]
+    },
+    "skinwalker_bone_crack_long": {
+      "durationMs": 4500,
+      "minDurationMs": 4500,
+      "maxDurationMs": 4500,
+      "sounds": [
+        "skinwalker/reveal/bone_crack_long"
+      ]
+    },
+    "skinwalker_reveal": {
+      "durationMs": 14365,
+      "minDurationMs": 14365,
+      "maxDurationMs": 14365,
+      "sounds": [
+        "skinwalker/reveal/reveal"
+      ]
+    },
+    "jumpscare": {
+      "durationMs": 14001,
+      "minDurationMs": 14001,
+      "maxDurationMs": 14001,
+      "sounds": [
+        "skinwalker/jumpscare"
+      ]
+    },
+    "skinwalker_release": {
+      "durationMs": 3622,
+      "minDurationMs": 3622,
+      "maxDurationMs": 3622,
+      "sounds": [
+        "skinwalker/release"
+      ]
+    },
+    "smiler_laugh": {
+      "durationMs": 59474,
+      "minDurationMs": 59474,
+      "maxDurationMs": 59474,
+      "sounds": [
+        "smiler/smiler_laugh"
+      ]
+    },
+    "smiler_glitch": {
+      "durationMs": 14507,
+      "minDurationMs": 14507,
+      "maxDurationMs": 14507,
+      "sounds": [
+        "smiler/smiler_glitch"
+      ]
+    },
+    "carpet_run": {
+      "durationMs": 2505,
+      "minDurationMs": 1895,
+      "maxDurationMs": 2505,
+      "sounds": [
+        "carpet/running/carpet_run_1",
+        "carpet/running/carpet_run_2",
+        "carpet/running/carpet_run_3",
+        "carpet/running/carpet_run_4",
+        "carpet/running/carpet_run_5",
+        "carpet/running/carpet_run_6",
+        "carpet/running/carpet_run_7"
+      ]
+    },
+    "carpet_walk": {
+      "durationMs": 2500,
+      "minDurationMs": 2300,
+      "maxDurationMs": 2500,
+      "sounds": [
+        "carpet/walking/carpet_walk_1",
+        "carpet/walking/carpet_walk_2",
+        "carpet/walking/carpet_walk_3",
+        "carpet/walking/carpet_walk_4",
+        "carpet/walking/carpet_walk_5"
+      ]
+    },
+    "concrete_run": {
+      "durationMs": 655,
+      "minDurationMs": 292,
+      "maxDurationMs": 655,
+      "sounds": [
+        "concrete/running/concrete_run_1",
+        "concrete/running/concrete_run_2",
+        "concrete/running/concrete_run_3",
+        "concrete/running/concrete_run_4",
+        "concrete/running/concrete_run_5",
+        "concrete/running/concrete_run_6",
+        "concrete/running/concrete_run_7",
+        "concrete/running/concrete_run_8",
+        "concrete/running/concrete_run_9",
+        "concrete/running/concrete_run_10"
+      ]
+    },
+    "concrete_walk": {
+      "durationMs": 677,
+      "minDurationMs": 261,
+      "maxDurationMs": 677,
+      "sounds": [
+        "concrete/walking/concrete_walk_1",
+        "concrete/walking/concrete_walk_2",
+        "concrete/walking/concrete_walk_3",
+        "concrete/walking/concrete_walk_4",
+        "concrete/walking/concrete_walk_5",
+        "concrete/walking/concrete_walk_6",
+        "concrete/walking/concrete_walk_7"
+      ]
+    },
+    "grass_run": {
+      "durationMs": 2013,
+      "minDurationMs": 1142,
+      "maxDurationMs": 2013,
+      "sounds": [
+        "grass/running/grass_run1",
+        "grass/running/grass_run2",
+        "grass/running/grass_run3",
+        "grass/running/grass_run4",
+        "grass/running/grass_run5",
+        "grass/running/grass_run6",
+        "grass/running/grass_run7"
+      ]
+    },
+    "grass_walk": {
+      "durationMs": 1307,
+      "minDurationMs": 828,
+      "maxDurationMs": 1307,
+      "sounds": [
+        "grass/walking/grass_walk1",
+        "grass/walking/grass_walk2",
+        "grass/walking/grass_walk3",
+        "grass/walking/grass_walk4",
+        "grass/walking/grass_walk5",
+        "grass/walking/grass_walk6",
+        "grass/walking/grass_walk7"
+      ]
+    },
+    "infinite_grass_ambience": {
+      "durationMs": 178227,
+      "minDurationMs": 178227,
+      "maxDurationMs": 178227,
+      "sounds": [
+        "infinite_grass/infinite_grass_ambience"
+      ]
+    },
+    "wind_tunnel_ambience": {
+      "durationMs": 28776,
+      "minDurationMs": 28776,
+      "maxDurationMs": 28776,
+      "sounds": [
+        "level324/wind_tunnel_ambience"
+      ]
+    },
+    "infinite_grass_soundevent": {
+      "durationMs": 29627,
+      "minDurationMs": 9833,
+      "maxDurationMs": 29627,
+      "sounds": [
+        "infinite_grass/infinite_grass_soundevent1",
+        "infinite_grass/infinite_grass_soundevent2",
+        "infinite_grass/infinite_grass_soundevent3",
+        "infinite_grass/infinite_grass_soundevent4",
+        "infinite_grass/infinite_grass_soundevent5",
+        "infinite_grass/infinite_grass_soundevent6",
+        "infinite_grass/infinite_grass_soundevent7"
+      ]
+    },
+    "infinite_grass_soundevent_far": {
+      "durationMs": 29627,
+      "minDurationMs": 13927,
+      "maxDurationMs": 29627,
+      "sounds": [
+        "infinite_grass/infinite_grass_soundevent5",
+        "infinite_grass/infinite_grass_soundevent6",
+        "infinite_grass/infinite_grass_soundevent7"
+      ]
+    },
+    "emergency_light_alarm": {
+      "durationMs": 21750,
+      "minDurationMs": 21750,
+      "maxDurationMs": 21750,
+      "sounds": [
+        "emergency_light_alarm"
+      ]
+    },
+    "walker_footstep": {
+      "durationMs": 1405,
+      "minDurationMs": 1405,
+      "maxDurationMs": 1405,
+      "sounds": [
+        "walker/footstep/walker-step"
+      ]
+    },
+    "walker_screech": {
+      "durationMs": 5448,
+      "minDurationMs": 5448,
+      "maxDurationMs": 5448,
+      "sounds": [
+        "walker/walker-start-screech"
+      ]
+    }
+  },
+  "sounds": {
+    "ambience": {
+      "durationMs": 60056,
+      "sampleRate": 44100,
+      "granulePos": 2648448
+    },
+    "carpet/running/carpet_run_1": {
+      "durationMs": 1895,
+      "sampleRate": 44100,
+      "granulePos": 83577
+    },
+    "carpet/running/carpet_run_2": {
+      "durationMs": 2101,
+      "sampleRate": 44100,
+      "granulePos": 92663
+    },
+    "carpet/running/carpet_run_3": {
+      "durationMs": 2037,
+      "sampleRate": 44100,
+      "granulePos": 89843
+    },
+    "carpet/running/carpet_run_4": {
+      "durationMs": 2037,
+      "sampleRate": 44100,
+      "granulePos": 89843
+    },
+    "carpet/running/carpet_run_5": {
+      "durationMs": 2000,
+      "sampleRate": 44100,
+      "granulePos": 88200
+    },
+    "carpet/running/carpet_run_6": {
+      "durationMs": 1988,
+      "sampleRate": 44100,
+      "granulePos": 87682
+    },
+    "carpet/running/carpet_run_7": {
+      "durationMs": 2505,
+      "sampleRate": 44100,
+      "granulePos": 110487
+    },
+    "carpet/walking/carpet_walk_1": {
+      "durationMs": 2331,
+      "sampleRate": 44100,
+      "granulePos": 102799
+    },
+    "carpet/walking/carpet_walk_2": {
+      "durationMs": 2500,
+      "sampleRate": 44100,
+      "granulePos": 110250
+    },
+    "carpet/walking/carpet_walk_3": {
+      "durationMs": 2396,
+      "sampleRate": 44100,
+      "granulePos": 105670
+    },
+    "carpet/walking/carpet_walk_4": {
+      "durationMs": 2300,
+      "sampleRate": 44100,
+      "granulePos": 101436
+    },
+    "carpet/walking/carpet_walk_5": {
+      "durationMs": 2421,
+      "sampleRate": 44100,
+      "granulePos": 106762
+    },
+    "concrete/running/concrete_run_1": {
+      "durationMs": 630,
+      "sampleRate": 48000,
+      "granulePos": 30227
+    },
+    "concrete/running/concrete_run_10": {
+      "durationMs": 655,
+      "sampleRate": 48000,
+      "granulePos": 31447
+    },
+    "concrete/running/concrete_run_2": {
+      "durationMs": 617,
+      "sampleRate": 48000,
+      "granulePos": 29613
+    },
+    "concrete/running/concrete_run_3": {
+      "durationMs": 292,
+      "sampleRate": 48000,
+      "granulePos": 13993
+    },
+    "concrete/running/concrete_run_4": {
+      "durationMs": 565,
+      "sampleRate": 48000,
+      "granulePos": 27125
+    },
+    "concrete/running/concrete_run_5": {
+      "durationMs": 601,
+      "sampleRate": 48000,
+      "granulePos": 28850
+    },
+    "concrete/running/concrete_run_6": {
+      "durationMs": 621,
+      "sampleRate": 48000,
+      "granulePos": 29808
+    },
+    "concrete/running/concrete_run_7": {
+      "durationMs": 648,
+      "sampleRate": 48000,
+      "granulePos": 31109
+    },
+    "concrete/running/concrete_run_8": {
+      "durationMs": 630,
+      "sampleRate": 48000,
+      "granulePos": 30240
+    },
+    "concrete/running/concrete_run_9": {
+      "durationMs": 597,
+      "sampleRate": 48000,
+      "granulePos": 28658
+    },
+    "concrete/walking/concrete_walk_1": {
+      "durationMs": 677,
+      "sampleRate": 48000,
+      "granulePos": 32496
+    },
+    "concrete/walking/concrete_walk_2": {
+      "durationMs": 264,
+      "sampleRate": 48000,
+      "granulePos": 12651
+    },
+    "concrete/walking/concrete_walk_3": {
+      "durationMs": 394,
+      "sampleRate": 48000,
+      "granulePos": 18921
+    },
+    "concrete/walking/concrete_walk_4": {
+      "durationMs": 261,
+      "sampleRate": 48000,
+      "granulePos": 12539
+    },
+    "concrete/walking/concrete_walk_5": {
+      "durationMs": 427,
+      "sampleRate": 48000,
+      "granulePos": 20517
+    },
+    "concrete/walking/concrete_walk_6": {
+      "durationMs": 385,
+      "sampleRate": 48000,
+      "granulePos": 18498
+    },
+    "concrete/walking/concrete_walk_7": {
+      "durationMs": 287,
+      "sampleRate": 48000,
+      "granulePos": 13760
+    },
+    "cutscene/falling": {
+      "durationMs": 6853,
+      "sampleRate": 24000,
+      "granulePos": 164468
+    },
+    "cutscene/glitch": {
+      "durationMs": 2250,
+      "sampleRate": 44100,
+      "granulePos": 99225
+    },
+    "emergency_light_alarm": {
+      "durationMs": 21750,
+      "sampleRate": 44100,
+      "granulePos": 959175
+    },
+    "flashlight_click1": {
+      "durationMs": 219,
+      "sampleRate": 24000,
+      "granulePos": 5248
+    },
+    "flashlight_click2": {
+      "durationMs": 190,
+      "sampleRate": 24000,
+      "granulePos": 4548
+    },
+    "fluorescent_light_hum": {
+      "durationMs": 16000,
+      "sampleRate": 44100,
+      "granulePos": 705600
+    },
+    "fluorescent_light_hum2": {
+      "durationMs": 8500,
+      "sampleRate": 44100,
+      "granulePos": 374850
+    },
+    "grass/running/grass_run1": {
+      "durationMs": 1873,
+      "sampleRate": 48000,
+      "granulePos": 89906
+    },
+    "grass/running/grass_run2": {
+      "durationMs": 1873,
+      "sampleRate": 48000,
+      "granulePos": 89906
+    },
+    "grass/running/grass_run3": {
+      "durationMs": 1603,
+      "sampleRate": 48000,
+      "granulePos": 76926
+    },
+    "grass/running/grass_run4": {
+      "durationMs": 2013,
+      "sampleRate": 48000,
+      "granulePos": 96636
+    },
+    "grass/running/grass_run5": {
+      "durationMs": 1793,
+      "sampleRate": 48000,
+      "granulePos": 86062
+    },
+    "grass/running/grass_run6": {
+      "durationMs": 1142,
+      "sampleRate": 48000,
+      "granulePos": 54808
+    },
+    "grass/running/grass_run7": {
+      "durationMs": 1523,
+      "sampleRate": 48000,
+      "granulePos": 73080
+    },
+    "grass/walking/grass_walk1": {
+      "durationMs": 1307,
+      "sampleRate": 48000,
+      "granulePos": 62757
+    },
+    "grass/walking/grass_walk2": {
+      "durationMs": 828,
+      "sampleRate": 48000,
+      "granulePos": 39734
+    },
+    "grass/walking/grass_walk3": {
+      "durationMs": 1091,
+      "sampleRate": 48000,
+      "granulePos": 52377
+    },
+    "grass/walking/grass_walk4": {
+      "durationMs": 1179,
+      "sampleRate": 48000,
+      "granulePos": 56591
+    },
+    "grass/walking/grass_walk5": {
+      "durationMs": 1292,
+      "sampleRate": 48000,
+      "granulePos": 62010
+    },
+    "grass/walking/grass_walk6": {
+      "durationMs": 1166,
+      "sampleRate": 48000,
+      "granulePos": 55988
+    },
+    "grass/walking/grass_walk7": {
+      "durationMs": 1217,
+      "sampleRate": 48000,
+      "granulePos": 58397
+    },
+    "infinite_grass/infinite_grass_ambience": {
+      "durationMs": 178227,
+      "sampleRate": 48000,
+      "granulePos": 8554880
+    },
+    "infinite_grass/infinite_grass_soundevent1": {
+      "durationMs": 9833,
+      "sampleRate": 48000,
+      "granulePos": 471992
+    },
+    "infinite_grass/infinite_grass_soundevent2": {
+      "durationMs": 12151,
+      "sampleRate": 48000,
+      "granulePos": 583240
+    },
+    "infinite_grass/infinite_grass_soundevent3": {
+      "durationMs": 13144,
+      "sampleRate": 48000,
+      "granulePos": 630928
+    },
+    "infinite_grass/infinite_grass_soundevent4": {
+      "durationMs": 13664,
+      "sampleRate": 48000,
+      "granulePos": 655856
+    },
+    "infinite_grass/infinite_grass_soundevent5": {
+      "durationMs": 13927,
+      "sampleRate": 48000,
+      "granulePos": 668477
+    },
+    "infinite_grass/infinite_grass_soundevent6": {
+      "durationMs": 29627,
+      "sampleRate": 48000,
+      "granulePos": 1422113
+    },
+    "infinite_grass/infinite_grass_soundevent7": {
+      "durationMs": 14227,
+      "sampleRate": 48000,
+      "granulePos": 682912
+    },
+    "level0/creepy_music1": {
+      "durationMs": 48975,
+      "sampleRate": 44100,
+      "granulePos": 2159807
+    },
+    "level0/creepy_music2": {
+      "durationMs": 41053,
+      "sampleRate": 44100,
+      "granulePos": 1810453
+    },
+    "level0/far_crowd": {
+      "durationMs": 33068,
+      "sampleRate": 44100,
+      "granulePos": 1458286
+    },
+    "level0/intercom_basic1": {
+      "durationMs": 9662,
+      "sampleRate": 44100,
+      "granulePos": 426100
+    },
+    "level0/intercom_basic2": {
+      "durationMs": 10093,
+      "sampleRate": 44100,
+      "granulePos": 445098
+    },
+    "level0/intercom_friend": {
+      "durationMs": 36590,
+      "sampleRate": 44100,
+      "granulePos": 1613611
+    },
+    "level0/intercom_reversed": {
+      "durationMs": 13987,
+      "sampleRate": 44100,
+      "granulePos": 616814
+    },
+    "level1/level1_ambience1": {
+      "durationMs": 33288,
+      "sampleRate": 44100,
+      "granulePos": 1468001
+    },
+    "level1/level1_ambience2": {
+      "durationMs": 26802,
+      "sampleRate": 44100,
+      "granulePos": 1181952
+    },
+    "level1/level1_ambience3": {
+      "durationMs": 57912,
+      "sampleRate": 44100,
+      "granulePos": 2553919
+    },
+    "level1/level1_ambience4": {
+      "durationMs": 50944,
+      "sampleRate": 44100,
+      "granulePos": 2246634
+    },
+    "level2/creaking1": {
+      "durationMs": 9440,
+      "sampleRate": 44100,
+      "granulePos": 416301
+    },
+    "level2/creaking2": {
+      "durationMs": 7251,
+      "sampleRate": 44100,
+      "granulePos": 319758
+    },
+    "level2/gas_pipe": {
+      "durationMs": 5272,
+      "sampleRate": 44100,
+      "granulePos": 232510
+    },
+    "level2/level2_ambience": {
+      "durationMs": 36039,
+      "sampleRate": 44100,
+      "granulePos": 1589330
+    },
+    "level2/level2_warp_creaking_loop": {
+      "durationMs": 201547,
+      "sampleRate": 44100,
+      "granulePos": 8888222
+    },
+    "level2/water_pipe": {
+      "durationMs": 54677,
+      "sampleRate": 44100,
+      "granulePos": 2411239
+    },
+    "level324/wind_tunnel_ambience": {
+      "durationMs": 28776,
+      "sampleRate": 44100,
+      "granulePos": 1269012
+    },
+    "light_blink/light_blink1": {
+      "durationMs": 124,
+      "sampleRate": 44100,
+      "granulePos": 5490
+    },
+    "light_blink/light_blink2": {
+      "durationMs": 48,
+      "sampleRate": 44100,
+      "granulePos": 2098
+    },
+    "light_blink/light_blink3": {
+      "durationMs": 138,
+      "sampleRate": 44100,
+      "granulePos": 6107
+    },
+    "light_blink/light_blink4": {
+      "durationMs": 77,
+      "sampleRate": 44100,
+      "granulePos": 3374
+    },
+    "light_blink/light_blink5": {
+      "durationMs": 256,
+      "sampleRate": 44100,
+      "granulePos": 11296
+    },
+    "light_blink/light_blink6": {
+      "durationMs": 136,
+      "sampleRate": 44100,
+      "granulePos": 6015
+    },
+    "light_blink/light_blink7": {
+      "durationMs": 190,
+      "sampleRate": 44100,
+      "granulePos": 8362
+    },
+    "light_blink/light_blink8": {
+      "durationMs": 296,
+      "sampleRate": 44100,
+      "granulePos": 13072
+    },
+    "lights_on": {
+      "durationMs": 3058,
+      "sampleRate": 48000,
+      "granulePos": 146806
+    },
+    "lights_out": {
+      "durationMs": 2195,
+      "sampleRate": 48000,
+      "granulePos": 105336
+    },
+    "noescape": {
+      "durationMs": 6000,
+      "sampleRate": 44100,
+      "granulePos": 264600
+    },
+    "poolrooms/drip1": {
+      "durationMs": 12356,
+      "sampleRate": 44100,
+      "granulePos": 544896
+    },
+    "poolrooms/drip2": {
+      "durationMs": 13575,
+      "sampleRate": 44100,
+      "granulePos": 598645
+    },
+    "poolrooms/midnight_transition": {
+      "durationMs": 12498,
+      "sampleRate": 96000,
+      "granulePos": 1199829
+    },
+    "poolrooms/poolrooms_ambience_noon": {
+      "durationMs": 14640,
+      "sampleRate": 48000,
+      "granulePos": 702737
+    },
+    "poolrooms/poolrooms_ambience_sunset": {
+      "durationMs": 14640,
+      "sampleRate": 48000,
+      "granulePos": 702737
+    },
+    "poolrooms/splash1": {
+      "durationMs": 4852,
+      "sampleRate": 44100,
+      "granulePos": 213958
+    },
+    "poolrooms/splash2": {
+      "durationMs": 7725,
+      "sampleRate": 44100,
+      "granulePos": 340672
+    },
+    "poolrooms/sunset_transition": {
+      "durationMs": 13098,
+      "sampleRate": 96000,
+      "granulePos": 1257431
+    },
+    "poolrooms/sunset_transition_end": {
+      "durationMs": 16127,
+      "sampleRate": 96000,
+      "granulePos": 1548218
+    },
+    "silence": {
+      "durationMs": 248,
+      "sampleRate": 44100,
+      "granulePos": 10946
+    },
+    "skinwalker/ambience/skinwalker_ambience1": {
+      "durationMs": 6000,
+      "sampleRate": 44100,
+      "granulePos": 264600
+    },
+    "skinwalker/ambience/skinwalker_ambience2": {
+      "durationMs": 4500,
+      "sampleRate": 44100,
+      "granulePos": 198450
+    },
+    "skinwalker/ambience/skinwalker_ambience3": {
+      "durationMs": 5500,
+      "sampleRate": 44100,
+      "granulePos": 242550
+    },
+    "skinwalker/ambience/skinwalker_ambience4": {
+      "durationMs": 5500,
+      "sampleRate": 44100,
+      "granulePos": 242550
+    },
+    "skinwalker/ambience/skinwalker_ambience5": {
+      "durationMs": 5000,
+      "sampleRate": 44100,
+      "granulePos": 220500
+    },
+    "skinwalker/ambience/skinwalker_ambience6": {
+      "durationMs": 5000,
+      "sampleRate": 44100,
+      "granulePos": 220500
+    },
+    "skinwalker/ambience/skinwalker_ambience7": {
+      "durationMs": 5000,
+      "sampleRate": 44100,
+      "granulePos": 220500
+    },
+    "skinwalker/ambience/skinwalker_ambience8": {
+      "durationMs": 4500,
+      "sampleRate": 44100,
+      "granulePos": 198450
+    },
+    "skinwalker/footstep/skinwalker_footstep1": {
+      "durationMs": 633,
+      "sampleRate": 24000,
+      "granulePos": 15181
+    },
+    "skinwalker/footstep/skinwalker_footstep2": {
+      "durationMs": 746,
+      "sampleRate": 24000,
+      "granulePos": 17905
+    },
+    "skinwalker/footstep/skinwalker_footstep3": {
+      "durationMs": 860,
+      "sampleRate": 24000,
+      "granulePos": 20631
+    },
+    "skinwalker/footstep/skinwalker_footstep4": {
+      "durationMs": 584,
+      "sampleRate": 24000,
+      "granulePos": 14013
+    },
+    "skinwalker/footstep/skinwalker_footstep5": {
+      "durationMs": 973,
+      "sampleRate": 24000,
+      "granulePos": 23355
+    },
+    "skinwalker/footstep/skinwalker_footstep6": {
+      "durationMs": 730,
+      "sampleRate": 24000,
+      "granulePos": 17516
+    },
+    "skinwalker/footstep/skinwalker_footstep7": {
+      "durationMs": 941,
+      "sampleRate": 24000,
+      "granulePos": 22576
+    },
+    "skinwalker/footstep/skinwalker_footstep8": {
+      "durationMs": 898,
+      "sampleRate": 24000,
+      "granulePos": 21548
+    },
+    "skinwalker/jumpscare": {
+      "durationMs": 14001,
+      "sampleRate": 44100,
+      "granulePos": 617430
+    },
+    "skinwalker/release": {
+      "durationMs": 3622,
+      "sampleRate": 48000,
+      "granulePos": 173846
+    },
+    "skinwalker/reveal/bone_crack": {
+      "durationMs": 1500,
+      "sampleRate": 44100,
+      "granulePos": 66150
+    },
+    "skinwalker/reveal/bone_crack_long": {
+      "durationMs": 4500,
+      "sampleRate": 44100,
+      "granulePos": 198450
+    },
+    "skinwalker/reveal/reveal": {
+      "durationMs": 14365,
+      "sampleRate": 44100,
+      "granulePos": 633517
+    },
+    "skinwalker/skinwalker_chase": {
+      "durationMs": 40500,
+      "sampleRate": 44100,
+      "granulePos": 1786050
+    },
+    "skinwalker/skinwalker_notice": {
+      "durationMs": 4500,
+      "sampleRate": 44100,
+      "granulePos": 198450
+    },
+    "skinwalker/sniff/skinwalker_sniff1": {
+      "durationMs": 2000,
+      "sampleRate": 44100,
+      "granulePos": 88200
+    },
+    "skinwalker/sniff/skinwalker_sniff2": {
+      "durationMs": 1500,
+      "sampleRate": 44100,
+      "granulePos": 66150
+    },
+    "skinwalker/sniff/skinwalker_sniff3": {
+      "durationMs": 1123,
+      "sampleRate": 44100,
+      "granulePos": 49506
+    },
+    "skinwalker/sniff/skinwalker_sniff4": {
+      "durationMs": 1738,
+      "sampleRate": 44100,
+      "granulePos": 76639
+    },
+    "skinwalker/sniff/skinwalker_sniff5": {
+      "durationMs": 1705,
+      "sampleRate": 44100,
+      "granulePos": 75211
+    },
+    "smiler/smiler_glitch": {
+      "durationMs": 14507,
+      "sampleRate": 44100,
+      "granulePos": 639766
+    },
+    "smiler/smiler_laugh": {
+      "durationMs": 59474,
+      "sampleRate": 48000,
+      "granulePos": 2854735
+    },
+    "swim/swim1": {
+      "durationMs": 987,
+      "sampleRate": 48000,
+      "granulePos": 47370
+    },
+    "swim/swim2": {
+      "durationMs": 981,
+      "sampleRate": 48000,
+      "granulePos": 47109
+    },
+    "swim/swim3": {
+      "durationMs": 1147,
+      "sampleRate": 48000,
+      "granulePos": 55052
+    },
+    "swim/swim4": {
+      "durationMs": 938,
+      "sampleRate": 48000,
+      "granulePos": 45014
+    },
+    "swim/swim5": {
+      "durationMs": 1887,
+      "sampleRate": 48000,
+      "granulePos": 90554
+    },
+    "swim/swim6": {
+      "durationMs": 927,
+      "sampleRate": 48000,
+      "granulePos": 44492
+    },
+    "swim/swim7": {
+      "durationMs": 889,
+      "sampleRate": 48000,
+      "granulePos": 42659
+    },
+    "walker/footstep/walker-step": {
+      "durationMs": 1405,
+      "sampleRate": 24000,
+      "granulePos": 33714
+    },
+    "walker/walker-start-screech": {
+      "durationMs": 5448,
+      "sampleRate": 24000,
+      "granulePos": 130752
+    },
+    "zoomin": {
+      "durationMs": 2595,
+      "sampleRate": 48000,
+      "granulePos": 124537
+    },
+    "zoomout": {
+      "durationMs": 2595,
+      "sampleRate": 48000,
+      "granulePos": 124537
+    }
+  }
+}
