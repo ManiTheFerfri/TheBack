@@ -59,7 +59,8 @@ download_with_fallback() {
 ensure_verified_file() {
   local url="$1"
   local dest="$2"
-  local expected_sha256="${3,,}"
+  local expected_sha256
+  expected_sha256="$(printf '%s' "$3" | tr '[:upper:]' '[:lower:]')"
   local label="$4"
 
   if [[ -f "$dest" ]]; then

@@ -132,7 +132,10 @@ for i in "${!SRC_PATHS[@]}"; do
   cp -f "${SRC_PATHS[$i]}" "$DIST_DIR/${DEST_NAMES[$i]}"
 done
 
-mapfile -t SORTED_NAMES < <(printf '%s\n' "${DEST_NAMES[@]}" | LC_ALL=C sort)
+SORTED_NAMES=()
+while IFS= read -r line; do
+  SORTED_NAMES+=("$line")
+done < <(printf '%s\n' "${DEST_NAMES[@]}" | LC_ALL=C sort)
 : > "$DIST_DIR/SHA256SUMS.txt"
 for name in "${SORTED_NAMES[@]}"; do
   hash="$(sha256_lower "$DIST_DIR/$name")"

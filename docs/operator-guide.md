@@ -17,7 +17,7 @@ This guide covers deploying, configuring, administering, and troubleshooting **T
 | **Simple Voice Chat** | **`2.5.27`** (enables voice capture for SkinWalkers; plugin degrades gracefully when absent) | Optional |
 
 > [!TIP]
-> Ensure your `bukkit.yml` maps custom Backrooms world generators as verified in [`docs/phase-0-decisions.json`](phase-0-decisions.json) (`paper-plugin.yml` uses `load: STARTUP` and binds keys such as `world_theback_level0`).
+> Ensure your `bukkit.yml` maps custom Backrooms world generators as verified in [`docs/phase-0-decisions.json`](phase-0-decisions.json) (`paper-plugin.yml` uses `load: STARTUP`, and `bukkit.yml` binds world generator keys such as `world_theback_level0`).
 
 ---
 

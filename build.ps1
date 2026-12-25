@@ -47,12 +47,12 @@ try {
     Invoke-Checked "resourcepack/build-manifest" { & node resourcepack/build-manifest.mjs }
     Invoke-Checked "resourcepack/pack-pbr" { & node resourcepack/pack-pbr.mjs }
     Invoke-Checked "resourcepack/generate" { & node resourcepack/generate.mjs }
-    $rpTests = Get-TestFiles (Join-Path $RepoRoot "resourcepack\test")
+    $rpTests = @(Get-TestFiles (Join-Path $RepoRoot "resourcepack\test"))
     Invoke-Checked "resourcepack/test" { & node --test @rpTests }
 
     Write-Host "==> [4/12] models"
     Invoke-Checked "models/build-bbmodels" { & node models/build-bbmodels.mjs }
-    $modelTests = Get-TestFiles (Join-Path $RepoRoot "models\test")
+    $modelTests = @(Get-TestFiles (Join-Path $RepoRoot "models\test"))
     Invoke-Checked "models/test" { & node --test @modelTests }
 
     Write-Host "==> [5/12] models/export-bettermodel-pack"
@@ -67,7 +67,7 @@ try {
 
     Write-Host "==> [7/12] shaderpack"
     Invoke-Checked "shaderpack/build-shaders" { & node shaderpack/build-shaders.mjs }
-    $shaderTests = Get-TestFiles (Join-Path $RepoRoot "shaderpack\test")
+    $shaderTests = @(Get-TestFiles (Join-Path $RepoRoot "shaderpack\test"))
     Invoke-Checked "shaderpack/test" { & node --test @shaderTests }
 
     Write-Host "==> [8/12] glsl-matrix-check"

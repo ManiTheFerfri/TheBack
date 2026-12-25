@@ -88,7 +88,7 @@ $bmConfig = @(
     "  progress_bar: false"
     "module:"
     "  model: true"
-    "  player-animation: false"
+    "  player-animation: true"
     "  player-armor: false"
     "pack:"
     "  use-obfuscation: false"
@@ -378,7 +378,7 @@ const timer = setInterval(() => {
   } else if (doneWaitTicks >= 20) {
     // Fallback: give Paper/BetterModel a moment, then trigger stop if still absent
     stopSent = true;
-    console.log("No pack detected after Done; triggering bm reload or stop ...");
+    console.log("No pack detected after Done; triggering stop ...");
     try { child.stdin.write("stop\n"); child.stdin.end(); } catch {}
   }
 }, 1000);

@@ -43,7 +43,7 @@ Locked architecture targets from [`docs/phase-0-decisions.json`](docs/phase-0-de
 - **[Carrier Fidelity Matrix](docs/carrier-fidelity.md)** — Complete mapping of all 74 registered blocks, 333 runtime states, 28 `note_block` allocations, and 101 custom item entries.
 - **[Phase 0 Spike Report](docs/phase-0-spike-report.md)** — Headless Paper `1.21.11-133`, BetterModel `3.9.0`, Iris `1.10.8+mc1.21.11`, and normal-handedness verification results.
 - **[Cross-Version & Resource-Pack QA Ledger](docs/cross-version-qa.md)** — Protocol routing, pack-decline UX, Overworld cleanliness checks, and unit test coverage.
-- **Visual QA Matrix** (`docs/visual-qa-matrix.md` — lands with Phase 6H PR #11) — Per-level live-client visual and shader checklist.
+- **[Visual QA Matrix](docs/visual-qa-matrix.md)** — Per-level live-client visual and shader checklist (`17 × 3 = 51` cells).
 
 ---
 

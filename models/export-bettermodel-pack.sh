@@ -88,7 +88,7 @@ indicator:
   progress_bar: false
 module:
   model: true
-  player-animation: false
+  player-animation: true
   player-armor: false
 pack:
   use-obfuscation: false

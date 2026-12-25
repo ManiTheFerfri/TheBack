@@ -482,6 +482,16 @@ function main() {
       if (bmFile === BM_PACK_FILE || bmFile === BM_LEGACY_FILE) {
         checkPackMcmetaInZip(bmFile, entries, errors);
         checkSkinWalkerSpecular(bmFile, entries, errors);
+        if (bmFile === BM_PACK_FILE) {
+          const hasPlayerLimb = [...entries.keys()].some((n) =>
+            n.startsWith("assets/theback_models/items/player_limb/")
+          );
+          if (!hasPlayerLimb) {
+            errors.push(
+              `[BM] ${bmFile}: missing assets/theback_models/items/player_limb/ entries (ensure module.player-animation is true)`
+            );
+          }
+        }
       } else {
         const bbmodels = [...entries.keys()].filter((n) => n.endsWith(".bbmodel"));
         if (bbmodels.length === 0) {
