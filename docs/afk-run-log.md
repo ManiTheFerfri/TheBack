@@ -270,6 +270,30 @@
   - Deferred Arch notes acknowledged: Arch #3 (`DisplayChunkIndex` chunk provenance tag) and Arch #4 (crash-persistent `LightLeaseRegistry` original-block snapshot) are tracked as hardening candidates for Phase 3/7.
   - Verification after fixes: **`90/90` JUnit pass**, jar **`1,901,315 B (1.813 MB < 5 MB)`**, `caffeineEntries=711`, `jomlEntries=0`, `PARITY_GATE_PASS: 120/120 Fabric reference + 120/120 deterministic golden matched 100%`.
 
+### Phase 2 PR #6 Merged
+- **PR:** https://github.com/ManiTheFerfri/TheBack/pull/6 (`merge commit 377f0f7`, fixes commit `2052058`, `.coderabbit.yaml` `e566f9f`)
+- **CodeRabbit Review:** Real review completed (`PRR_kwDOWf6SNM8AAAABg--r8w`, `0 Major/Critical`, `9 Minor` inline + `4 Minor` arch + `1` nitpick); 8 valid inline + Arch #1/#2 + Nitpick #1 fixed, Inline #6 pushed back citing `upstream/InfGrassChunkGenerator.java:74,84-85`, all 9 threads replied + summary posted, merged cleanly.
+
+---
+
+## Phase 3 — Shader Channel, Durable Session Store, Fall Cutscene, Flashlight & Indexed Flicker
+- **Branch:** `phase/3-sessions-cutscene-flashlight-flicker` (branched from `main` @ `377f0f7`, PR #7 pending CodeRabbit review)
+- **Status:** `DONE` (all 5 tasks + plugin wiring implemented, independently reviewed, review-fixed, and passing full automated + headless Paper gates; live GUI client checks queued under `PENDING_HUMAN_VISUAL_QA`)
+- **Completed Stage 1 Research:** Tasks 3.1–3.5 verified verbatim against `upstream/`, Paper `1.21.11-R0.1-SNAPSHOT`, Adventure `4.26.1`, and ViaVersion `5.13.2`.
+- **Stage 3 Independent Reviews & Fixes Applied:**
+  - **Tasks 3.1–3.2:** `HIGH #1` (`SessionLifecycleManager#mergeAndStorePendingOverflow` returns `boolean` aborting restore before stamping/saving/deleting `.bin` on corrupt PDC or encode `IOException`), `MEDIUM #2` (deterministic indexed `leftover.get(i)` loop in `addOverflowItems`), `LOW #4` (clear Backrooms cursor/menu on escape restore), `LOW #5` (`PlayerShaderState` `Float.isFinite` guards), plus corrupt-PDC regression test in `SessionStoreTest`.
+  - **Tasks 3.3–3.5:** `HIGH #1` (`DisplayChunkIndex#onChunkLoad` moved to `EventPriority.HIGH` ahead of `FlickerEngine` `MONITOR`), `MEDIUM #2` (`CutsceneManager` restores pre-cutscene `/casttothebackrooms` `noGravity`/`SURVIVAL` state on quit/disable), `MEDIUM #3` (`CutsceneManager#handleJoin` checks `teleportToLevel0` return before wiping inventory), `MEDIUM #4` (`FlashlightManager#onPlayerDropItem` moved to `HIGH, ignoreCancelled=true`), `MEDIUM #5` (`FixtureIndex`/`FlickerEngine` persist Level 0 `theback:latched_lights_v1` in chunk PDC across unload/reload), `LOW #1/#6/#7/#8`, plus `teleportToLevel0` false regression test in `CutsceneTimelineTest`.
+  - **Plugin Wiring (`TheBackPlugin.java`, `SpbCommand.java`, `GimmeMyInventoryBackCommand.java`, `CutsceneManager.java`, `FlickerEngine.java`):** `HIGH #1` (blocked `/spb leave` during active cutscene/`ENTERING_FALL` and added `CutsceneManager#cancelForAdminRestore` invoked before admin restore so tick 348 can never wipe restored Overworld items), `MEDIUM #2` (accurate `/spb leave` pending-restore message when already in Overworld), `MEDIUM #3` (`CutsceneManager#onWorldSave` filtered to `LEVEL0`), `LOW #4/#5/#6` (`lockedHoldRefreshCounters` cleanup, `FlickerEngine#onChunkUnload` moved to `HIGH`, removed redundant `stopTask()`).
+- **Full Phase 3 Test Gate Results (exit `0`):**
+  - `.\gradlew.bat test shadowJar verifyJarBudget --offline --no-daemon`: **`130/130` JUnit pass** across 19 suites (`WorldDayCodecTest` 7, `SessionStoreTest` 15, `CutsceneTimelineTest` 6, `FlashlightDdaTest` 7, `FlickerEngineTest` 5 incl. 2,000-fixture `<5ms` blackout benchmark, plus all 90 Phase 1–2 tests), **`TheBack-plugin-0.1.0.jar = 2,054,646 B (1.959 MB < 5 MB)`**, `caffeineEntries=711`, `jomlEntries=0`.
+  - `node tools/snapshot-diff.mjs`: **`PARITY_GATE_PASS: 120/120 Fabric reference + 120/120 deterministic golden matched 100%`**.
+  - Live headless Paper `1.21.11-133` `SelfTest` (SHA-256 `2b1e11c0...`, Boot 1 installed `world/datapacks/theback-datapack`, Boot 2 ran full Phase 3 plugin, `run/selftest/` cleaned):
+    - `TheBack v0.1.0 enabled (seed=5972006, rngMode=parallel-deterministic, carriers=333)`
+    - All 6 Backrooms dimensions verified (`minY` `0,0,0,-64,0,-16`, `hasSkylight` `F,F,F,T,T,T`, `fullTime=0`)
+    - `SELFTEST: PASS (all 6 Backrooms dimensions verified, light 0->12->0 confirmed)`
+    - `0` `ERROR`, `0` `Exception`, `0` `[TheBack]` warnings.
+- **Note for Phase 4:** `docs/step-sound-mute-map.json` is not yet in `processResources`; `vanilla_wood_step`/`vanilla_copper_step` are one-shots not in `sound-durations.json`; `SessionLifecycleManager.escapeToOverworld` takes 2 args `(Player, boolean stuckInTheBackrooms)`; `WorldEventState` must hold its own unwrapped `poolroomsTimeOfDay` (`0.75 -> 1.0`).
+
 ---
 
 ---
@@ -277,6 +301,12 @@
 ## Pending Human Visual QA Ledger
 
 *(Consolidated checklist of every verification step requiring a live GUI Minecraft / Iris client.)*
+
+### Phase 3 — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
+- [ ] **Overworld suffocation → 4-phase Level 0 Fall Cutscene:** Suffocate in sand in Overworld on a live `1.21.11` client; verify immediate `theback:glitch` + black screen, stash & clear at `40t`, smooth Fall camera rail (`60t` black screen lift, `theback:falling`), Phase 3 horizontal gaze across the carpet (`composeUpstreamCamera(83, 5, 100)`) with `"The Backrooms"` / `"A Mod By SpacePotato"`, and wakeup at `(1.5, 22, 1.5)` holding `flashlight_off`.
+- [ ] **Flashlight beam, `F`/Right-Click toggle & wet check:** Toggle `flashlight_off ↔ flashlight_on` with click sound and moving light lease in Level 0; confirm wet ActionBar (`"Your flashlight got wet. It no longer works"`) + click sound in Poolrooms / Infinite Field.
+- [ ] **Quit/restart/escape inventory durability:** Quit mid-Backrooms, restart server, rejoin (still in Backrooms with Backrooms inventory), then run `/spb leave` → confirm Overworld `main + armor + offhand` restored with zero duplication.
+- [ ] **Level 0 blackout latch & copy chains:** Trigger `BLACKOUT` → `ON` in Level 0 and verify `fluorescent_light` stays permanently latched while `thin_fluorescent_light` recovers and `tiny_fluorescent_light` stays on.
 
 ### Phase 2 — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
 - [ ] **`/level` teleport & terrain check across all 6 dimensions:** On a live `1.21.11` client, run `/level level0`, `level1`, `level2`, `poolrooms`, `inf_grass`, and `level324` and confirm solid spawn terrain, sky/no-sky, permanent L324 storm/thunder, and non-colliding `(0,25,0)` `ghost_ceiling_tile` in Level 0.
