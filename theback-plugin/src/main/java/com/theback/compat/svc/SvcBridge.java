@@ -1,0 +1,109 @@
+package com.theback.compat.svc;
+
+import org.bukkit.Location;
+
+import java.util.Objects;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Optional Simple Voice Chat bridge with zero direct voicechat-api imports so the
+ * plugin loads cleanly when Simple Voice Chat is absent.
+ */
+public interface SvcBridge {
+    NoopSvcBridge NOOP = new NoopSvcBridge();
+
+    boolean isAvailable();
+
+    double getSpeakingTime(UUID playerId);
+
+    boolean isSpeaking(UUID playerId);
+
+    void setMuted(UUID playerId, boolean muted);
+
+    void playClipAt(UUID capturedPlayer, Location pos, boolean trueForm);
+
+    void stopChannel(UUID entityId);
+
+    final class NoopSvcBridge implements SvcBridge {
+        @Override
+        public boolean isAvailable() {
+            return false;
+        }
+
+        @Override
+        public double getSpeakingTime(UUID playerId) {
+            return 0.0;
+        }
+
+        @Override
+        public boolean isSpeaking(UUID playerId) {
+            return false;
+        }
+
+        @Override
+        public void setMuted(UUID playerId, boolean muted) {
+            // no-op
+        }
+
+        @Override
+        public void playClipAt(UUID capturedPlayer, Location pos, boolean trueForm) {
+            // no-op
+        }
+
+        @Override
+        public void stopChannel(UUID entityId) {
+            // no-op
+        }
+    }
+
+    final class DelegatingSvcBridge implements SvcBridge {
+        private final AtomicReference<SvcBridge> delegate = new AtomicReference<>(NOOP);
+
+        public void setDelegate(SvcBridge delegate) {
+            Objects.requireNonNull(delegate, "delegate");
+            if (delegate == this) {
+                throw new IllegalArgumentException("DelegatingSvcBridge cannot delegate to itself");
+            }
+            this.delegate.set(delegate);
+        }
+
+        public void clearDelegate() {
+            this.delegate.set(NOOP);
+        }
+
+        public SvcBridge getDelegate() {
+            return this.delegate.get();
+        }
+
+        @Override
+        public boolean isAvailable() {
+            return this.delegate.get().isAvailable();
+        }
+
+        @Override
+        public double getSpeakingTime(UUID playerId) {
+            return this.delegate.get().getSpeakingTime(playerId);
+        }
+
+        @Override
+        public boolean isSpeaking(UUID playerId) {
+            return this.delegate.get().isSpeaking(playerId);
+        }
+
+        @Override
+        public void setMuted(UUID playerId, boolean muted) {
+            this.delegate.get().setMuted(playerId, muted);
+        }
+
+        @Override
+        public void playClipAt(UUID capturedPlayer, Location pos, boolean trueForm) {
+            this.delegate.get().playClipAt(capturedPlayer, pos, trueForm);
+        }
+
+        @Override
+        public void stopChannel(UUID entityId) {
+            this.delegate.get().stopChannel(entityId);
+        }
+    }
+}
