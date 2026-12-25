@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
+import { writeZip } from "../generate.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const RP_DIR = path.resolve(__dirname, "..");
@@ -590,5 +592,72 @@ test("9. LabPBR 1.3 texture.properties and remapped en_us.json exist in ALL 3 zi
     assert.equal(lang["death.attack.smiler"], "%1$s was killed by a Smiler!");
     assert.equal(lang["death.attack.skin_walker"], "%1$s was killed by a Skin Walker!");
     assert.ok("skinwalker.flavor-text.leave" in lang);
+  }
+});
+
+test("10. power_pole.json end caps cover the full cross-section at y=0 and y=16", () => {
+  const pole = getZip("Legacy").readJson("assets/theback/models/block/power_pole.json");
+  const isPointInRotatedElement = (el, [px, py, pz]) => {
+    let lx = px;
+    let ly = py;
+    let lz = pz;
+    if (el.rotation && el.rotation.axis === "y") {
+      const [ox, , oz] = el.rotation.origin;
+      const rad = (el.rotation.angle * Math.PI) / 180;
+      const wx = px - ox;
+      const wz = pz - oz;
+      // Inverse of Minecraft Y-axis rotation: x' = dx*cos + dz*sin, z' = -dx*sin + dz*cos
+      lx = ox + wx * Math.cos(rad) - wz * Math.sin(rad);
+      lz = oz + wx * Math.sin(rad) + wz * Math.cos(rad);
+    }
+    const eps = 1e-4;
+    return (
+      lx >= el.from[0] - eps &&
+      lx <= el.to[0] + eps &&
+      ly >= el.from[1] - eps &&
+      ly <= el.to[1] + eps &&
+      lz >= el.from[2] - eps &&
+      lz <= el.to[2] + eps
+    );
+  };
+
+  const testPointsTop = [
+    [8, 16, 8],
+    [9, 16, 8],
+    [8, 16, 10],
+    [10.5, 16, 8]
+  ];
+  const testPointsBottom = testPointsTop.map(([x, , z]) => [x, 0, z]);
+
+  for (const pt of testPointsTop) {
+    assert.ok(
+      pole.elements.some((el) => el.faces?.up && isPointInRotatedElement(el, pt)),
+      `Top point ${JSON.stringify(pt)} must be covered by an up-capped power_pole element`
+    );
+  }
+  for (const pt of testPointsBottom) {
+    assert.ok(
+      pole.elements.some((el) => el.faces?.down && isPointInRotatedElement(el, pt)),
+      `Bottom point ${JSON.stringify(pt)} must be covered by a down-capped power_pole element`
+    );
+  }
+});
+
+test("11. writeZip fails closed on missing source file (archiver warning)", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "theback-zip-warn-"));
+  try {
+    const outZip = path.join(tmpDir, "bad.zip");
+    const missingFile = path.join(tmpDir, "does-not-exist.png");
+    await assert.rejects(
+      () =>
+        writeZip(
+          outZip,
+          new Map([["pack.mcmeta", Buffer.from("{}")]]),
+          new Map([["assets/theback/textures/missing.png", missingFile]])
+        ),
+      (err) => err && (err.code === "ENOENT" || /ENOENT|no such file/i.test(String(err.message)))
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

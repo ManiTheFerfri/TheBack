@@ -103,8 +103,15 @@ function extractModelRef(itemJson, entryPath) {
     return itemJson.model.model;
   }
   if (Array.isArray(itemJson?.model?.models)) {
-    const first = itemJson.model.models.find((m) => typeof m?.model === "string");
-    if (first) return first.model;
+    if (itemJson.model.models.length > 1) {
+      throw new Error(
+        `Unsupported composite BetterModel item definition with multiple models: ${entryPath}`
+      );
+    }
+    if (itemJson.model.models.length === 1) {
+      const only = itemJson.model.models[0];
+      if (typeof only?.model === "string") return only.model;
+    }
   }
   // Fallback: assets/<ns>/items/<subpath>.json -> <ns>:<subpath>
   const match = entryPath.match(/^assets\/([^/]+)\/items\/(.+)\.json$/);

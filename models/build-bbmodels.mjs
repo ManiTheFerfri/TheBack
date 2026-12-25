@@ -42,6 +42,10 @@ function createSeededRng(seedStr) {
   };
 }
 
+function normZero(n) {
+  return n === 0 ? 0 : n;
+}
+
 function roundNum(n, digits = 5) {
   const factor = 10 ** digits;
   const val = Math.round(n * factor) / factor;
@@ -120,13 +124,13 @@ function convertPerFaceUvs(uvObj, texIndex, texW, texH) {
     }
     const [u, v] = src.uv;
     const [uw, vh] = src.uv_size;
+    const u1 = roundNum(clamp(u, 0, texW), 4);
+    const v1 = roundNum(clamp(v, 0, texH), 4);
+    const u2 = roundNum(clamp(u + uw, 0, texW), 4);
+    const v2 = roundNum(clamp(v + vh, 0, texH), 4);
+    // Blockbench v4.10.0 reverses up/down UV endpoints relative to Bedrock (bedrock.js:550-571).
     faces[faceName] = {
-      uv: [
-        roundNum(clamp(u, 0, texW), 4),
-        roundNum(clamp(v, 0, texH), 4),
-        roundNum(clamp(u + uw, 0, texW), 4),
-        roundNum(clamp(v + vh, 0, texH), 4)
-      ],
+      uv: faceName === "up" || faceName === "down" ? [u2, v2, u1, v1] : [u1, v1, u2, v2],
       texture: texIndex
     };
   }
@@ -195,10 +199,12 @@ function buildFromGeo({
     const boneUuid = deterministicUuid(`${modelName}:bone:${bone.name}`);
     boneUuidByName.set(bone.name, boneUuid);
     const isEmissive = emissiveBones.has(bone.name);
+    const bonePivot = bone.pivot ?? [0, 0, 0];
+    const boneRot = bone.rotation ?? [0, 0, 0];
     const node = {
       name: bone.name,
-      origin: bone.pivot ? [...bone.pivot] : [0, 0, 0],
-      rotation: bone.rotation ? [...bone.rotation] : [0, 0, 0],
+      origin: [roundNum(normZero(-bonePivot[0])), roundNum(bonePivot[1]), roundNum(bonePivot[2])],
+      rotation: [roundNum(normZero(-boneRot[0])), roundNum(normZero(-boneRot[1])), roundNum(normZero(boneRot[2]))],
       color: isEmissive ? 1 : 0,
       uuid: boneUuid,
       export: true,
@@ -237,13 +243,13 @@ function buildFromGeo({
         light_emission: isEmissive ? 15 : 0,
         render_order: "default",
         allow_mirror_modeling: true,
-        from: [roundNum(ox), roundNum(oy), roundNum(oz)],
-        to: [roundNum(ox + sx), roundNum(oy + sy), roundNum(oz + sz)],
+        from: [roundNum(normZero(-(ox + sx))), roundNum(oy), roundNum(oz)],
+        to: [roundNum(normZero(-ox)), roundNum(oy + sy), roundNum(oz + sz)],
         autouv: 0,
         color: isEmissive ? 1 : 0,
         inflate: cube.inflate ?? 0,
-        origin: [roundNum(cubePivot[0]), roundNum(cubePivot[1]), roundNum(cubePivot[2])],
-        rotation: [roundNum(cubeRot[0]), roundNum(cubeRot[1]), roundNum(cubeRot[2])],
+        origin: [roundNum(normZero(-cubePivot[0])), roundNum(cubePivot[1]), roundNum(cubePivot[2])],
+        rotation: [roundNum(normZero(-cubeRot[0])), roundNum(normZero(-cubeRot[1])), roundNum(normZero(cubeRot[2]))],
         ...(isBoxUv ? { uv_offset: [...cube.uv] } : {}),
         ...(mirror ? { mirror_uv: true } : {}),
         ...(isEmissive ? { emissive: true, fullbright: true, brightness: [15, 15] } : {}),
@@ -351,11 +357,14 @@ function bakeTransitionAnimation(modelName, animJsonPath) {
 
         for (let i = 0; i < entries.length; i++) {
           const cur = entries[i];
-          const curVec = cur.val.vector.map(Number);
+          const curRaw = cur.val.vector.map(Number);
+          // Convert Bedrock rotation [rx, ry, rz] to Blockbench native [-rx, -ry, rz].
+          const curVec = [normZero(-curRaw[0]), normZero(-curRaw[1]), normZero(curRaw[2])];
 
           if (i > 0) {
             const prev = entries[i - 1];
-            const prevVec = prev.val.vector.map(Number);
+            const prevRaw = prev.val.vector.map(Number);
+            const prevVec = [normZero(-prevRaw[0]), normZero(-prevRaw[1]), normZero(prevRaw[2])];
             const hasStep = cur.val.easing === "step";
             const changed =
               curVec[0] !== prevVec[0] ||
@@ -657,7 +666,7 @@ export function buildAllBbmodels() {
     selectTextureForBone: () => 0,
     emissiveBones: new Set(["eyes"]),
     metaExtra: {
-      theback_notes: "52-bone Walker IK rig. Even legs (leg2/4/6) [0,90,0], odd legs (leg1/3/5) [0,-90,0] mirror_uv=true with exact bone-vs-cube pivot offsets. eyes bone uses walker.png UVs with fullbright Brightness(15,15)."
+      theback_notes: "52-bone Walker IK rig. Even legs (leg2/4/6) [0,-90,0], odd legs (leg1/3/5) [0,90,0] mirror_uv=true with exact bone-vs-cube pivot offsets (Blockbench native coords). eyes bone uses walker.png UVs with fullbright Brightness(15,15)."
     }
   });
   const walkerBoneCount = walkerModel.boneCount;

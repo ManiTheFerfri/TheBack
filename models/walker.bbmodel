@@ -3,7 +3,7 @@
     "format_version": "4.10",
     "model_format": "free",
     "box_uv": false,
-    "theback_notes": "52-bone Walker IK rig. Even legs (leg2/4/6) [0,90,0], odd legs (leg1/3/5) [0,-90,0] mirror_uv=true with exact bone-vs-cube pivot offsets. eyes bone uses walker.png UVs with fullbright Brightness(15,15)."
+    "theback_notes": "52-bone Walker IK rig. Even legs (leg2/4/6) [0,-90,0], odd legs (leg1/3/5) [0,90,0] mirror_uv=true with exact bone-vs-cube pivot offsets (Blockbench native coords). eyes bone uses walker.png UVs with fullbright Brightness(15,15)."
   },
   "name": "walker",
   "model_identifier": "walker",
@@ -30,12 +30,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -12,
+        0,
         5.5,
         3.5
       ],
       "to": [
-        0,
+        12,
         8.5,
         6.5
       ],
@@ -43,13 +43,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        -1,
+        1,
         6,
         5
       ],
       "rotation": [
         0,
-        90,
+        -90,
         0
       ],
       "uv_offset": [
@@ -124,12 +124,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -32,
+        10,
         5,
         3
       ],
       "to": [
-        -10,
+        32,
         9,
         7
       ],
@@ -137,13 +137,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        -11,
+        11,
         6,
         5
       ],
       "rotation": [
         0,
-        90,
+        -90,
         0
       ],
       "uv_offset": [
@@ -218,12 +218,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -63,
+        29,
         6.25,
         2.5
       ],
       "to": [
-        -29,
+        63,
         11.25,
         7.5
       ],
@@ -231,13 +231,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        -30,
+        30,
         7.75,
         5
       ],
       "rotation": [
         0,
-        90,
+        -90,
         0
       ],
       "uv_offset": [
@@ -312,12 +312,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -97,
+        62,
         6.75,
         3
       ],
       "to": [
-        -62,
+        97,
         10.75,
         7
       ],
@@ -325,13 +325,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        -63,
+        63,
         7.75,
         5
       ],
       "rotation": [
         0,
-        90,
+        -90,
         0
       ],
       "uv_offset": [
@@ -406,12 +406,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -128,
+        96,
         7.25,
         3.5
       ],
       "to": [
-        -96,
+        128,
         10.25,
         6.5
       ],
@@ -419,13 +419,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        -97,
+        97,
         7.75,
         5
       ],
       "rotation": [
         0,
-        90,
+        -90,
         0
       ],
       "uv_offset": [
@@ -500,12 +500,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -164,
+        127,
         7.75,
         4
       ],
       "to": [
-        -127,
+        164,
         9.75,
         6
       ],
@@ -513,13 +513,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        -128,
+        128,
         7.75,
         5
       ],
       "rotation": [
         0,
-        90,
+        -90,
         0
       ],
       "uv_offset": [
@@ -594,12 +594,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        0,
+        -12,
         5.5,
         3.5
       ],
       "to": [
-        12,
+        0,
         8.5,
         6.5
       ],
@@ -607,13 +607,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        1,
+        -1,
         6,
         5
       ],
       "rotation": [
         0,
-        -90,
+        90,
         0
       ],
       "uv_offset": [
@@ -689,12 +689,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        10,
+        -32,
         5,
         3
       ],
       "to": [
-        32,
+        -10,
         9,
         7
       ],
@@ -702,13 +702,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        11,
+        -11,
         6,
         5
       ],
       "rotation": [
         0,
-        -90,
+        90,
         0
       ],
       "uv_offset": [
@@ -784,12 +784,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        29,
+        -63,
         6.25,
         2.5
       ],
       "to": [
-        63,
+        -29,
         11.25,
         7.5
       ],
@@ -797,13 +797,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        30,
+        -30,
         7.75,
         5
       ],
       "rotation": [
         0,
-        -90,
+        90,
         0
       ],
       "uv_offset": [
@@ -879,12 +879,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        62,
+        -97,
         6.75,
         3
       ],
       "to": [
-        97,
+        -62,
         10.75,
         7
       ],
@@ -892,13 +892,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        63,
+        -63,
         7.75,
         5
       ],
       "rotation": [
         0,
-        -90,
+        90,
         0
       ],
       "uv_offset": [
@@ -974,12 +974,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        96,
+        -128,
         7.25,
         3.5
       ],
       "to": [
-        128,
+        -96,
         10.25,
         6.5
       ],
@@ -987,13 +987,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        97,
+        -97,
         7.75,
         5
       ],
       "rotation": [
         0,
-        -90,
+        90,
         0
       ],
       "uv_offset": [
@@ -1069,12 +1069,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        127,
+        -164,
         7.75,
         4
       ],
       "to": [
-        164,
+        -127,
         9.75,
         6
       ],
@@ -1082,13 +1082,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        128,
+        -128,
         7.75,
         5
       ],
       "rotation": [
         0,
-        -90,
+        90,
         0
       ],
       "uv_offset": [
@@ -1164,12 +1164,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -12,
+        0,
         5.5,
         -1.5
       ],
       "to": [
-        0,
+        12,
         8.5,
         1.5
       ],
@@ -1177,13 +1177,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        -1,
+        1,
         6,
         0
       ],
       "rotation": [
         0,
-        90,
+        -90,
         0
       ],
       "uv_offset": [
@@ -1258,12 +1258,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -32,
+        10,
         5,
         -2
       ],
       "to": [
-        -10,
+        32,
         9,
         2
       ],
@@ -1271,13 +1271,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        -11,
+        11,
         6,
         0
       ],
       "rotation": [
         0,
-        90,
+        -90,
         0
       ],
       "uv_offset": [
@@ -1352,12 +1352,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -63,
+        29,
         6.25,
         -2.5
       ],
       "to": [
-        -29,
+        63,
         11.25,
         2.5
       ],
@@ -1365,13 +1365,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        -30,
+        30,
         7.75,
         0
       ],
       "rotation": [
         0,
-        90,
+        -90,
         0
       ],
       "uv_offset": [
@@ -1446,12 +1446,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -97,
+        62,
         6.75,
         -2
       ],
       "to": [
-        -62,
+        97,
         10.75,
         2
       ],
@@ -1459,13 +1459,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        -63,
+        63,
         7.75,
         0
       ],
       "rotation": [
         0,
-        90,
+        -90,
         0
       ],
       "uv_offset": [
@@ -1540,12 +1540,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -128,
+        96,
         7.25,
         -1.5
       ],
       "to": [
-        -96,
+        128,
         10.25,
         1.5
       ],
@@ -1553,13 +1553,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        -97,
+        97,
         7.75,
         0
       ],
       "rotation": [
         0,
-        90,
+        -90,
         0
       ],
       "uv_offset": [
@@ -1634,12 +1634,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -164,
+        127,
         7.75,
         -1
       ],
       "to": [
-        -127,
+        164,
         9.75,
         1
       ],
@@ -1647,13 +1647,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        -128,
+        128,
         7.75,
         0
       ],
       "rotation": [
         0,
-        90,
+        -90,
         0
       ],
       "uv_offset": [
@@ -1728,12 +1728,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        0,
+        -12,
         5.5,
         -1.5
       ],
       "to": [
-        12,
+        0,
         8.5,
         1.5
       ],
@@ -1741,13 +1741,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        1,
+        -1,
         6,
         0
       ],
       "rotation": [
         0,
-        -90,
+        90,
         0
       ],
       "uv_offset": [
@@ -1823,12 +1823,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        10,
+        -32,
         5,
         -2
       ],
       "to": [
-        32,
+        -10,
         9,
         2
       ],
@@ -1836,13 +1836,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        11,
+        -11,
         6,
         0
       ],
       "rotation": [
         0,
-        -90,
+        90,
         0
       ],
       "uv_offset": [
@@ -1918,12 +1918,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        29,
+        -63,
         6.25,
         -2.5
       ],
       "to": [
-        63,
+        -29,
         11.25,
         2.5
       ],
@@ -1931,13 +1931,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        30,
+        -30,
         7.75,
         0
       ],
       "rotation": [
         0,
-        -90,
+        90,
         0
       ],
       "uv_offset": [
@@ -2013,12 +2013,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        62,
+        -97,
         6.75,
         -2
       ],
       "to": [
-        97,
+        -62,
         10.75,
         2
       ],
@@ -2026,13 +2026,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        63,
+        -63,
         7.75,
         0
       ],
       "rotation": [
         0,
-        -90,
+        90,
         0
       ],
       "uv_offset": [
@@ -2108,12 +2108,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        96,
+        -128,
         7.25,
         -1.5
       ],
       "to": [
-        128,
+        -96,
         10.25,
         1.5
       ],
@@ -2121,13 +2121,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        97,
+        -97,
         7.75,
         0
       ],
       "rotation": [
         0,
-        -90,
+        90,
         0
       ],
       "uv_offset": [
@@ -2203,12 +2203,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        127,
+        -164,
         7.75,
         -1
       ],
       "to": [
-        164,
+        -127,
         9.75,
         1
       ],
@@ -2216,13 +2216,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        128,
+        -128,
         7.75,
         0
       ],
       "rotation": [
         0,
-        -90,
+        90,
         0
       ],
       "uv_offset": [
@@ -2298,12 +2298,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -12,
+        0,
         5.5,
         -4.5
       ],
       "to": [
-        0,
+        12,
         8.5,
         -1.5
       ],
@@ -2311,13 +2311,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        -1,
+        1,
         6,
         -3
       ],
       "rotation": [
         0,
-        90,
+        -90,
         0
       ],
       "uv_offset": [
@@ -2392,12 +2392,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -26,
+        10,
         5,
         -5
       ],
       "to": [
-        -10,
+        26,
         9,
         -1
       ],
@@ -2405,13 +2405,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        -11,
+        11,
         6,
         -3
       ],
       "rotation": [
         0,
-        90,
+        -90,
         0
       ],
       "uv_offset": [
@@ -2486,12 +2486,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -58,
+        26,
         4.5,
         -5.5
       ],
       "to": [
-        -26,
+        58,
         9.5,
         -0.5
       ],
@@ -2499,13 +2499,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        -27,
+        27,
         6,
         -3
       ],
       "rotation": [
         0,
-        90,
+        -90,
         0
       ],
       "uv_offset": [
@@ -2580,12 +2580,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -88,
+        56,
         5,
         -5
       ],
       "to": [
-        -56,
+        88,
         9,
         -1
       ],
@@ -2593,13 +2593,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        -57,
+        57,
         6,
         -3
       ],
       "rotation": [
         0,
-        90,
+        -90,
         0
       ],
       "uv_offset": [
@@ -2674,12 +2674,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -119,
+        87,
         5.5,
         -4.5
       ],
       "to": [
-        -87,
+        119,
         8.5,
         -1.5
       ],
@@ -2687,13 +2687,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        -88,
+        88,
         6,
         -3
       ],
       "rotation": [
         0,
-        90,
+        -90,
         0
       ],
       "uv_offset": [
@@ -2768,12 +2768,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        0,
+        -12,
         5.5,
         -4.5
       ],
       "to": [
-        12,
+        0,
         8.5,
         -1.5
       ],
@@ -2781,13 +2781,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        1,
+        -1,
         6,
         -3
       ],
       "rotation": [
         0,
-        -90,
+        90,
         0
       ],
       "uv_offset": [
@@ -2863,12 +2863,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        10,
+        -26,
         5,
         -5
       ],
       "to": [
-        26,
+        -10,
         9,
         -1
       ],
@@ -2876,13 +2876,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        11,
+        -11,
         6,
         -3
       ],
       "rotation": [
         0,
-        -90,
+        90,
         0
       ],
       "uv_offset": [
@@ -2958,12 +2958,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        26,
+        -58,
         4.5,
         -5.5
       ],
       "to": [
-        58,
+        -26,
         9.5,
         -0.5
       ],
@@ -2971,13 +2971,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        27,
+        -27,
         6,
         -3
       ],
       "rotation": [
         0,
-        -90,
+        90,
         0
       ],
       "uv_offset": [
@@ -3053,12 +3053,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        56,
+        -88,
         5,
         -5
       ],
       "to": [
-        88,
+        -56,
         9,
         -1
       ],
@@ -3066,13 +3066,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        57,
+        -57,
         6,
         -3
       ],
       "rotation": [
         0,
-        -90,
+        90,
         0
       ],
       "uv_offset": [
@@ -3148,12 +3148,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        87,
+        -119,
         5.5,
         -4.5
       ],
       "to": [
-        119,
+        -87,
         8.5,
         -1.5
       ],
@@ -3161,13 +3161,13 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        88,
+        -88,
         6,
         -3
       ],
       "rotation": [
         0,
-        -90,
+        90,
         0
       ],
       "uv_offset": [
@@ -3619,12 +3619,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -4,
+        2,
         3,
         -21
       ],
       "to": [
-        -2,
+        4,
         7,
         -19
       ],
@@ -3632,7 +3632,7 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        -3,
+        3,
         6,
         -20
       ],
@@ -3713,12 +3713,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        2,
+        -4,
         3,
         -21
       ],
       "to": [
-        4,
+        -2,
         7,
         -19
       ],
@@ -3726,7 +3726,7 @@
       "color": 0,
       "inflate": 0,
       "origin": [
-        3,
+        -3,
         6,
         -20
       ],
@@ -3807,12 +3807,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -4,
+        1.5,
         9.75,
         -20.25
       ],
       "to": [
-        -1.5,
+        4,
         12.25,
         -18.25
       ],
@@ -3907,12 +3907,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -5.25,
+        3.75,
         10.75,
         -15.5
       ],
       "to": [
-        -3.75,
+        5.25,
         12.25,
         -14
       ],
@@ -4007,12 +4007,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -5.25,
+        3.75,
         7.75,
         -20.25
       ],
       "to": [
-        -3.75,
+        5.25,
         9.25,
         -18.75
       ],
@@ -4107,12 +4107,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        1.5,
+        -4,
         9.75,
         -20.25
       ],
       "to": [
-        4,
+        -1.5,
         12.25,
         -18.25
       ],
@@ -4207,12 +4207,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        3.75,
+        -5.25,
         10.75,
         -15.5
       ],
       "to": [
-        5.25,
+        -3.75,
         12.25,
         -14
       ],
@@ -4308,12 +4308,12 @@
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        3.75,
+        -5.25,
         7.75,
         -20.25
       ],
       "to": [
-        5.25,
+        -3.75,
         9.25,
         -18.75
       ],
@@ -4499,7 +4499,7 @@
     {
       "name": "leg6",
       "origin": [
-        -1,
+        1,
         7,
         5
       ],
@@ -4520,7 +4520,7 @@
         {
           "name": "segment1_leg6",
           "origin": [
-            -1,
+            1,
             7,
             5
           ],
@@ -4544,7 +4544,7 @@
         {
           "name": "segment2_leg6",
           "origin": [
-            -11,
+            11,
             7,
             5
           ],
@@ -4568,7 +4568,7 @@
         {
           "name": "segment3_leg6",
           "origin": [
-            -31,
+            31,
             8.75,
             5
           ],
@@ -4592,7 +4592,7 @@
         {
           "name": "segment4_leg6",
           "origin": [
-            -63,
+            63,
             8.75,
             5
           ],
@@ -4616,7 +4616,7 @@
         {
           "name": "segment5_leg6",
           "origin": [
-            -97,
+            97,
             8.75,
             5
           ],
@@ -4640,7 +4640,7 @@
         {
           "name": "segment6_leg6",
           "origin": [
-            -128,
+            128,
             8.75,
             5
           ],
@@ -4666,7 +4666,7 @@
     {
       "name": "leg5",
       "origin": [
-        1,
+        -1,
         7,
         5
       ],
@@ -4687,7 +4687,7 @@
         {
           "name": "segment1_leg5",
           "origin": [
-            1,
+            -1,
             7,
             5
           ],
@@ -4711,7 +4711,7 @@
         {
           "name": "segment2_leg5",
           "origin": [
-            11,
+            -11,
             7,
             5
           ],
@@ -4735,7 +4735,7 @@
         {
           "name": "segment3_leg5",
           "origin": [
-            31,
+            -31,
             8.75,
             5
           ],
@@ -4759,7 +4759,7 @@
         {
           "name": "segment4_leg5",
           "origin": [
-            63,
+            -63,
             8.75,
             5
           ],
@@ -4783,7 +4783,7 @@
         {
           "name": "segment5_leg5",
           "origin": [
-            97,
+            -97,
             8.75,
             5
           ],
@@ -4807,7 +4807,7 @@
         {
           "name": "segment6_leg5",
           "origin": [
-            128,
+            -128,
             8.75,
             5
           ],
@@ -4833,7 +4833,7 @@
     {
       "name": "leg4",
       "origin": [
-        -1,
+        1,
         7,
         0
       ],
@@ -4854,7 +4854,7 @@
         {
           "name": "segment1_leg4",
           "origin": [
-            -1,
+            1,
             7,
             0
           ],
@@ -4878,7 +4878,7 @@
         {
           "name": "segment2_leg4",
           "origin": [
-            -11,
+            11,
             7,
             0
           ],
@@ -4902,7 +4902,7 @@
         {
           "name": "segment3_leg4",
           "origin": [
-            -31,
+            31,
             8.75,
             0
           ],
@@ -4926,7 +4926,7 @@
         {
           "name": "segment4_leg4",
           "origin": [
-            -63,
+            63,
             8.75,
             0
           ],
@@ -4950,7 +4950,7 @@
         {
           "name": "segment5_leg4",
           "origin": [
-            -97,
+            97,
             8.75,
             0
           ],
@@ -4974,7 +4974,7 @@
         {
           "name": "segment6_leg4",
           "origin": [
-            -128,
+            128,
             8.75,
             0
           ],
@@ -5000,7 +5000,7 @@
     {
       "name": "leg3",
       "origin": [
-        1,
+        -1,
         7,
         0
       ],
@@ -5021,7 +5021,7 @@
         {
           "name": "segment1_leg3",
           "origin": [
-            1,
+            -1,
             7,
             0
           ],
@@ -5045,7 +5045,7 @@
         {
           "name": "segment2_leg3",
           "origin": [
-            11,
+            -11,
             7,
             0
           ],
@@ -5069,7 +5069,7 @@
         {
           "name": "segment3_leg3",
           "origin": [
-            31,
+            -31,
             8.75,
             0
           ],
@@ -5093,7 +5093,7 @@
         {
           "name": "segment4_leg3",
           "origin": [
-            63,
+            -63,
             8.75,
             0
           ],
@@ -5117,7 +5117,7 @@
         {
           "name": "segment5_leg3",
           "origin": [
-            97,
+            -97,
             8.75,
             0
           ],
@@ -5141,7 +5141,7 @@
         {
           "name": "segment6_leg3",
           "origin": [
-            128,
+            -128,
             8.75,
             0
           ],
@@ -5167,7 +5167,7 @@
     {
       "name": "leg2",
       "origin": [
-        -1,
+        1,
         7,
         -3
       ],
@@ -5188,7 +5188,7 @@
         {
           "name": "segment1_leg2",
           "origin": [
-            -1,
+            1,
             7,
             -3
           ],
@@ -5212,7 +5212,7 @@
         {
           "name": "segment2_leg2",
           "origin": [
-            -11,
+            11,
             7,
             -3
           ],
@@ -5236,7 +5236,7 @@
         {
           "name": "segment3_leg2",
           "origin": [
-            -28,
+            28,
             7,
             -3
           ],
@@ -5260,7 +5260,7 @@
         {
           "name": "segment4_leg2",
           "origin": [
-            -57,
+            57,
             7,
             -3
           ],
@@ -5284,7 +5284,7 @@
         {
           "name": "segment5_leg2",
           "origin": [
-            -88,
+            88,
             7,
             -3
           ],
@@ -5310,7 +5310,7 @@
     {
       "name": "leg1",
       "origin": [
-        1,
+        -1,
         7,
         -3
       ],
@@ -5331,7 +5331,7 @@
         {
           "name": "segment1_leg1",
           "origin": [
-            1,
+            -1,
             7,
             -3
           ],
@@ -5355,7 +5355,7 @@
         {
           "name": "segment2_leg1",
           "origin": [
-            11,
+            -11,
             7,
             -3
           ],
@@ -5379,7 +5379,7 @@
         {
           "name": "segment3_leg1",
           "origin": [
-            27,
+            -27,
             7,
             -3
           ],
@@ -5403,7 +5403,7 @@
         {
           "name": "segment4_leg1",
           "origin": [
-            57,
+            -57,
             7,
             -3
           ],
@@ -5427,7 +5427,7 @@
         {
           "name": "segment5_leg1",
           "origin": [
-            88,
+            -88,
             7,
             -3
           ],
@@ -5498,7 +5498,7 @@
             {
               "name": "base_leg1",
               "origin": [
-                2.5,
+                -2.5,
                 7,
                 -4.75
               ],
@@ -5520,7 +5520,7 @@
             {
               "name": "base_leg2",
               "origin": [
-                -2.5,
+                2.5,
                 7,
                 -4.75
               ],
@@ -5542,7 +5542,7 @@
             {
               "name": "base_leg3",
               "origin": [
-                3.5,
+                -3.5,
                 7,
                 -0.75
               ],
@@ -5564,7 +5564,7 @@
             {
               "name": "base_leg4",
               "origin": [
-                -3.5,
+                3.5,
                 7,
                 -0.75
               ],
@@ -5586,7 +5586,7 @@
             {
               "name": "base_leg5",
               "origin": [
-                2.5,
+                -2.5,
                 7,
                 4.25
               ],
@@ -5608,7 +5608,7 @@
             {
               "name": "base_leg6",
               "origin": [
-                -2.5,
+                2.5,
                 7,
                 4.25
               ],
@@ -5635,7 +5635,7 @@
                 -11
               ],
               "rotation": [
-                7.5,
+                -7.5,
                 0,
                 0
               ],
@@ -5696,7 +5696,7 @@
                 12.19251
               ],
               "rotation": [
-                -27.5,
+                27.5,
                 0,
                 0
               ],

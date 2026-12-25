@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
+import { decodePng, packPbr } from "../pack-pbr.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const RP_DIR = path.resolve(__dirname, "..");
@@ -149,6 +151,16 @@ function decodePngStrict(buf) {
     return v * 255;
   };
 
+  const readRawSample = (rowStart, sampleIdx) => {
+    if (bitDepth === 16) return unfilt.readUInt16BE(rowStart + sampleIdx * 2);
+    if (bitDepth === 8) return unfilt[rowStart + sampleIdx];
+    const mask = (1 << bitDepth) - 1;
+    const bitPos = sampleIdx * bitDepth;
+    const byte = unfilt[rowStart + (bitPos >> 3)];
+    const shift = 8 - bitDepth - (bitPos & 7);
+    return (byte >> shift) & mask;
+  };
+
   const rgba = Buffer.alloc(width * height * 4);
   for (let y = 0; y < height; y++) {
     const rowStart = y * stride;
@@ -158,8 +170,7 @@ function decodePngStrict(buf) {
         const g = readSample8(rowStart, x);
         let a = 255;
         if (trns && trns.length >= 2) {
-          const rawG = bitDepth === 16 ? unfilt.readUInt16BE(rowStart + x * 2) : readSample8(rowStart, x);
-          if (rawG === trns.readUInt16BE(0)) a = 0;
+          if (readRawSample(rowStart, x) === trns.readUInt16BE(0)) a = 0;
         }
         rgba[di] = g; rgba[di + 1] = g; rgba[di + 2] = g; rgba[di + 3] = a;
       } else if (colorType === 2) {
@@ -171,9 +182,9 @@ function decodePngStrict(buf) {
           const tr = trns.readUInt16BE(0);
           const tg = trns.readUInt16BE(2);
           const tb = trns.readUInt16BE(4);
-          const rr = bitDepth === 16 ? unfilt.readUInt16BE(rowStart + x * 6) : r;
-          const rg = bitDepth === 16 ? unfilt.readUInt16BE(rowStart + x * 6 + 2) : g;
-          const rb = bitDepth === 16 ? unfilt.readUInt16BE(rowStart + x * 6 + 4) : b;
+          const rr = readRawSample(rowStart, x * 3);
+          const rg = readRawSample(rowStart, x * 3 + 1);
+          const rb = readRawSample(rowStart, x * 3 + 2);
           if (rr === tr && rg === tg && rb === tb) a = 0;
         }
         rgba[di] = r; rgba[di + 1] = g; rgba[di + 2] = b; rgba[di + 3] = a;
@@ -417,4 +428,70 @@ test("no raw *_color.png, *_normal.png, or *_height.png files remain in build/te
   // Also ensure shaders/ was not copied into resourcepack/build/textures
   const shaderFiles = allFiles.filter((f) => f.rel.includes("/shaders/") || f.rel.startsWith("shaders/"));
   assert.deepEqual(shaderFiles.map((f) => f.rel), [], "Shader textures must not be in resourcepack textures");
+});
+
+function makePngChunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, "ascii");
+  const crc = zlib.crc32(Buffer.concat([typeBuf, data])) >>> 0;
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc, 0);
+  return Buffer.concat([len, typeBuf, data, crcBuf]);
+}
+
+test("decodePng and decodePngStrict match unscaled tRNS for 2-bit grayscale PNG", () => {
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(4, 0); // width = 4
+  ihdr.writeUInt32BE(1, 4); // height = 1
+  ihdr[8] = 2; // bitDepth = 2
+  ihdr[9] = 0; // colorType = 0 (grayscale)
+  const trns = Buffer.from([0x00, 0x01]); // transparent sample value = 1
+  // Row filter 0 + 4 packed 2-bit pixels [0, 1, 2, 3] => 0b00_01_10_11 = 0x1b
+  const idat = zlib.deflateSync(Buffer.from([0x00, 0x1b]));
+
+  const pngBuf = Buffer.concat([
+    sig,
+    makePngChunk("IHDR", ihdr),
+    makePngChunk("tRNS", trns),
+    makePngChunk("IDAT", idat),
+    makePngChunk("IEND", Buffer.alloc(0))
+  ]);
+
+  for (const [label, fn] of [
+    ["pack-pbr decodePng", decodePng],
+    ["test decodePngStrict", decodePngStrict]
+  ]) {
+    const out = fn(pngBuf);
+    assert.equal(out.width, 4, label);
+    assert.equal(out.height, 1, label);
+    assert.deepEqual([...out.data.subarray(0, 4)], [0, 0, 0, 255], `${label}: pixel 0`);
+    assert.deepEqual([...out.data.subarray(4, 8)], [85, 85, 85, 0], `${label}: pixel 1 must be transparent`);
+    assert.deepEqual([...out.data.subarray(8, 12)], [170, 170, 170, 255], `${label}: pixel 2 must be opaque`);
+    assert.deepEqual([...out.data.subarray(12, 16)], [255, 255, 255, 255], `${label}: pixel 3`);
+  }
+});
+
+test("packPbr uses atomic staging and leaves no partial outputDir on failure", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "theback-pbr-atomic-"));
+  try {
+    const bogusUpstream = path.join(tmpDir, "does-not-exist-upstream");
+    const outDir = path.join(tmpDir, "textures");
+    assert.throws(() =>
+      packPbr({
+        upstreamTexturesDir: bogusUpstream,
+        decisionsPath: DECISIONS_PATH,
+        outputDir: outDir
+      })
+    );
+    assert.equal(fs.existsSync(outDir), false, "failed packPbr must not leave partial outputDir behind");
+    assert.deepEqual(
+      fs.readdirSync(tmpDir),
+      [],
+      "failed packPbr must clean up any staging directories"
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

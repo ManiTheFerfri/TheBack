@@ -171,7 +171,11 @@ export function decodePng(buf, label = "<buffer>") {
 
   const readRawSample = (rowStart, sampleIdx) => {
     if (bitDepth === 16) return unfilt.readUInt16BE(rowStart + sampleIdx * 2);
-    return readSample8(rowStart, sampleIdx);
+    if (bitDepth === 8) return unfilt[rowStart + sampleIdx];
+    const bitPos = sampleIdx * bitDepth;
+    const byte = unfilt[rowStart + (bitPos >> 3)];
+    const shift = 8 - bitDepth - (bitPos & 7);
+    return (byte >> shift) & sampleMask;
   };
 
   const rgba = Buffer.allocUnsafe(width * height * 4);
@@ -345,238 +349,272 @@ export function packPbr({
   const overrides = new Set(decisions.normalFlipOverrides ?? []);
   const globalFlip = decisions.upstreamNormalHandedness === "DIRECTX_MINUS_Y";
 
-  fs.rmSync(outputDir, { recursive: true, force: true });
-  const outThebackDir = path.join(outputDir, "theback");
+  const outParent = path.dirname(outputDir);
+  fs.mkdirSync(outParent, { recursive: true });
+  const suffix = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+  const stagingDir = path.join(outParent, `.${path.basename(outputDir)}.staging-${suffix}`);
+  const backupDir = path.join(outParent, `.${path.basename(outputDir)}.backup-${suffix}`);
+  const outThebackDir = path.join(stagingDir, "theback");
   const outBlockDir = path.join(outThebackDir, "block");
   const outEntityDir = path.join(outThebackDir, "entity");
-  fs.mkdirSync(outBlockDir, { recursive: true });
 
-  // 1. Copy all standard non-PBR textures (skipping block/pbr/ and textures/shaders/)
-  const { copiedCount, renamedDirt } = copyStandardTextures(upstreamTexturesDir, outThebackDir);
-
-  // 2. Pack all 10 PBR sets into strict 8-bit LabPBR 1.3 textures
+  let copiedCount = 0;
+  let renamedDirt = false;
+  let totalOutputFiles = 0;
   const pbrSummary = [];
-  for (const [setName, preset] of Object.entries(PBR_PRESETS)) {
-    if (preset.porosity >= 250) {
-      throw new Error(`PBR preset ${setName} porosity must be < 250 (got ${preset.porosity})`);
-    }
-    const setDir = path.join(upstreamTexturesDir, "block", "pbr", setName);
-    const colorPng = readDecoded(path.join(setDir, `${setName}_color.png`));
-    const normalPng = readDecoded(path.join(setDir, `${setName}_normal.png`));
-    const heightPng = readDecoded(path.join(setDir, `${setName}_height.png`));
-
-    if (
-      colorPng.width !== normalPng.width ||
-      colorPng.height !== normalPng.height ||
-      colorPng.width !== heightPng.width ||
-      colorPng.height !== heightPng.height
-    ) {
-      throw new Error(
-        `Dimension mismatch in PBR set ${setName}: ` +
-          `color=${colorPng.width}x${colorPng.height}, ` +
-          `normal=${normalPng.width}x${normalPng.height}, ` +
-          `height=${heightPng.width}x${heightPng.height}`
-      );
-    }
-
-    const { width, height } = colorPng;
-    const flipGreen = overrides.has(setName) ? !globalFlip : globalFlip;
-    const outN = Buffer.allocUnsafe(width * height * 4);
-    const outS = Buffer.allocUnsafe(width * height * 4);
-    let minH = 255;
-    let maxH = 0;
-
-    for (let i = 0; i < width * height * 4; i += 4) {
-      const nx = normalPng.data[i];
-      const ny = flipGreen ? 255 - normalPng.data[i + 1] : normalPng.data[i + 1];
-      const heightVal = Math.max(1, heightPng.data[i]);
-      if (heightVal < minH) minH = heightVal;
-      if (heightVal > maxH) maxH = heightVal;
-
-      outN[i] = nx;
-      outN[i + 1] = ny;
-      outN[i + 2] = 255; // baked AO
-      outN[i + 3] = heightVal; // LabPBR 1.3 height in _n.a (>= 1)
-
-      outS[i] = preset.smoothness;
-      outS[i + 1] = preset.f0;
-      outS[i + 2] = preset.porosity; // strictly < 250
-      outS[i + 3] = 255; // strict LabPBR 1.3: 255 = NO emission
-    }
-
-    writeRgbaPng(path.join(outBlockDir, `${setName}.png`), width, height, colorPng.data);
-    writeRgbaPng(path.join(outBlockDir, `${setName}_n.png`), width, height, outN);
-    writeRgbaPng(path.join(outBlockDir, `${setName}_s.png`), width, height, outS);
-
-    pbrSummary.push({
-      set: setName,
-      size: `${width}x${height}`,
-      flipGreen,
-      heightRange: [minH, maxH],
-      inputBitDepths: {
-        color: colorPng.bitDepth,
-        normal: normalPng.bitDepth,
-        height: heightPng.bitDepth
-      }
-    });
-  }
-
-  // 3. Cloned base diffuse textures + glossy/sentinel + emissive _s.png maps
   const sentinelFiles = [];
   const emissiveFiles = [];
 
-  // pillar (cloned from plastic.png) -> sentinel 250 (Mat 22)
-  const plastic = readDecoded(path.join(upstreamTexturesDir, "block", "plastic.png"));
-  writeRgbaPng(path.join(outBlockDir, "pillar.png"), plastic.width, plastic.height, plastic.data);
-  writeRgbaPng(
-    path.join(outBlockDir, "pillar_s.png"),
-    plastic.width,
-    plastic.height,
-    createUniformSpecular(plastic.width, plastic.height, 230, 120, 250, 255)
-  );
-  sentinelFiles.push("theback/block/pillar_s.png");
+  try {
+    fs.mkdirSync(outBlockDir, { recursive: true });
 
-  // red_metal_casing -> sentinel 251 (Mat 23)
-  const redMetal = readDecoded(path.join(upstreamTexturesDir, "block", "red_metal_casing.png"));
-  writeRgbaPng(
-    path.join(outBlockDir, "red_metal_casing_s.png"),
-    redMetal.width,
-    redMetal.height,
-    createUniformSpecular(redMetal.width, redMetal.height, 190, 235, 251, 255)
-  );
-  sentinelFiles.push("theback/block/red_metal_casing_s.png");
+    // 1. Copy all standard non-PBR textures (skipping block/pbr/ and textures/shaders/)
+    const copyStats = copyStandardTextures(upstreamTexturesDir, outThebackDir);
+    copiedCount = copyStats.copiedCount;
+    renamedDirt = copyStats.renamedDirt;
 
-  // window -> sentinel 252 (Mat 25)
-  const windowTex = readDecoded(path.join(upstreamTexturesDir, "block", "window.png"));
-  writeRgbaPng(
-    path.join(outBlockDir, "window_s.png"),
-    windowTex.width,
-    windowTex.height,
-    createUniformSpecular(windowTex.width, windowTex.height, 245, 100, 252, 255)
-  );
-  sentinelFiles.push("theback/block/window_s.png");
+    // 2. Pack all 10 PBR sets into strict 8-bit LabPBR 1.3 textures
+    for (const [setName, preset] of Object.entries(PBR_PRESETS)) {
+      if (preset.porosity >= 250) {
+        throw new Error(`PBR preset ${setName} porosity must be < 250 (got ${preset.porosity})`);
+      }
+      const setDir = path.join(upstreamTexturesDir, "block", "pbr", setName);
+      const colorPng = readDecoded(path.join(setDir, `${setName}_color.png`));
+      const normalPng = readDecoded(path.join(setDir, `${setName}_normal.png`));
+      const heightPng = readDecoded(path.join(setDir, `${setName}_height.png`));
 
-  // emergency_light_red (from emergency_light.png) -> sentinel 253 (Mat 19) + A=250 on lit lens
-  const emergencyRed = readDecoded(path.join(upstreamTexturesDir, "block", "emergency_light.png"));
-  writeRgbaPng(
-    path.join(outBlockDir, "emergency_light_red.png"),
-    emergencyRed.width,
-    emergencyRed.height,
-    emergencyRed.data
-  );
-  let emergencyRedLensCount = 0;
-  writeRgbaPng(
-    path.join(outBlockDir, "emergency_light_red_s.png"),
-    emergencyRed.width,
-    emergencyRed.height,
-    createMappedSpecular(emergencyRed, (r, _g, _b, a) => {
-      const isLens = a > 0 && r > 200;
-      if (isLens) emergencyRedLensCount++;
-      return isLens ? [230, 20, 253, 250] : [160, 235, 253, 255];
-    })
-  );
-  sentinelFiles.push("theback/block/emergency_light_red_s.png");
-  emissiveFiles.push({ file: "theback/block/emergency_light_red_s.png", emissivePixels: emergencyRedLensCount, emissiveAlpha: 250 });
+      if (
+        colorPng.width !== normalPng.width ||
+        colorPng.height !== normalPng.height ||
+        colorPng.width !== heightPng.width ||
+        colorPng.height !== heightPng.height
+      ) {
+        throw new Error(
+          `Dimension mismatch in PBR set ${setName}: ` +
+            `color=${colorPng.width}x${colorPng.height}, ` +
+            `normal=${normalPng.width}x${normalPng.height}, ` +
+            `height=${heightPng.width}x${heightPng.height}`
+        );
+      }
 
-  // emergency_light_white (preserve white lens RGB!) -> sentinel 253 (Mat 19) + A=250 on lit lens
-  const emergencyWhite = readDecoded(
-    path.join(upstreamTexturesDir, "block", "emergency_light_white.png")
-  );
-  writeRgbaPng(
-    path.join(outBlockDir, "emergency_light_white.png"),
-    emergencyWhite.width,
-    emergencyWhite.height,
-    emergencyWhite.data
-  );
-  let emergencyWhiteLensCount = 0;
-  writeRgbaPng(
-    path.join(outBlockDir, "emergency_light_white_s.png"),
-    emergencyWhite.width,
-    emergencyWhite.height,
-    createMappedSpecular(emergencyWhite, (r, _g, _b, a) => {
-      const isLens = a > 0 && r > 200;
-      if (isLens) emergencyWhiteLensCount++;
-      return isLens ? [230, 20, 253, 250] : [160, 235, 253, 255];
-    })
-  );
-  sentinelFiles.push("theback/block/emergency_light_white_s.png");
-  emissiveFiles.push({ file: "theback/block/emergency_light_white_s.png", emissivePixels: emergencyWhiteLensCount, emissiveAlpha: 250 });
+      const { width, height } = colorPng;
+      const flipGreen = overrides.has(setName) ? !globalFlip : globalFlip;
+      const outN = Buffer.allocUnsafe(width * height * 4);
+      const outS = Buffer.allocUnsafe(width * height * 4);
+      let minH = 255;
+      let maxH = 0;
 
-  // fluorescent_light_on -> B=0, A=250 on lit pixels
-  const fluor = readDecoded(path.join(upstreamTexturesDir, "block", "fluorescent_light.png"));
-  writeRgbaPng(
-    path.join(outBlockDir, "fluorescent_light_on.png"),
-    fluor.width,
-    fluor.height,
-    fluor.data
-  );
-  let fluorLitCount = 0;
-  writeRgbaPng(
-    path.join(outBlockDir, "fluorescent_light_on_s.png"),
-    fluor.width,
-    fluor.height,
-    createMappedSpecular(fluor, (r, g, b, a) => {
-      const isLit = a > 0 && r > 200 && g > 200 && b > 200;
-      if (isLit) fluorLitCount++;
-      return [200, 15, 0, isLit ? 250 : 255];
-    })
-  );
-  emissiveFiles.push({ file: "theback/block/fluorescent_light_on_s.png", emissivePixels: fluorLitCount, emissiveAlpha: 250 });
+      for (let i = 0; i < width * height * 4; i += 4) {
+        const nx = normalPng.data[i];
+        const ny = flipGreen ? 255 - normalPng.data[i + 1] : normalPng.data[i + 1];
+        const heightVal = Math.max(1, heightPng.data[i]);
+        if (heightVal < minH) minH = heightVal;
+        if (heightVal > maxH) maxH = heightVal;
 
-  // thin_fluorescent_light_on & tiny_fluorescent_light_on -> B=0, A=250 on opaque white pixels
-  const thinFluor = readDecoded(
-    path.join(upstreamTexturesDir, "block", "thin_fluorescent_light_texture.png")
-  );
-  for (const name of ["thin_fluorescent_light_on", "tiny_fluorescent_light_on"]) {
-    writeRgbaPng(path.join(outBlockDir, `${name}.png`), thinFluor.width, thinFluor.height, thinFluor.data);
-    let litCount = 0;
+        outN[i] = nx;
+        outN[i + 1] = ny;
+        outN[i + 2] = 255; // baked AO
+        outN[i + 3] = heightVal; // LabPBR 1.3 height in _n.a (>= 1)
+
+        outS[i] = preset.smoothness;
+        outS[i + 1] = preset.f0;
+        outS[i + 2] = preset.porosity; // strictly < 250
+        outS[i + 3] = 255; // strict LabPBR 1.3: 255 = NO emission
+      }
+
+      writeRgbaPng(path.join(outBlockDir, `${setName}.png`), width, height, colorPng.data);
+      writeRgbaPng(path.join(outBlockDir, `${setName}_n.png`), width, height, outN);
+      writeRgbaPng(path.join(outBlockDir, `${setName}_s.png`), width, height, outS);
+
+      pbrSummary.push({
+        set: setName,
+        size: `${width}x${height}`,
+        flipGreen,
+        heightRange: [minH, maxH],
+        inputBitDepths: {
+          color: colorPng.bitDepth,
+          normal: normalPng.bitDepth,
+          height: heightPng.bitDepth
+        }
+      });
+    }
+
+    // 3. Cloned base diffuse textures + glossy/sentinel + emissive _s.png maps
+
+    // pillar (cloned from plastic.png) -> sentinel 250 (Mat 22)
+    const plastic = readDecoded(path.join(upstreamTexturesDir, "block", "plastic.png"));
+    writeRgbaPng(path.join(outBlockDir, "pillar.png"), plastic.width, plastic.height, plastic.data);
     writeRgbaPng(
-      path.join(outBlockDir, `${name}_s.png`),
-      thinFluor.width,
-      thinFluor.height,
-      createMappedSpecular(thinFluor, (_r, _g, _b, a) => {
-        const isLit = a > 0;
-        if (isLit) litCount++;
+      path.join(outBlockDir, "pillar_s.png"),
+      plastic.width,
+      plastic.height,
+      createUniformSpecular(plastic.width, plastic.height, 230, 120, 250, 255)
+    );
+    sentinelFiles.push("theback/block/pillar_s.png");
+
+    // red_metal_casing -> sentinel 251 (Mat 23)
+    const redMetal = readDecoded(path.join(upstreamTexturesDir, "block", "red_metal_casing.png"));
+    writeRgbaPng(
+      path.join(outBlockDir, "red_metal_casing_s.png"),
+      redMetal.width,
+      redMetal.height,
+      createUniformSpecular(redMetal.width, redMetal.height, 190, 235, 251, 255)
+    );
+    sentinelFiles.push("theback/block/red_metal_casing_s.png");
+
+    // window -> sentinel 252 (Mat 25)
+    const windowTex = readDecoded(path.join(upstreamTexturesDir, "block", "window.png"));
+    writeRgbaPng(
+      path.join(outBlockDir, "window_s.png"),
+      windowTex.width,
+      windowTex.height,
+      createUniformSpecular(windowTex.width, windowTex.height, 245, 100, 252, 255)
+    );
+    sentinelFiles.push("theback/block/window_s.png");
+
+    // emergency_light_red (from emergency_light.png) -> sentinel 253 (Mat 19) + A=250 on lit lens
+    const emergencyRed = readDecoded(path.join(upstreamTexturesDir, "block", "emergency_light.png"));
+    writeRgbaPng(
+      path.join(outBlockDir, "emergency_light_red.png"),
+      emergencyRed.width,
+      emergencyRed.height,
+      emergencyRed.data
+    );
+    let emergencyRedLensCount = 0;
+    writeRgbaPng(
+      path.join(outBlockDir, "emergency_light_red_s.png"),
+      emergencyRed.width,
+      emergencyRed.height,
+      createMappedSpecular(emergencyRed, (r, _g, _b, a) => {
+        const isLens = a > 0 && r > 200;
+        if (isLens) emergencyRedLensCount++;
+        return isLens ? [230, 20, 253, 250] : [160, 235, 253, 255];
+      })
+    );
+    sentinelFiles.push("theback/block/emergency_light_red_s.png");
+    emissiveFiles.push({ file: "theback/block/emergency_light_red_s.png", emissivePixels: emergencyRedLensCount, emissiveAlpha: 250 });
+
+    // emergency_light_white (preserve white lens RGB!) -> sentinel 253 (Mat 19) + A=250 on lit lens
+    const emergencyWhite = readDecoded(
+      path.join(upstreamTexturesDir, "block", "emergency_light_white.png")
+    );
+    writeRgbaPng(
+      path.join(outBlockDir, "emergency_light_white.png"),
+      emergencyWhite.width,
+      emergencyWhite.height,
+      emergencyWhite.data
+    );
+    let emergencyWhiteLensCount = 0;
+    writeRgbaPng(
+      path.join(outBlockDir, "emergency_light_white_s.png"),
+      emergencyWhite.width,
+      emergencyWhite.height,
+      createMappedSpecular(emergencyWhite, (r, _g, _b, a) => {
+        const isLens = a > 0 && r > 200;
+        if (isLens) emergencyWhiteLensCount++;
+        return isLens ? [230, 20, 253, 250] : [160, 235, 253, 255];
+      })
+    );
+    sentinelFiles.push("theback/block/emergency_light_white_s.png");
+    emissiveFiles.push({ file: "theback/block/emergency_light_white_s.png", emissivePixels: emergencyWhiteLensCount, emissiveAlpha: 250 });
+
+    // fluorescent_light_on -> B=0, A=250 on lit pixels
+    const fluor = readDecoded(path.join(upstreamTexturesDir, "block", "fluorescent_light.png"));
+    writeRgbaPng(
+      path.join(outBlockDir, "fluorescent_light_on.png"),
+      fluor.width,
+      fluor.height,
+      fluor.data
+    );
+    let fluorLitCount = 0;
+    writeRgbaPng(
+      path.join(outBlockDir, "fluorescent_light_on_s.png"),
+      fluor.width,
+      fluor.height,
+      createMappedSpecular(fluor, (r, g, b, a) => {
+        const isLit = a > 0 && r > 200 && g > 200 && b > 200;
+        if (isLit) fluorLitCount++;
         return [200, 15, 0, isLit ? 250 : 255];
       })
     );
-    emissiveFiles.push({ file: `theback/block/${name}_s.png`, emissivePixels: litCount, emissiveAlpha: 250 });
-  }
+    emissiveFiles.push({ file: "theback/block/fluorescent_light_on_s.png", emissivePixels: fluorLitCount, emissiveAlpha: 250 });
 
-  // SkinWalker distorted head -> sentinel 254 (distorted_entity)
-  const skinHead = readDecoded(
-    path.join(upstreamTexturesDir, "entity", "skinwalker", "final_form_head_texture.png")
-  );
-  writeRgbaPng(
-    path.join(outEntityDir, "skinwalker", "final_form_head_texture_s.png"),
-    skinHead.width,
-    skinHead.height,
-    createUniformSpecular(skinHead.width, skinHead.height, 40, 10, 254, 255)
-  );
-  sentinelFiles.push("theback/entity/skinwalker/final_form_head_texture_s.png");
-
-  // Smiler eyes fullbright -> B=0, A=254 on visible pixels (a > 0), A=255 on transparent
-  for (const smiler of ["smiler", "smiler1", "smiler2"]) {
-    const src = readDecoded(path.join(upstreamTexturesDir, "entity", "smiler", `${smiler}.png`));
-    let emissiveCount = 0;
-    writeRgbaPng(
-      path.join(outEntityDir, "smiler", `${smiler}_s.png`),
-      src.width,
-      src.height,
-      createMappedSpecular(src, (_r, _g, _b, a) => {
-        const isVisible = a > 0;
-        if (isVisible) emissiveCount++;
-        return [0, 0, 0, isVisible ? 254 : 255];
-      })
+    // thin_fluorescent_light_on & tiny_fluorescent_light_on -> B=0, A=250 on opaque white pixels
+    const thinFluor = readDecoded(
+      path.join(upstreamTexturesDir, "block", "thin_fluorescent_light_texture.png")
     );
-    emissiveFiles.push({ file: `theback/entity/smiler/${smiler}_s.png`, emissivePixels: emissiveCount, emissiveAlpha: 254 });
-  }
+    for (const name of ["thin_fluorescent_light_on", "tiny_fluorescent_light_on"]) {
+      writeRgbaPng(path.join(outBlockDir, `${name}.png`), thinFluor.width, thinFluor.height, thinFluor.data);
+      let litCount = 0;
+      writeRgbaPng(
+        path.join(outBlockDir, `${name}_s.png`),
+        thinFluor.width,
+        thinFluor.height,
+        createMappedSpecular(thinFluor, (_r, _g, _b, a) => {
+          const isLit = a > 0;
+          if (isLit) litCount++;
+          return [200, 15, 0, isLit ? 250 : 255];
+        })
+      );
+      emissiveFiles.push({ file: `theback/block/${name}_s.png`, emissivePixels: litCount, emissiveAlpha: 250 });
+    }
 
-  // 4. Final guardrail check: zero raw *_color.png / *_normal.png / *_height.png files
-  const allOutputFiles = collectFilesRecursive(outputDir);
-  const forbidden = allOutputFiles.filter((rel) => /_(color|normal|height)\.png$/i.test(rel));
-  if (forbidden.length > 0) {
-    throw new Error(`Forbidden raw PBR files in output: ${forbidden.join(", ")}`);
+    // SkinWalker distorted head -> sentinel 254 (distorted_entity)
+    const skinHead = readDecoded(
+      path.join(upstreamTexturesDir, "entity", "skinwalker", "final_form_head_texture.png")
+    );
+    writeRgbaPng(
+      path.join(outEntityDir, "skinwalker", "final_form_head_texture_s.png"),
+      skinHead.width,
+      skinHead.height,
+      createUniformSpecular(skinHead.width, skinHead.height, 40, 10, 254, 255)
+    );
+    sentinelFiles.push("theback/entity/skinwalker/final_form_head_texture_s.png");
+
+    // Smiler eyes fullbright -> B=0, A=254 on visible pixels (a > 0), A=255 on transparent
+    for (const smiler of ["smiler", "smiler1", "smiler2"]) {
+      const src = readDecoded(path.join(upstreamTexturesDir, "entity", "smiler", `${smiler}.png`));
+      let emissiveCount = 0;
+      writeRgbaPng(
+        path.join(outEntityDir, "smiler", `${smiler}_s.png`),
+        src.width,
+        src.height,
+        createMappedSpecular(src, (_r, _g, _b, a) => {
+          const isVisible = a > 0;
+          if (isVisible) emissiveCount++;
+          return [0, 0, 0, isVisible ? 254 : 255];
+        })
+      );
+      emissiveFiles.push({ file: `theback/entity/smiler/${smiler}_s.png`, emissivePixels: emissiveCount, emissiveAlpha: 254 });
+    }
+
+    // 4. Final guardrail check: zero raw *_color.png / *_normal.png / *_height.png files
+    const allOutputFiles = collectFilesRecursive(stagingDir);
+    const forbidden = allOutputFiles.filter((rel) => /_(color|normal|height)\.png$/i.test(rel));
+    if (forbidden.length > 0) {
+      throw new Error(`Forbidden raw PBR files in output: ${forbidden.join(", ")}`);
+    }
+    totalOutputFiles = allOutputFiles.length;
+
+    // Atomically promote stagingDir -> outputDir with backup/rollback
+    const hadExisting = fs.existsSync(outputDir);
+    if (hadExisting) {
+      fs.renameSync(outputDir, backupDir);
+    }
+    try {
+      fs.renameSync(stagingDir, outputDir);
+    } catch (swapErr) {
+      if (hadExisting && fs.existsSync(backupDir) && !fs.existsSync(outputDir)) {
+        fs.renameSync(backupDir, outputDir);
+      }
+      throw swapErr;
+    }
+    if (hadExisting) {
+      fs.rmSync(backupDir, { recursive: true, force: true });
+    }
+  } catch (err) {
+    fs.rmSync(stagingDir, { recursive: true, force: true });
+    throw err;
   }
 
   return {
@@ -586,7 +624,7 @@ export function packPbr({
     pbrSets: pbrSummary,
     emissiveFiles,
     sentinelFiles,
-    totalOutputFiles: allOutputFiles.length
+    totalOutputFiles
   };
 }
 

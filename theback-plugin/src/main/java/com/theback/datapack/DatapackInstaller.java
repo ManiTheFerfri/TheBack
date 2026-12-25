@@ -16,12 +16,15 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.security.CodeSource;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.stream.Stream;
 
 /**
@@ -34,6 +37,10 @@ public final class DatapackInstaller {
     public static final String DATAPACK_FOLDER_NAME = "theback-datapack";
     public static final String SHA_MARKER_FILE = ".theback-sha256";
     public static final String RESOURCE_PREFIX = "datapack/";
+    static final String STAGING_FOLDER_NAME = "." + DATAPACK_FOLDER_NAME + ".staging";
+    static final String BACKUP_FOLDER_NAME = "." + DATAPACK_FOLDER_NAME + ".backup";
+
+    private static final Logger LOGGER = Logger.getLogger(DatapackInstaller.class.getName());
 
     private DatapackInstaller() {
     }
@@ -85,33 +92,50 @@ public final class DatapackInstaller {
         String expectedSha = computeSha256(entries);
         Files.createDirectories(worldDatapacksDir);
         Path targetDir = worldDatapacksDir.resolve(DATAPACK_FOLDER_NAME);
+        Path stagingDir = worldDatapacksDir.resolve(STAGING_FOLDER_NAME);
+        Path backupDir = worldDatapacksDir.resolve(BACKUP_FOLDER_NAME);
+
+        recoverPendingState(targetDir, stagingDir, backupDir);
 
         if (isUpToDate(targetDir, expectedSha)) {
             return false;
         }
 
-        long stamp = System.nanoTime();
-        Path tempDir = worldDatapacksDir.resolve("." + DATAPACK_FOLDER_NAME + ".tmp-" + stamp);
-        Path backupDir = worldDatapacksDir.resolve("." + DATAPACK_FOLDER_NAME + ".old-" + stamp);
+        if (Files.exists(stagingDir)) {
+            deleteRecursively(stagingDir);
+        }
 
+        boolean committed = false;
         try {
-            Files.createDirectories(tempDir);
+            Files.createDirectories(stagingDir);
             for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
-                Path destination = resolveSafe(tempDir, entry.getKey());
+                Path destination = resolveSafe(stagingDir, entry.getKey());
                 Path parent = destination.getParent();
                 if (parent != null) {
                     Files.createDirectories(parent);
                 }
                 Files.write(destination, entry.getValue());
             }
-            Files.writeString(tempDir.resolve(SHA_MARKER_FILE), expectedSha + "\n", StandardCharsets.UTF_8);
+            Files.writeString(stagingDir.resolve(SHA_MARKER_FILE), expectedSha + "\n", StandardCharsets.UTF_8);
 
-            replaceDirectory(targetDir, tempDir, backupDir);
+            replaceDirectory(targetDir, stagingDir, backupDir);
+            committed = true;
             return true;
         } finally {
-            if (Files.exists(tempDir)) {
-                deleteRecursively(tempDir);
+            if (!committed && Files.exists(stagingDir)) {
+                deleteBestEffort(stagingDir, "datapack staging directory");
             }
+        }
+    }
+
+    private static void recoverPendingState(Path targetDir, Path stagingDir, Path backupDir) throws IOException {
+        if (!Files.exists(targetDir) && Files.exists(backupDir)) {
+            moveDirectory(backupDir, targetDir);
+        } else if (Files.exists(targetDir) && Files.exists(backupDir)) {
+            deleteBestEffort(backupDir, "obsolete datapack backup directory");
+        }
+        if (Files.exists(stagingDir)) {
+            deleteBestEffort(stagingDir, "leftover datapack staging directory");
         }
     }
 
@@ -123,18 +147,38 @@ public final class DatapackInstaller {
         if (!Files.isRegularFile(marker)) {
             return false;
         }
-        String recordedSha = Files.readString(marker, StandardCharsets.UTF_8).trim();
-        if (!expectedSha.equals(recordedSha)) {
+        byte[] recordedBytes = Files.readAllBytes(marker);
+        byte[] expectedBytes = expectedSha.getBytes(StandardCharsets.US_ASCII);
+        if (!matchesTrimmedAscii(recordedBytes, expectedBytes)) {
             return false;
         }
         return expectedSha.equals(computeDirectorySha256(targetDir));
     }
 
-    private static void replaceDirectory(Path targetDir, Path tempDir, Path backupDir) throws IOException {
+    private static boolean matchesTrimmedAscii(byte[] raw, byte[] expected) {
+        int start = 0;
+        int end = raw.length;
+        while (start < end && isAsciiWhitespace(raw[start])) {
+            start++;
+        }
+        while (end > start && isAsciiWhitespace(raw[end - 1])) {
+            end--;
+        }
+        return Arrays.equals(raw, start, end, expected, 0, expected.length);
+    }
+
+    private static boolean isAsciiWhitespace(byte b) {
+        return b == ' ' || b == '\t' || b == '\r' || b == '\n';
+    }
+
+    private static void replaceDirectory(Path targetDir, Path stagingDir, Path backupDir) throws IOException {
         if (Files.exists(targetDir)) {
+            if (Files.exists(backupDir)) {
+                deleteRecursively(backupDir);
+            }
             moveDirectory(targetDir, backupDir);
             try {
-                moveDirectory(tempDir, targetDir);
+                moveDirectory(stagingDir, targetDir);
             } catch (IOException moveFailure) {
                 try {
                     moveDirectory(backupDir, targetDir);
@@ -143,9 +187,18 @@ public final class DatapackInstaller {
                 }
                 throw moveFailure;
             }
-            deleteRecursively(backupDir);
+            // Commit point reached: stagingDir has replaced targetDir. Cleanup failure must not fail the install.
+            deleteBestEffort(backupDir, "obsolete datapack backup directory");
         } else {
-            moveDirectory(tempDir, targetDir);
+            moveDirectory(stagingDir, targetDir);
+        }
+    }
+
+    private static void deleteBestEffort(Path dir, String description) {
+        try {
+            deleteRecursively(dir);
+        } catch (IOException e) {
+            LOGGER.log(Level.WARNING, "Failed to remove " + description + " at " + dir + "; will retry on next install", e);
         }
     }
 

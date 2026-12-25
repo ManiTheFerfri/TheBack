@@ -4,7 +4,9 @@
       "mood": {
         "block_search_extent": 8,
         "offset": 2.0,
-        "sound": "theback:silence",
+        "sound": {
+          "sound_id": "theback:silence"
+        },
         "tick_delay": 6000
       }
     },

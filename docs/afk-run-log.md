@@ -168,6 +168,18 @@
   - `pack-pbr.mjs` latent note: 1/2/4-bit Gray + `tRNS` sample scaling before comparison (no upstream asset uses that mode).
   - `resourcepack/generate.mjs` minor note: unreferenced upstream orphan `models/item/staircase.json` points to nonexistent `theback:block/staircase`.
   - `models/build-bbmodels.mjs`: added `"render-mode"` alongside `"render_mode"` for BetterModel `3.9.0`; `animators.effects` uses Blockbench `effect` (not BetterModel `script`) — sound triggers stay driven by Phase 5 Java code.
+- **PR #5 CodeRabbit Review (`6507223809`, `pass`, `17m56s`, 8 inline + minor/architecture notes — ALL addressed):**
+  - `5054742691` (Major): Switched all 6 biome JSONs from `"sound": "theback:silence"` to inline `{"sound_id": "theback:silence"}` (`SoundEvent.DIRECT_CODEC`); updated `DatapackSchemaTest`.
+  - `5054742727` + Minor L126 + Arch #1: Hardened `DatapackInstaller.java` with raw-byte `.theback-sha256` validation (invalid `0xFF` bytes treated as stale), deterministic `.theback-datapack.{staging,backup}` recovery before `isUpToDate`, and commit-vs-cleanup separation; added 4 regression tests (`DatapackSchemaTest` now `11/11`).
+  - `5054742696`: Reversed `up`/`down` UV endpoints (`[u2, v2, u1, v1]`) in `models/build-bbmodels.mjs` matching Blockbench v4.10.0 `bedrock.js:550-571`.
+  - `5054742702`: Converted Bedrock geometry & animation rotation keyframes to Blockbench native coordinates (`from=[-(ox+sx),oy,oz]`, `to=[-ox,oy+sy,oz+sz]`, pivot `[-px,py,pz]`, rot `[-rx,-ry,rz]`) and regenerated all 3 `.bbmodel` rigs + sources zip.
+  - `5054742704`: Added `up`/`down` caps on all 8 Legacy-safe `power_pole.json` prisms (`2520/2520` disc points covered).
+  - `5054742715`: `resourcepack/generate.mjs` `writeZip()` now aborts and rejects on any Archiver warning (including `ENOENT`).
+  - `5054742721`: Fixed `readRawSample()` in `resourcepack/pack-pbr.mjs` & `pbr.test.mjs` to compare unscaled grayscale `tRNS` samples before color scaling (synthetic 2-bit gray + `tRNS=1` test added).
+  - `5054742723`: `packPbr()` now writes to a sibling staging dir and swaps atomically with backup/rollback (cleaning staging on failure).
+  - Unverified Minor (`build-bettermodel-legacy.mjs`): Fail-closed throw on composite `model.models.length > 1` (single-child still supported).
+  - Verification after fixes: Node `38/38` pass (`0` fail), Gradle `13/13` pass (`0` fail), `TheBack-plugin-0.1.0.jar = 1,897,222 B (1.809 MB < 5 MB)`, Core RP zips `62.82 / 62.82 / 62.79 MB (<= 150 MB)`.
+  - Architecture note acknowledged: Core RP mutes `block.wood.step`/`block.copper.step` expecting Phase 4's `FootstepManager` replay — standalone packs are NOT released until Phase 8 after Phase 4 lands.
 
 ---
 

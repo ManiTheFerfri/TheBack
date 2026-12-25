@@ -256,7 +256,9 @@ class DatapackSchemaTest {
             Map<String, Object> mood = (Map<String, Object>) ambient.get("mood");
             assertEquals(new BigDecimal("8"), mood.get("block_search_extent"));
             assertEquals(0, new BigDecimal("2.0").compareTo((BigDecimal) mood.get("offset")));
-            assertEquals("theback:silence", mood.get("sound"));
+            Map<String, Object> moodSound = assertInstanceOf(Map.class, mood.get("sound"),
+                spec.id + " mood.sound must be an inline SoundEvent object, not a bare string");
+            assertEquals(Map.of("sound_id", "theback:silence"), moodSound);
             assertEquals(new BigDecimal("6000"), mood.get("tick_delay"));
         }
     }
@@ -342,6 +344,102 @@ class DatapackSchemaTest {
         assertTrue(DatapackInstaller.installFromDirectory(source, datapacksDir));
         assertFalse(Files.exists(installed.resolve("data/theback/dimension/extra.json")));
         assertEquals(initialSha, Files.readString(marker, StandardCharsets.UTF_8).trim());
+    }
+
+    @Test
+    void installerTreatsCorruptMarkerBytesAsStaleAndReinstalls(@TempDir Path tempDir) throws IOException {
+        Path source = datapackRoot();
+        Path datapacksDir = tempDir.resolve("world/datapacks");
+        Path installed = datapacksDir.resolve(DatapackInstaller.DATAPACK_FOLDER_NAME);
+        Path marker = installed.resolve(DatapackInstaller.SHA_MARKER_FILE);
+
+        assertTrue(DatapackInstaller.installFromDirectory(source, datapacksDir));
+        String expectedSha = Files.readString(marker, StandardCharsets.UTF_8).trim();
+
+        // Corrupt the marker with invalid UTF-8 bytes (0xFF).
+        Files.write(marker, new byte[]{(byte) 0xFF, (byte) 0xFF, (byte) 0xFE, '\n'});
+
+        assertTrue(DatapackInstaller.installFromDirectory(source, datapacksDir));
+        assertEquals(expectedSha, Files.readString(marker, StandardCharsets.UTF_8).trim());
+        assertArrayEquals(
+            Files.readAllBytes(source.resolve("pack.mcmeta")),
+            Files.readAllBytes(installed.resolve("pack.mcmeta"))
+        );
+    }
+
+    @Test
+    void installerRecoversMatchingBackupWithoutRewriteAndCleansLeftovers(@TempDir Path tempDir) throws IOException {
+        Path source = datapackRoot();
+        Path datapacksDir = tempDir.resolve("world/datapacks");
+        Path installed = datapacksDir.resolve(DatapackInstaller.DATAPACK_FOLDER_NAME);
+        Path marker = installed.resolve(DatapackInstaller.SHA_MARKER_FILE);
+        Path backupDir = datapacksDir.resolve(DatapackInstaller.BACKUP_FOLDER_NAME);
+        Path stagingDir = datapacksDir.resolve(DatapackInstaller.STAGING_FOLDER_NAME);
+
+        assertTrue(DatapackInstaller.installFromDirectory(source, datapacksDir));
+        FileTime preservedTime = FileTime.fromMillis(1_700_000_000_000L);
+        Files.setLastModifiedTime(marker, preservedTime);
+
+        // Simulate crash between moving target -> backup and staging -> target.
+        Files.move(installed, backupDir);
+        Files.createDirectories(stagingDir);
+        Files.writeString(stagingDir.resolve("partial.json"), "{}", StandardCharsets.UTF_8);
+
+        assertFalse(DatapackInstaller.installFromDirectory(source, datapacksDir));
+        assertTrue(Files.isDirectory(installed));
+        assertEquals(preservedTime, Files.getLastModifiedTime(marker));
+        assertFalse(Files.exists(backupDir));
+        assertFalse(Files.exists(stagingDir));
+    }
+
+    @Test
+    void installerRecoversStaleBackupThenUpdatesCleanly(@TempDir Path tempDir) throws IOException {
+        Path source = datapackRoot();
+        Path datapacksDir = tempDir.resolve("world/datapacks");
+        Path installed = datapacksDir.resolve(DatapackInstaller.DATAPACK_FOLDER_NAME);
+        Path marker = installed.resolve(DatapackInstaller.SHA_MARKER_FILE);
+        Path backupDir = datapacksDir.resolve(DatapackInstaller.BACKUP_FOLDER_NAME);
+        Path stagingDir = datapacksDir.resolve(DatapackInstaller.STAGING_FOLDER_NAME);
+
+        assertTrue(DatapackInstaller.installFromDirectory(source, datapacksDir));
+        String expectedSha = Files.readString(marker, StandardCharsets.UTF_8).trim();
+
+        // Simulate crash where backup holds a stale install.
+        Files.writeString(installed.resolve("old.json"), "{}", StandardCharsets.UTF_8);
+        Files.writeString(marker, "0".repeat(64) + "\n", StandardCharsets.UTF_8);
+        Files.move(installed, backupDir);
+        Files.createDirectories(stagingDir);
+        Files.writeString(stagingDir.resolve("partial.json"), "{}", StandardCharsets.UTF_8);
+
+        assertTrue(DatapackInstaller.installFromDirectory(source, datapacksDir));
+        assertTrue(Files.isDirectory(installed));
+        assertFalse(Files.exists(installed.resolve("old.json")));
+        assertEquals(expectedSha, Files.readString(marker, StandardCharsets.UTF_8).trim());
+        assertFalse(Files.exists(backupDir));
+        assertFalse(Files.exists(stagingDir));
+    }
+
+    @Test
+    void installerCleansStrandedBackupAndStagingWhenTargetIsUpToDate(@TempDir Path tempDir) throws IOException {
+        Path source = datapackRoot();
+        Path datapacksDir = tempDir.resolve("world/datapacks");
+        Path installed = datapacksDir.resolve(DatapackInstaller.DATAPACK_FOLDER_NAME);
+        Path marker = installed.resolve(DatapackInstaller.SHA_MARKER_FILE);
+        Path backupDir = datapacksDir.resolve(DatapackInstaller.BACKUP_FOLDER_NAME);
+        Path stagingDir = datapacksDir.resolve(DatapackInstaller.STAGING_FOLDER_NAME);
+
+        assertTrue(DatapackInstaller.installFromDirectory(source, datapacksDir));
+        FileTime markerTime = Files.getLastModifiedTime(marker);
+
+        Files.createDirectories(backupDir);
+        Files.writeString(backupDir.resolve("obsolete.json"), "{}", StandardCharsets.UTF_8);
+        Files.createDirectories(stagingDir);
+        Files.writeString(stagingDir.resolve("leftover.json"), "{}", StandardCharsets.UTF_8);
+
+        assertFalse(DatapackInstaller.installFromDirectory(source, datapacksDir));
+        assertEquals(markerTime, Files.getLastModifiedTime(marker));
+        assertFalse(Files.exists(backupDir));
+        assertFalse(Files.exists(stagingDir));
     }
 
     /**

@@ -163,19 +163,19 @@ function buildPowerPoleCylinderModel() {
   nsAngles.forEach((angle, idx) => {
     const u0 = +(idx * (16 / 8)).toFixed(3);
     const u1 = +((idx + 1) * (16 / 8)).toFixed(3);
+    const x0 = +(8 - halfChord).toFixed(4);
+    const x1 = +(8 + halfChord).toFixed(4);
+    const z0 = +(8 - apothem).toFixed(4);
+    const z1 = +(8 + apothem).toFixed(4);
     elements.push({
-      from: [+(8 - halfChord).toFixed(4), 0, +(8 - apothem).toFixed(4)],
-      to: [+(8 + halfChord).toFixed(4), 16, +(8 + apothem).toFixed(4)],
+      from: [x0, 0, z0],
+      to: [x1, 16, z1],
       rotation: { angle, axis: "y", origin: [8, 8, 8] },
       faces: {
         north: { uv: [u0, 0, u1, 16], texture: "#0" },
         south: { uv: [u0, 0, u1, 16], texture: "#0" },
-        ...(idx === 2
-          ? {
-              up: { uv: [0, 0, 4, 4], texture: "#0", cullface: "up" },
-              down: { uv: [0, 0, 4, 4], texture: "#0", cullface: "down" }
-            }
-          : {})
+        up: { uv: [x0, z0, x1, z1], texture: "#0", cullface: "up" },
+        down: { uv: [x0, z0, x1, z1], texture: "#0", cullface: "down" }
       }
     });
   });
@@ -184,13 +184,19 @@ function buildPowerPoleCylinderModel() {
   ewAngles.forEach((angle, idx) => {
     const u0 = +((idx + 5) * (16 / 8)).toFixed(3);
     const u1 = +((idx + 6) * (16 / 8)).toFixed(3);
+    const x0 = +(8 - apothem).toFixed(4);
+    const x1 = +(8 + apothem).toFixed(4);
+    const z0 = +(8 - halfChord).toFixed(4);
+    const z1 = +(8 + halfChord).toFixed(4);
     elements.push({
-      from: [+(8 - apothem).toFixed(4), 0, +(8 - halfChord).toFixed(4)],
-      to: [+(8 + apothem).toFixed(4), 16, +(8 + halfChord).toFixed(4)],
+      from: [x0, 0, z0],
+      to: [x1, 16, z1],
       rotation: { angle, axis: "y", origin: [8, 8, 8] },
       faces: {
         east: { uv: [u0, 0, u1, 16], texture: "#0" },
-        west: { uv: [u0, 0, u1, 16], texture: "#0" }
+        west: { uv: [u0, 0, u1, 16], texture: "#0" },
+        up: { uv: [x0, z0, x1, z1], texture: "#0", cullface: "up" },
+        down: { uv: [x0, z0, x1, z1], texture: "#0", cullface: "down" }
       }
     });
   });
@@ -710,14 +716,25 @@ function buildModels(manifest, commonBuffers) {
   }
 }
 
-function writeZip(outPath, bufferEntries, fileEntries) {
+export function writeZip(outPath, bufferEntries, fileEntries) {
   return new Promise((resolve, reject) => {
     const output = fs.createWriteStream(outPath);
     const archive = archiver("zip", { zlib: { level: 6 } });
+    let failed = false;
+    const fail = (err) => {
+      if (failed) return;
+      failed = true;
+      archive.abort();
+      output.destroy();
+      reject(err);
+    };
 
-    output.on("close", () => resolve(archive.pointer()));
-    output.on("error", reject);
-    archive.on("error", reject);
+    output.on("close", () => {
+      if (!failed) resolve(archive.pointer());
+    });
+    output.on("error", fail);
+    archive.on("error", fail);
+    archive.on("warning", fail);
     archive.pipe(output);
 
     for (const [name, buf] of [...bufferEntries.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -891,7 +908,9 @@ async function main() {
   );
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

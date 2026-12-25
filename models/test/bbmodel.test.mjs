@@ -222,6 +222,33 @@ test("skin_walker_disguise.bbmodel: v4.10, 13 bones, 12 cubes, baked 11.0s trans
 
   assertAllFaceUvsInBounds(model, "skin_walker_disguise");
   assertBakedTransitionAnimation(model, "skin_walker_disguise");
+
+  // Fix 1: up/down per-face UVs reversed; side faces remain [u1, v1, u2, v2]
+  const bodyEl = model.elements.find((e) => e.name === "body");
+  assert.ok(bodyEl, "missing body element");
+  assert.deepEqual(bodyEl.faces.up.uv, [28, 20, 20, 16], "body.up UV must be reversed");
+  assert.deepEqual(bodyEl.faces.down.uv, [36, 16, 28, 20], "body.down UV must be reversed");
+  assert.deepEqual(bodyEl.faces.north.uv, [20, 20, 28, 32], "body.north UV must remain [u1,v1,u2,v2]");
+  assert.deepEqual(bodyEl.faces.east.uv, [16, 20, 20, 32], "body.east UV must remain [u1,v1,u2,v2]");
+  assert.deepEqual(bodyEl.faces.south.uv, [32, 20, 40, 32], "body.south UV must remain [u1,v1,u2,v2]");
+  assert.deepEqual(bodyEl.faces.west.uv, [28, 20, 32, 32], "body.west UV must remain [u1,v1,u2,v2]");
+
+  // Fix 2: Blockbench native coordinates (negated X for bounds/pivots, negated X & Y for rotations)
+  const leftArmBone = bones.find((b) => b.node.name === "left_arm").node;
+  const leftArmEl = model.elements.find((e) => e.name === "left_arm");
+  assert.equal(leftArmBone.origin[0], -4.6875, "left_arm bone pivot X must be negated");
+  assert.equal(leftArmEl.origin[0], -4.6875, "left_arm cube pivot X must be negated");
+  assert.deepEqual([leftArmEl.from[0], leftArmEl.to[0]], [-7.5, -3.75], "left_arm X bounds must be [-7.5, -3.75]");
+
+  const transition = model.animations.find((a) => a.name === "transition");
+  const headAnim = Object.values(transition.animators).find((a) => a.type === "bone" && a.name === "head");
+  const kf05 = headAnim.keyframes.find((kf) => kf.channel === "rotation" && kf.time === 0.5);
+  assert.ok(kf05, "missing head rotation keyframe at t=0.5");
+  assert.deepEqual(
+    [Number(kf05.data_points[0].x), Number(kf05.data_points[0].y), Number(kf05.data_points[0].z)],
+    [11.70092, 19.3546, 32.00206],
+    "head.rotation keyframe at t=0.5 must negate X and Y while preserving Z"
+  );
 });
 
 test("walker.bbmodel: 52 bones, 47 cubes, ±90° leg rotations, fullbright eyes on walker.png", () => {
@@ -254,12 +281,12 @@ test("walker.bbmodel: 52 bones, 47 cubes, ±90° leg rotations, fullbright eyes 
     }
   }
 
-  // Exact ±90° local cube rotations + mirror + bone-vs-cube pivot preservation
+  // Exact ±90° local cube rotations (Blockbench native: even=-90, odd=+90) + mirror + bone-vs-cube pivot preservation
   const elementByUuid = new Map(model.elements.map((e) => [e.uuid, e]));
   for (let l = 1; l <= 6; l++) {
     const segCount = l <= 2 ? 5 : 6;
     const isEven = l % 2 === 0;
-    const expectedRotY = isEven ? 90 : -90;
+    const expectedRotY = isEven ? -90 : 90;
     for (let s = 1; s <= segCount; s++) {
       const segNode = boneByName.get(`segment${s}_leg${l}`);
       const ids = collectElementIds(segNode);
@@ -397,6 +424,45 @@ test("buildBetterModelLegacy converts synthetic 1.21.4+ BetterModel zip to 1.21.
     assert.ok(entries.has(outSentinelKey), "must preserve *_s.png sentinel texture");
     const decodedSentinel = PNG.sync.read(entries.get(outSentinelKey));
     assert.equal(decodedSentinel.data[2], 254, "SkinWalker head sentinel B=254 must pass through untouched");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("buildBetterModelLegacy fails closed on 2-child composite model.models", async () => {
+  const { buildBetterModelLegacy } = await import(
+    pathToFileURL(path.join(REPO_ROOT, "resourcepack", "build-bettermodel-legacy.mjs")).href
+  );
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "theback-bm-composite-"));
+  try {
+    const inputZip = path.join(tmpDir, "composite.zip");
+    const outputZip = path.join(tmpDir, "BetterModel-Legacy.zip");
+
+    await new Promise((resolve, reject) => {
+      const out = fs.createWriteStream(inputZip);
+      const zip = archiver("zip", { zlib: { level: 6 } });
+      out.on("close", resolve);
+      zip.on("error", reject);
+      zip.pipe(out);
+      zip.append(
+        JSON.stringify({
+          model: {
+            type: "minecraft:composite",
+            models: [
+              { type: "minecraft:model", model: "theback_models:model/part_a" },
+              { type: "minecraft:model", model: "theback_models:model/part_b" }
+            ]
+          }
+        }),
+        { name: "assets/theback_models/items/model/composite.json" }
+      );
+      zip.finalize();
+    });
+
+    await assert.rejects(
+      () => buildBetterModelLegacy({ inputZip, outputZip }),
+      /Unsupported composite BetterModel item definition with multiple models/
+    );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
