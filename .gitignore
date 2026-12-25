@@ -11,6 +11,7 @@
 # Local dev / test servers & toolchains
 /server/
 /run/
+/tools/fabric-parity-dumper/run/
 /.tools/
 **/node_modules/
 
