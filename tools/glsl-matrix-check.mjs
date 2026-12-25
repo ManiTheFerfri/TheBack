@@ -29,6 +29,10 @@ const OPTION_VALUES = new Map([
   ['VOLUMETRIC_LIGHT', ['0', '1']],
   ['LEVEL1_FOG', ['0', '1']],
   ['GRASS_SHELLS', ['8', '16', '32']],
+  ['BLOOM_FALLOFF_TUNE', ['0.0', '1.0']],
+  ['MOTION_BLUR_SAMPLES', ['0', '16', '25', '51']],
+  ['OPTIONAL_SCANLINES', ['0', '1']],
+  ['OPTIONAL_VIGNETTE', ['0', '1']],
 ]);
 
 function findGlslangValidator() {

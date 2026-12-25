@@ -1,9 +1,16 @@
 #include "/lib/common.glsl"
+#include "/lib/worldday_decode.glsl"
 
 uniform sampler2D gtexture;
 uniform sampler2D normals;
 uniform sampler2D specular;
 uniform sampler2D lightmap;
+uniform int worldDay;
+uniform int worldTime;
+uniform int entityId;
+uniform float fogStart;
+uniform float fogEnd;
+uniform vec3 fogColor;
 uniform vec4 entityColor;
 
 in vec2 vUV0;
@@ -14,6 +21,7 @@ in vec3 vNormalVS;
 in vec3 vTangentVS;
 flat in float vHasTangent;
 flat in float vTangentSign;
+in float vVertexDistance;
 
 /* RENDERTARGETS: 0,1,2,3,4,5 */
 layout(location = 0) out vec4 fragColortex0;
@@ -24,12 +32,22 @@ layout(location = 4) out vec4 fragColortex4;
 layout(location = 5) out vec4 fragColortex5;
 
 void main() {
-    vec4 tex = texture(gtexture, vUV0) * vColor;
+    vec4 albedo = texture(gtexture, vUV0);
     vec4 nSample = texture(normals, vUV0);
     vec4 specTex = texture(specular, vUV0);
     vec3 lmColor = texture(lightmap, vLmCoord).rgb;
-    if (tex.a < 0.001) {
+
+    bool isSkinWalkerHead = abs(specTex.b - 254.0 / 255.0) < 0.001;
+    if (isSkinWalkerHead) {
+        albedo.rgb += fract(sin(vVertexDistance) * 10000.0) / 20.0;
+    }
+    albedo *= vColor;
+    if (albedo.a < 0.001) {
         discard;
+    }
+    if (isSkinWalkerHead) {
+        float fogFactor = clamp((vVertexDistance - fogStart) / max(fogEnd - fogStart, 1e-4), 0.0, 1.0);
+        albedo.rgb = mix(albedo.rgb, fogColor, fogFactor);
     }
 
     vec3 N = safeNormalize(vNormalVS);
@@ -63,11 +81,22 @@ void main() {
     float matId = float(matIdInt) / 255.0;
 
     float packedLm = (vLightLevels.x * 16.0 + vLightLevels.y) / 255.0;
-    vec3 mixedRgb = mix(tex.rgb, entityColor.rgb, entityColor.a);
+    albedo.rgb = mix(albedo.rgb, entityColor.rgb, entityColor.a);
 
-    fragColortex0 = vec4(mixedRgb * lmColor, tex.a);
+    WorldDayState ws = decodeWorldDay(worldDay, worldTime);
+    if (entityId == 1001 && ws.overlayState == 6) {
+        float gt = getGameTime();
+        vec3 staticCol = vec3(
+            hash12(vUV0 * 260.235 + gt * 70.0),
+            hash12(vUV0 * 937.275 + gt * 70.0),
+            hash12(vUV0 * 33.352 + gt * 70.0)
+        );
+        albedo.rgb = mix(staticCol, albedo.rgb, ws.staticProgress);
+    }
+
+    fragColortex0 = vec4(albedo.rgb * lmColor, albedo.a);
     fragColortex1 = vec4(normalVS, smoothness);
-    fragColortex2 = vec4(mixedRgb, matId);
+    fragColortex2 = vec4(albedo.rgb, matId);
     fragColortex3 = vec4(f0, porosity, emissive, packedLm);
     fragColortex4 = vec4(0.0, 1.0, 0.0, 0.0);
     fragColortex5 = vec4(lmColor, 1.0);

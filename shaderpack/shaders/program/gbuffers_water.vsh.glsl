@@ -1,8 +1,14 @@
+#include "/lib/common.glsl"
+#include "/lib/worldday_decode.glsl"
+#include "/lib/warp.glsl"
+
 in vec3 vaPosition;
 in vec4 vaColor;
 in vec2 vaUV0;
 in ivec2 mc_Entity;
 
+uniform int worldDay;
+uniform int worldTime;
 uniform vec3 chunkOffset;
 uniform mat4 modelViewMatrix;
 uniform mat4 projectionMatrix;
@@ -16,6 +22,10 @@ void main() {
     vColor = vaColor;
     vBlockId = mc_Entity.x;
 
-    vec4 pos = vec4(vaPosition + chunkOffset, 1.0);
-    gl_Position = projectionMatrix * modelViewMatrix * pos;
+    vec3 playerPos = vaPosition + chunkOffset;
+    WorldDayState ws = decodeWorldDay(worldDay, worldTime);
+    if (shouldApplyLevel2Warp(ws)) {
+        playerPos = applyLevel2Warp(playerPos, ws.warpAngle);
+    }
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(playerPos, 1.0);
 }
