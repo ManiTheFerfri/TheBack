@@ -1,0 +1,9 @@
+* text=auto
+*.sh text eol=lf
+gradlew text eol=lf
+*.glsl text eol=lf
+*.vsh text eol=lf
+*.fsh text eol=lf
+*.csh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf

@@ -259,7 +259,7 @@ git commit --no-verify -m "feat: generate and validate 74-block carrier-manifest
 - Create: `resourcepack/test/pbr.test.mjs`
 
 **Interfaces:**
-- Consumes: `upstream/src/main/resources/assets/spb-revamped/textures/**`, `resourcepack/carrier-manifest.json`, `docs/phase-0-decisions.json` (`upstreamNormalHandedness`).
+- Consumes: `upstream/src/main/resources/assets/spb-revamped/textures/**`, `resourcepack/carrier-manifest.json`, `docs/phase-0-decisions.json` (`upstreamNormalHandedness`, `normalFlipOverrides`).
 - Produces: Packed texture output dir `resourcepack/build/textures/` containing base `<name>.png`, LabPBR `<name>_n.png` (height in **alpha**!), and LabPBR `<name>_s.png` (emissive in **alpha**, `255` = non-emissive!) for all 10 PBR sets + emissive light fixtures + glossy `ItemDisplay` props + all standard textures (stripping unused `*_color`/`*_normal`/`*_height` duplicates!).
 
 **Upstream References:** `upstream/src/main/resources/assets/spb-revamped/textures/block/pbr/**` (10 sets, 30 files), `SPBRevampedClient.java:181-192`, `project.md` §8.3.
@@ -270,6 +270,7 @@ Using `pngjs`, load generated textures from `resourcepack/build/textures/theback
 1. For all 10 PBR sets (`bricks`, `carpet`, `ceiling_tile`, `ceiling_tile_glitched`, `chain_fence`, `concrete`, `crate`, `floor_tiling`, `pavement`, `road`):
    - Assert `<set>.png`, `<set>_n.png`, `<set>_s.png` ALL exist with identical `(width, height)` AND **8-bit PNG output (`bitDepth === 8`)** even for 16-bit upstream inputs (`bricks_normal.png`, `pavement`, `road`)!
    - Assert `<set>_n.png` alpha channel has variance (`min < max`) for height-enabled sets (`bricks`, `chain_fence`, `concrete`, `crate`, `floor_tiling`, `pavement`, `road`) — proving height was packed into `_n.png` alpha!
+   - Assert per-set `normalFlipOverrides` green-channel polarity: with `upstreamNormalHandedness: "OPENGL_PLUS_Y"` and `normalFlipOverrides: ["floor_tiling"]`, assert `floor_tiling_n.png` green channel is flipped (`255 - ny`) relative to upstream `floor_tiling_normal.png` AND a non-overridden set (e.g., `bricks_n.png` / `concrete_n.png`) keeps its green channel unchanged (`ny`)!
    - Assert `<set>_s.png` alpha channel is **`255` everywhere** on non-emissive blocks (proving ZERO accidental glow!).
 2. For emissive textures (`fluorescent_light_on_s.png`, `thin_fluorescent_light_on_s.png`, `tiny_fluorescent_light_on_s.png`, `emergency_light_red_s.png`, `emergency_light_white_s.png`, AND `smiler*_s.png`):
    - Assert matching cloned base diffuse PNGs exist (`pillar.png`, `fluorescent_light_on.png`, `thin_fluorescent_light_on.png`, `tiny_fluorescent_light_on.png`, `emergency_light_red.png`, `emergency_light_white.png`) so Iris actually binds their `_s.png` companions!
@@ -287,6 +288,12 @@ Using `pngjs`, load generated textures from `resourcepack/build/textures/theback
 
 Exact LabPBR 1.3 pixel loop for each of the 10 PBR sets:
 ```javascript
+// Compute flipGreen per texture set (with upstreamNormalHandedness="OPENGL_PLUS_Y" and
+// normalFlipOverrides=["floor_tiling"], floor_tiling flips G while bricks/concrete/road/pavement/crate follow global OpenGL +Y):
+const overrides = new Set(decisions.normalFlipOverrides ?? []);
+const globalFlip = decisions.upstreamNormalHandedness === "DIRECTX_MINUS_Y";
+const flipGreen = overrides.has(setName) ? !globalFlip : globalFlip;
+
 // Exact LabPBR 1.3 packing:
 // _n.png: R = nx, G = (flipGreen ? 255 - ny : ny), B = 255 (baked AO), A = height (0..255, clamped >= 1 so height 0 is distinguishable from missing height / avoids degenerate zero-thickness POM)
 // _s.png: R = perceptualSmoothness, G = f0, B = porosity, A = 255 (NO emission)
@@ -331,7 +338,7 @@ git commit --no-verify -m "feat: add LabPBR 1.3 texture packer with verified nor
 **Task Review Checklist:**
 - [ ] Height is in **`_n.png` alpha** (NEVER `_s.png` alpha!).
 - [ ] Non-emissive `_s.png` alpha is **`255`** everywhere (NEVER `0`!).
-- [ ] `flipGreen` reads `upstreamNormalHandedness` from `docs/phase-0-decisions.json`.
+- [ ] `flipGreen` computes per-set polarity from `upstreamNormalHandedness` and `normalFlipOverrides` in `docs/phase-0-decisions.json` (verifying `floor_tiling` is flipped and non-overridden sets like `bricks`/`concrete` are unchanged).
 - [ ] `ceiling_tile` preserves `ceiling_tile_glitched` on its 4 side faces.
 - [ ] LabPBR `_s.b` porosity sentinels are stamped cleanly (`250/255` = `pillar`, `251/255` = `red_metal_casing`, `252/255` = `window`, `253/255` = `emergency_light_{red,white}`, `254/255` = SkinWalker `final_form_head_texture`), with all non-sentinel textures keeping `_s.b < 250`, and `smiler*_s.png` uses `_s.a = 254` emissive.
 
