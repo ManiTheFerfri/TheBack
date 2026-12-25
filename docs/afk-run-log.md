@@ -445,6 +445,51 @@
   - **Arch #1 (`worldDayCrossVersion`):** Added hot-reloadable `shader.world-day-cross-version` to `config.yml`, `TheBackConfig`, and `TheBackPlugin` (`onEnable()` + `reloadActiveConfig()` calling `setCrossVersionMode`), with unit tests in `CarrierRegistryTest`.
 - **Post-fix Verification Gate:** `node shaderpack/build-shaders.mjs` (`Cinema-GL43=3753593 B`, `Compat-GL41=3752986 B`), `node --test shaderpack/test/properties.test.mjs` (`6/6` pass), `pwsh -File tools/glsl-matrix-check.ps1` (`GLSL_MATRIX_PASS: 282 shader variants compiled with 0 errors, 0 warnings`), `LEGACY_COUNT=0`, `THEBACK_STAGE_COUNT=0`, `PREAMBLE_UNIFORM_COUNT=0`, `PREAMBLE_IN_COUNT=0`, `INCLUDED_VERSION_COUNT=0`, Gradle `test shadowJar verifyJarBudget` (`BUILD SUCCESSFUL in 31s`, jar `2.314 MB < 5 MB`).
 
+### Phase 6 (6A–6D) PR #10 Merged
+- **PR:** https://github.com/ManiTheFerfri/TheBack/pull/10 (`merge commit c3074b3`, fixes commit `61d3dae`)
+- **CodeRabbit Review:** Real review completed (`6510167514`, `2 Major` + `6 Minor` inline + `8` additional + `1` arch note); ALL findings addressed (with empirical pushback on `gbuffers_line` `iris_LineWidth` citing `iris-fabric-1.10.8+mc1.21.11.jar`), verified (`6/6` tests, `282` GLSL variants with stripped honest preamble, Gradle `BUILD SUCCESSFUL`), replied on all 8 inline threads + summary posted, merged cleanly.
+
+---
+
+## Phase 6 — Iris Cinema Shader Pack (`6E–6H` → PR #11)
+- **Branch:** `phase/6e-6h-shaders-effects-compat` (rebased cleanly onto `main` @ `c3074b3`)
+
+### Slice 6E — SSAO, 14-Tap Blur, Wet Puddles (`20×` HDR Boost) & Glossy/Entity SSR
+- **Status:** `DONE` (Stage 3 independent review `PASS` with `0 BLOCKER, 0 MAJOR, 5 MINOR`; 3 hardening fixes + explicit Core-profile declarations applied; live Iris check queued under `PENDING_HUMAN_VISUAL_QA`)
+- **Deliverables:** `deferred.{vsh,fsh}` + `program/deferred.{vsh,fsh}.glsl` (`SSAO_SAMPLES ∈ {0,10,16,25}`, 50-entry hemisphere kernel, `prevC4.gba` preservation, degenerate-safe TBN, `matId == 250` skip, NaN-safe checks), `lib/puddles.glsl` (`REFLECTIVITY=0.6`, `20.0×` HDR boost, exact 16 L324 `Y=1` centers, NaN-safe `!(clip.w > 1e-5)` / OOB checks), `composite1.{vsh,fsh}` + `program/composite1.{vsh,fsh}.glsl` (`PUDDLES ∈ {0,1}`, glossy `22/23/25/26` + LabPBR `ItemDisplay` SSR before puddles, L1 `Y=21` / L324 `Y=1` / L324 `Y=65` `depthtex1` gas-station exclusion, lens-only emergency boost), and normalized 14-tap `blurSsao` (`coeff = 1/14`) in `deferred1.fsh.glsl`.
+
+### Slice 6F — Volumetrics, Shell 3D Grass & SSBO Boid Birds
+- **Status:** `DONE` (Stage 3 independent review findings `MAJOR #2–#6`, `MINOR #7–#10` + explicit Core-profile declarations all fixed; live Iris check queued under `PENDING_HUMAN_VISUAL_QA`)
+- **Deliverables:** `lib/volumetrics.glsl` (`VOLUMETRIC_LIGHT`, `LEVEL1_FOG`, 4×4 Bayer `dither`, 151-tap Poolrooms sun shafts, 100-step L1 `Y=21.75` `super_noise` mist preserving emergency lenses, post-bloom helper `applyLevel324Cones` with all 9 exact apexes), `lib/grass_shells.glsl` (`GRASS_SHELLS ∈ {8,16,32}`, horizon-safe & 90m `tExit`-clamped march, `out float grassHitDist`, Bug #14a/b fixes, zero `.gsh`), `lib/birds.glsl` (`BirdBuffer` `2×4096×32 B` guarded under `THEBACK_COMPOSITE2_CSH`, finite `isValidBird`, GL41 `evalProceduralBirds` with ordered `1.0 - smoothstep`), `composite2.{csh,vsh,fsh}` + `program/composite2.{csh,vsh,fsh}.glsl` (non-sky GL43 birds with nearest `texelFetch` on `birdMaskSampler` gated on `birdDist < grassHitDist`, NaN-safe `!(clip.w > 1e-5)`, finite respawn hash), `applyDistanceFog` moved to `lib/common.glsl` (InfField white `-10..90` & L324 black `-10..90` + lightning bypass in `deferred1.fsh.glsl`), and default-combo inclusion in `tools/glsl-matrix-check.mjs`.
+- **Verification Gate (`6E + 6F`):** `node shaderpack/build-shaders.mjs` (`Cinema-GL43=3770532 B`, `Compat-GL41=3769675 B`), `node --test shaderpack/test/properties.test.mjs` (`6/6` pass), `pwsh -File tools/glsl-matrix-check.ps1` (`GLSL_MATRIX_PASS: 426 shader variants compiled with 0 errors, 0 warnings`), `LEGACY_COUNT=0`, `THEBACK_STAGE_COUNT=0`, `PREAMBLE_UNIFORM_COUNT=0`, `PREAMBLE_IN_COUNT=0`, `INCLUDED_VERSION_COUNT=0`.
+
+### Slice 6G — 5-Octave HDR Bloom, Diagonal CA, VHS Post, Warp, Glitch & Entity Effects
+- **Status:** `DONE` (Stage 3 independent review findings `3 MAJOR, 1 MINOR` fixed; live Iris check queued under `PENDING_HUMAN_VISUAL_QA`)
+- **Deliverables:** `lib/{bloom,vhs,glitch,warp}.glsl`, `composite{3..6}.vsh` (reusing `/program/final.vsh.glsl`), `composite{3..7}.fsh`, `composite7.vsh` + `program/composite{3..7}.fsh.glsl` & `program/composite7.vsh.glsl` (5-octave sum-thresholded bloom, 9-tap separable H/V blur with `25×` gain, diagonal CA `0.003 * |uv.x-0.5|`, pre-cone `overlayState == 1` & post-cone `overlayState == 3`, POST-BLOOM L324 9 gas-station cones in `composite6.fsh`, `1.4286×` barrel zoom via `vUV`, normalized 51-tap NDC motion blur skipping `handMask`, overlays `1..5`, clean YUV VHS with `OPTIONAL_SCANLINES`/`OPTIONAL_VIGNETTE` defaulting to `0`), unclamped glitch with div-by-zero guard in `final.fsh.glsl`, L2 Z-twist in `gbuffers_{terrain,water,entities}.vsh.glsl`, SkinWalker `_s.b == 254/255` vertex jitter/shimmer/fog & respawn `entityId == 1001 && overlayState == 6` `StaticTimer` in `gbuffers_entities.{vsh,fsh}.glsl`, and `BLOOM_FALLOFF_TUNE`/`MOTION_BLUR_SAMPLES`/`OPTIONAL_SCANLINES`/`OPTIONAL_VIGNETTE` in `tools/glsl-matrix-check.mjs`.
+- **Stage 3 Review Fixes (`0 BLOCKER, 3 MAJOR, 5 MINOR`):** Bypassed zoom/barrel/motion-blur/VHS/bloom/CA when `ws.levelId == 0 && ws.overlayState == 0` in `composite{6,7}`; changed `lib/vhs.glsl` clear from `overlayState == 1 || 3` to `== 3` so L324 post-bloom cones survive `blackScreen`; made `prevClip.w` check NaN-safe (`!(prevClip.w > 1e-5)`); skipped 51-tap motion blur for overlays `2..5`.
+- **Verification Gate:** `node shaderpack/build-shaders.mjs` (`Cinema-GL43=3780012 B`, `Compat-GL41=3779155 B`), `node --test shaderpack/test/properties.test.mjs` (`6/6` pass), `pwsh -File tools/glsl-matrix-check.ps1` (`GLSL_MATRIX_PASS: 474 shader variants compiled with 0 errors, 0 warnings`, `baseline+single-override`).
+
+### Slice 6H — `Compat-GL41` Hardening, Iris Profiles, Full Matrix & Visual QA Matrix
+- **Status:** `DONE` (Stage 3 independent review findings `3 MAJOR, 2 MINOR` fixed; all 51 live-client matrix cells honestly marked `PENDING_HUMAN_VISUAL_QA`)
+- **Deliverables:** `shaders.properties` (`profile.{CINEMA,HIGH,MEDIUM,PERFORMANCE}` + `screen = <profile> ...` matching shipped defaults so `Cinema-GL43` loads as `CINEMA`), `lib/shadows.glsl` (`getShadow1Tap` + NaN-safe `inShadowFrustum` guard on `samplePoolroomsShadow`/`getShadow1Tap`/`getShadow`), `program/deferred1.fsh.glsl` (Compat per-level tints with Poolrooms `max(skyContrib, blockContrib)` & `lmColor * 0.5` ambient floor + 1-tap L0 shadow), `shaderpack/build-shaders.mjs` (depth-tracked `stripGl43CinemaBlocks()` handling nested conditionals and block comments, `applyCompatMediumDefaults()`, `transformCompatProperties()` stripping `REVERSED_CULLING`/`voxelizeLightBlocks`/`shadow.culling = reversed`, `assertCompatClean()` with tightened `\bimage2D\b`/`\bstd430\b`/`\br32ui\b` checks), `tools/glsl-matrix-check.mjs` (validating all 4 profiles + edge toggles + Compat zip forbidden-token scan), `shaderpack/test/shader-zips.test.mjs`, and `docs/visual-qa-matrix.md` (`17 × 3 = 51` cells, all `PENDING_HUMAN_VISUAL_QA`).
+- **Verification Gate:** `node shaderpack/build-shaders.mjs` (`Cinema-GL43=3780610 B`, `Compat-GL41=3771967 B`), `node --test shaderpack/test/properties.test.mjs shaderpack/test/shader-zips.test.mjs` (`10/10` pass), `pwsh -File tools/glsl-matrix-check.ps1` (`GLSL_MATRIX_PASS: 526 shader variants compiled with 0 errors, 0 warnings`), `LEGACY_COUNT=0`, `THEBACK_STAGE_COUNT=0`, `PREAMBLE_UNIFORM_COUNT=0`, `PREAMBLE_IN_COUNT=0`, `INCLUDED_VERSION_COUNT=0`.
+
+### PR #11 CodeRabbit Review Fixes (`6510400511`)
+- **Review:** `0 BLOCKER, 0 MAJOR, 10 Minor` inline + `1 Trivial` arch note.
+- **Fixes Applied (all 10 inline + arch note):**
+  - `5057174556`: Added `L324_ALIGNED_ROAD` toggle (`[0 1]`, default `1`) matching `Level324ChunkGenerator` road modes in `lib/grass_shells.glsl`, `shaders.properties`, and `glsl-matrix-check.mjs`.
+  - `5057174560`: Skipped only PCF sampling outside shadow frustum in `getShadow(...)` while preserving shared directional attenuation and gamma conversion.
+  - `5057174563`: Moved `travDist > opaqueDepthDist || rayPos.y < 64.0` check ahead of cone/haze accumulation in `applyLevel324Cones`.
+  - `5057174567`: Changed puddle guard in `composite1.fsh.glsl` to `(!isEntity || matId == 22) && !(waterAlpha > 0.0) && !isEmissiveOrLens`.
+  - `5057174574`: Switched `birdMaskImg` to `r32ui` + inverted-distance `imageAtomicMax` in `composite2.csh.glsl` (`usampler2D birdMaskSampler` in `composite2.fsh.glsl`) for deterministic nearest-bird arbitration.
+  - `5057174577`: Composited `colortex7` foreground translucency/weather over grass hits (`grassHitDist < opaqueDist - 1e-4`) in `composite2.fsh.glsl`.
+  - `5057174581`: Passed `grassHitDist` into `evalProceduralBirds` (`Compat-GL41`) and gated `minBirdDist < grassHitDist`.
+  - `5057174584`: Applied InfField white / L324 black distance fog (at `1000.0`, skipping L324 on lightning) to `matId == 250` passthrough pixels in `deferred1.fsh.glsl`.
+  - `5057174587`: Kept `vPlayerPos`/`vWorldPos` unwarped in `gbuffers_terrain.vsh.glsl` and applied `applyLevel2Warp` only to `projPlayerPos` for `gl_Position`.
+  - `5057174591`: Set `VOLUMETRIC_LIGHT=0` in `profile.PERFORMANCE`.
+  - Arch note: Added `EXTRA_COMBOS` (`POM_STEPS=32, CRATE_FALLBACK=1`) in `tools/glsl-matrix-check.mjs`.
+- **Post-fix Verification Gate:** `node shaderpack/build-shaders.mjs` (`Cinema-GL43=3780965 B`, `Compat-GL41=3772262 B`), `node --test shaderpack/test/properties.test.mjs shaderpack/test/shader-zips.test.mjs` (`10/10` pass), `pwsh -File tools/glsl-matrix-check.ps1` (`GLSL_MATRIX_PASS: 542 shader variants compiled with 0 errors, 0 warnings`), `LEGACY_COUNT=0`, `THEBACK_STAGE_COUNT=0`, `PREAMBLE_UNIFORM_COUNT=0`, `PREAMBLE_IN_COUNT=0`, `INCLUDED_VERSION_COUNT=0`.
+
 ---
 
 ---
@@ -452,6 +497,12 @@
 ## Pending Human Visual QA Ledger
 
 *(Consolidated checklist of every verification step requiring a live GUI Minecraft / Iris client.)*
+
+### Phase 6G — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
+- [ ] **Bloom, VHS, warp, glitch, SkinWalker head & respawn static:** Verify Overworld stays 100% clean (zero bloom/CA/barrel/grain), 5-octave bloom on L0/L2/emergency lights, post-bloom L324 9 gas-station cones (incl. over `overlayState == 1` black screen), `1.4286×` barrel zoom + 51-tap motion blur skipping hand, overlays `1..5` (`you_cant_escape`, `creepy_face1/2`), L2 Z-twist warp, L324 green-wool glitch (`4.0`), SkinWalker `_s.b == 254/255` head distortion/shimmer, and respawn `overlayState == 6` player `StaticTimer`.
+
+### Phase 6E & 6F — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
+- [ ] **SSAO, puddles, glossy SSR, volumetrics, shell grass & birds:** Verify L1 `Y=21` & L324 `Y=1`/`65` wet puddles (`20×` HDR reflections, dry gas-station interior `x∈(33,56), z∈(0,27)`), glossy `Mat 22/23/25/26` & LabPBR `ItemDisplay` SSR, Poolrooms 151-step sun shafts, L1 `Y=21.75` mist (un-fogged emergency lenses), InfField green & L324 rust 3D shell grass (no horizon seam), GL43 SSBO boid birds in front of distant terrain/poles without dark halos, GL41 procedural sky birds, and L324 lightning fog bypass.
 
 ### Phase 6D — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
 - [ ] **Poolrooms shadowmap, 6-phase sky & `composite0` water:** Verify `/level poolrooms` + 4× `/backroomsevent sunset` (`0.0 → 0.25 → 0.5 → 0.75 → 0.0`), checking smooth sky/clouds/sun/stars, L0 ceiling clip not clipping Poolrooms `Y >= 25`, cyan sunset water glow, 175-step SSR, zero `NaN` sparkles, shadow-masked triplanar caustics, `Mat 18` dry-pixel SSR, non-water translucency blending after `waterOverlay`, L324 `0.2×` dark water, and that vanilla `gbuffers_skytextured` sun/moon/stars quads do not bleed over the procedural Poolrooms sky.

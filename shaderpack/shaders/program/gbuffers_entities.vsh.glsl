@@ -1,4 +1,6 @@
 #include "/lib/common.glsl"
+#include "/lib/worldday_decode.glsl"
+#include "/lib/warp.glsl"
 
 in vec3 vaPosition;
 in vec4 vaColor;
@@ -7,6 +9,10 @@ in ivec2 vaUV2;
 in vec3 vaNormal;
 in vec4 at_tangent;
 
+uniform int worldDay;
+uniform int worldTime;
+uniform sampler2D specular;
+uniform mat4 gbufferProjection;
 uniform mat3 normalMatrix;
 uniform mat4 modelViewMatrix;
 uniform mat4 projectionMatrix;
@@ -20,6 +26,7 @@ out vec3 vNormalVS;
 out vec3 vTangentVS;
 flat out float vHasTangent;
 flat out float vTangentSign;
+out float vVertexDistance;
 
 void main() {
     vUV0 = (textureMatrix * vec4(vaUV0, 0.0, 1.0)).xy;
@@ -45,5 +52,21 @@ void main() {
     vNormalVS = N;
     vTangentVS = T;
 
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(vaPosition, 1.0);
+    vec3 localPos = vaPosition;
+    float specB = textureLod(specular, vUV0, 0.0).b;
+    if (abs(specB - 254.0 / 255.0) < 0.001) {
+        localPos += (fract(sin(vaPosition.x) * 100000.0) / 3.0) - 0.2;
+    }
+
+    vec4 viewPos = modelViewMatrix * vec4(localPos, 1.0);
+    vVertexDistance = length(viewPos.xyz);
+
+    WorldDayState ws = decodeWorldDay(worldDay, worldTime);
+    if (shouldApplyLevel2Warp(ws)) {
+        vec3 playerPos = (gbufferModelViewInverse * viewPos).xyz;
+        playerPos = applyLevel2Warp(playerPos, ws.warpAngle);
+        gl_Position = gbufferProjection * (gbufferModelView * vec4(playerPos, 1.0));
+    } else {
+        gl_Position = projectionMatrix * viewPos;
+    }
 }

@@ -1,4 +1,6 @@
 #include "/lib/common.glsl"
+#include "/lib/worldday_decode.glsl"
+#include "/lib/warp.glsl"
 
 in vec3 vaPosition;
 in vec4 vaColor;
@@ -9,6 +11,8 @@ in vec4 at_tangent;
 in vec2 mc_midTexCoord;
 in ivec2 mc_Entity;
 
+uniform int worldDay;
+uniform int worldTime;
 uniform vec3 chunkOffset;
 uniform mat3 normalMatrix;
 uniform mat4 modelViewMatrix;
@@ -44,6 +48,12 @@ void main() {
     vWorldPos = playerPos + cameraPosition;
     vWorldNormal = safeNormalize(vaNormal);
 
+    vec3 projPlayerPos = playerPos;
+    WorldDayState ws = decodeWorldDay(worldDay, worldTime);
+    if (shouldApplyLevel2Warp(ws)) {
+        projPlayerPos = applyLevel2Warp(playerPos, ws.warpAngle);
+    }
+
     vec3 N = safeNormalize(normalMatrix * vaNormal);
     vec3 rawT = normalMatrix * at_tangent.xyz;
     vec3 orthoT = rawT - N * dot(N, rawT);
@@ -63,5 +73,5 @@ void main() {
     vTangentVS = T;
     vBlockId = mc_Entity.x;
 
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(playerPos, 1.0);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(projPlayerPos, 1.0);
 }

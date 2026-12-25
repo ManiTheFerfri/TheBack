@@ -92,7 +92,7 @@ test('shaders.properties satisfies Iris GL43 contracts, resource limits, and cre
   );
   assert.equal(
     props.get('image.birdMaskImg'),
-    'birdMaskSampler RED r8 unsigned_byte true true 0.5 0.5'
+    'birdMaskSampler RED_INTEGER r32ui unsigned_int true true 0.5 0.5'
   );
   const imageKeys = [...props.keys()].filter((k) => k.startsWith('image.'));
   assert.equal(imageKeys.length, 2);
