@@ -1,0 +1,34 @@
+{
+  "paper": {
+    "version": "1.21.11",
+    "build": 133,
+    "channel": "STABLE",
+    "commit": "55000b1",
+    "filename": "paper-1.21.11-133.jar",
+    "url": "https://fill-data.papermc.io/v1/objects/2b1e11c038d4ea44d7932c3bbd00c41b120f7e5b7824dd008fdc4dd18e5e8db1/paper-1.21.11-133.jar",
+    "sha256": "2b1e11c038d4ea44d7932c3bbd00c41b120f7e5b7824dd008fdc4dd18e5e8db1",
+    "sizeBytes": 54844192
+  },
+  "betterModel": {
+    "version": "3.9.0",
+    "projectId": "4h8rX3rt",
+    "versionId": "FdCNwdpK",
+    "filename": "bettermodel-3.9.0-paper.jar",
+    "url": "https://cdn.modrinth.com/data/4h8rX3rt/versions/FdCNwdpK/bettermodel-3.9.0-paper.jar",
+    "sha256": "d562d9636364a42447060acfe44de8fab47b158f072fcce6b0a4c8da47b7bc92",
+    "sha512": "bd3dcf030e28267408674f3cf02a31f3fc2171f4b7f4c2d1f22cd6ac64430bbbfedce650f5699d5bab8446ae052268cbb31a071eefa7a254cffe90788115840b",
+    "sizeBytes": 3260022
+  },
+  "betterModelPaperLibraries": {
+    "mavenCentralMirror": "https://repo1.maven.org/maven2",
+    "note": "BetterModelLoader hardcodes https://maven-central.storage-download.googleapis.com/maven2 (returned 403 Forbidden in this environment). Pre-seed these 6 paper-library artifacts from mavenCentralMirror in provision-exporter-server.{ps1,sh}.",
+    "artifacts": [
+      "io.github.toxicity188.gaml:gaml:1.0.0",
+      "org.semver4j:semver4j:6.2.0",
+      "io.github.toxicity188:java-mesh:0.0.2",
+      "com.github.ben-manes.caffeine:caffeine:3.3.1",
+      "io.github.toxicity188:playermodel:2.0.0",
+      "io.github.toxicity188:modrinth-update-checker:1.1.0"
+    ]
+  }
+}

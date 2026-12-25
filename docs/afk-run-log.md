@@ -39,8 +39,120 @@
   - Kept pre-installed `.tools/glslangValidator.exe` (`11:16.7.0`) untouched instead of re-downloading.
   - Added `.gitattributes` to prevent `core.autocrlf=true` on Windows from converting `*.sh`/GLSL files to CRLF.
 
+### Phase 0 — Task 0.2: Spike 1 — Paper `1.21.11` (Java `25.0.2`), Datapack Codec, Light, `NoteBlockCarrierGuard`, `step-sound-mute-map.json`
+- **Timestamp:** `2026-12-25T13:23+03:30`
+- **Status:** `DONE` (headless proofs complete; live Iris/ViaBackwards GUI checks queued under `PENDING_HUMAN_VISUAL_QA`)
+- **Commit SHA:** Pending Phase 0 Task 0.5 lock commit (`docs/step-sound-mute-map.json` staged at end of Phase 0)
+- **Files Created:** `docs/step-sound-mute-map.json` (`1,166` block entries, `0` nulls, `0` NMS/Bukkit mismatches); throwaway server under gitignored `run/spike1/`
+- **Pinned Server Artifact:** Paper `1.21.11` build `133` (`STABLE`, commit `55000b1`), `paper-1.21.11-133.jar`, `54844192` bytes, SHA-256 `2b1e11c038d4ea44d7932c3bbd00c41b120f7e5b7824dd008fdc4dd18e5e8db1`
+- **Verification Commands & Real Output:**
+  - `java -Xmx2G -jar paper-1.21.11.jar --nogui` (Run 2 `latest.log`, zero datapack/codec/ASM/plugin errors):
+    - `SPIKE1_WORLDGEN`: `foundByKey=true, foundByName=true, worldName=world_theback_level0, worldKey=theback:level0, generatorClass=io.theback.spike1.Spike1Plugin$Spike1ChunkGenerator, y19=GOLD_BLOCK, y25=GLASS, skyLightAt0_21_0=0, ok=true`
+    - `SPIKE1_DAT_SCHEMA`: `DATA_VERSION=4671`
+    - `SPIKE1_LIGHT`: `LIGHT_API_RESULT_T2=12,0 (interior=12,0)`, `LIGHT_API_RESULT=12,0 (interior=12,0)`, `API_SET_BLOCK_DATA PASSED` (settled by T+1 on ON and T+1 on OFF)
+    - `SPIKE1_TIMELOCK`: `advanceTime=false, legacyDoDaylight=false, afterReset=0, afterSetTime=0, afterSetFullTime=0, cancelledSkips=2, SPIKE1_TIMELOCK_OK=true`
+    - `SPIKE1_NOTEBLOCK`: `testA(ok=true,inst=WITHER_SKELETON,cancelled=1,powered=false,triggered=1) testB(ok=true,inst=CREEPER,cancelled=0,powered=true,passed=2) testC(ok=true,inMapBeforeUnpower=true,inMapAfterUnpower=false,instAfterSkullRemove=BASS_DRUM,instAfterUpdate=BASS_DRUM,evictedByPlace=true,interactCancelled=true,evictedByInteract=true) SPIKE1_NOTEBLOCK_OK=true`
+    - `SPIKE1_STEP_SOUNDS`: `totalBlocks=1166, distinctStepEvents=110, nullEntries=0, nmsBukkitMismatches=0`
+  - Node validation vs vanilla `1.21.11` `sounds.json` (ModrinthApp index `29.json`, object `12\123370fbb15bf1e85cf5038b3e8ca719ad391dfb`, `1,837` keys):
+    - Exact `block.*.step` keys in `sounds.json`: **`109`** (replaces provisional `136`!)
+    - Distinct values in `docs/step-sound-mute-map.json`: **`110`** (`109` `block.*.step` + `minecraft:intentionally_empty` ×4: `bubble_column`, `cactus_flower`, `lava`, `water`)
+    - Missing values in `sounds.json`: `0`; missing `block.*.step` keys in map: `0`; `entity.horse.step_wood` excluded.
+    - Mute/replay set `{minecraft:block.wood.step, minecraft:block.copper.step}` covers `210` wood + `80` copper = `290` blocks.
+    - Found `4` extra `1.21.11` non-muted wood/shelf/hanging-sign step events beyond the plan's 21: `block.shelf.step` (12), `block.bamboo_wood_hanging_sign.step` (2), `block.cherry_wood_hanging_sign.step` (2), `block.nether_wood_hanging_sign.step` (4).
+  - `javap` evidence on Paper `1.21.11-133`:
+    - `LivingEntity.TAG_EQUIPMENT = "equipment"` → `playerEquipmentSchema = "EQUIPMENT_TAG"`
+    - `CraftEntity` uses exact literal `"BukkitValues"`
+    - `ClientboundSetTimePacket(long gameTime, long dayTime, boolean tickDayTime)` + `CraftPlayer#setPlayerTime` confirms exact `day * 24000L + 6000L` with `world.setFullTime(0)`
+    - `GameRules.ADVANCE_TIME` is canonical (`GameRule.DO_DAYLIGHT_CYCLE` deprecated for removal)
+    - `SoundEvent#location()` returns `net.minecraft.resources.Identifier`
+- **Stage 3 Review:** `PASS (with recorded caveats)`:
+  - Paper `1.21.11-133` **accepts** top-level `load: STARTUP` in `paper-plugin.yml` and binds `bukkit.yml` `worlds.world_theback_level0.generator` natively (correcting plan text note).
+  - Cold Run 1 saw `LIGHT_API_RESULT=12,12` and NMS `runLightUpdates()` threw `UnsupportedOperationException("Ran automatically on a different thread!")` because Paper `1.21.11` runs async Moonrise/Starlight (`ThreadedLevelLightEngine`). Run 1 log was overwritten by Run 2 (`latest.log`); archive caveat recorded.
+  - `NoteBlockCarrierGuard` Spike 1 headless test gaps to close in Phase 2 unit/live tests: (1) `MONITOR, ignoreCancelled=true` non-cancelling tune; (2) real event-bus dispatch with non-null player; (3) tune-away-while-powered 1-tick sync; (4) stale-latch retune cycle; (5) belt-and-suspenders `setPowered(false)` in physics/place; (6) `ChunkUnloadEvent` cleanup; (7) skull placement above already-powered `note_block[note=1]`.
+- **Alternative Methods & Decisions:**
+  - `paperTarget = "1.21.11"` (`provisional_afk_choice` per `project.md` §1.2 safe fallback so `1.21.11` Iris clients stay native with zero ViaBackwards risk). Paper `26.4` + ViaBackwards `1.21.11` Iris check queued under `PENDING_HUMAN_VISUAL_QA`.
+  - `worldDayCrossVersion = "NATIVE_WORLDDAY"` (verified via `javap`; live ViaVersion/client check queued under `PENDING_HUMAN_VISUAL_QA`).
+  - `enclosed_type.json` uses `1.21.11` `DimensionType` schema (NO `default_clock`, `has_fixed_time: false`, `timelines: []`, `monster_spawn_light_level` `0..7` matching vanilla jar, biome `fog_color`/`sky_color`/`water_fog_color` under `attributes`).
+
+### Phase 0 — Task 0.3: Spike 2 — Iris `1.10.8+mc1.21.11` Bytecode Audit & Core-Profile GL43/GL41 Proof Packs
+- **Timestamp:** `2026-12-25T13:26+03:30`
+- **Status:** `DONE` (bytecode audit + headless `glslangValidator` proof complete; live Iris `1.21.11` render/reload tests queued under `PENDING_HUMAN_VISUAL_QA`)
+- **Commit SHA:** N/A (throwaway packs under gitignored `run/spike2/`)
+- **Verification Commands & Real Output:**
+  - `javap -c -p` audit of `iris-fabric-1.10.8+mc1.21.11.jar`:
+    - `customTexture.<name> = textures/<file>.png` populates global `irisCustomTextures` across all stages → locks `irisCustomTextureMode = "CUSTOM_TEXTURE_GLOBAL"`.
+    - `image.voxelImg = voxelSampler RED_INTEGER r32ui unsigned_int true false 128 64 128` parses validly (case-insensitive enums; hard cap 16 images; single-space split!).
+    - `bufferObject.0 = 16384` parses validly (hard cap index <= 12; `EmitterBuffer` std430 size = `4112 B`).
+    - `shadow.culling = reversed` maps to `ShadowCullState.SAFE_ZONE`; `voxelizeLightBlocks`, `oldHandLight`, `oldLighting`, `separateAo`, and all 6 `iris.features.required` flags verified verbatim.
+    - `dimension.properties` `"*"` strictly selects the base folder (NOT a wildcard); unmapped dimensions fall back to root `/`.
+    - `const ivec3 workGroups = ivec3(1, 1, 1);` strictly overrides screen-sized dispatch for `begin.csh`/`shadowcomp.csh`.
+    - `ProgramSet.locateDirectives()` scans `.fsh` sources ONLY (declaring `voxelDistance`/`shadowDistance` in `shadow.fsh` and `colortex0Format` in `final.fsh` matches bytecode).
+    - `enableDebugOptions` verified in `net.irisshaders.iris.config.IrisConfig`.
+  - `node run/spike2/check-spike2.mjs` → exit `0`: `SPIKE2_CHECK_PASS: 24/24 shaders passed, 0 error(s), 0 warning(s), EmitterBuffer=4112B/16384B`
+- **Stage 3 Review:** `PASS` (zero blocking defects; `check-spike2.mjs` fails closed on errors/warnings; GL41 verified free of `.csh`, `bufferObject`, `image.`, `SSBO`/`CUSTOM_IMAGES`/`COMPUTE_SHADERS`, and `#version 430`; zero legacy `gl_*` tokens).
+- **Issues & Notes Carried Forward to Phase 6:**
+  - Single-space splitting in Iris `ShaderProperties` (never double/trailing spaces in `image.*`/`bufferObject.*`/`customTexture.*`).
+  - Verify `SodiumTransformer.replaceMCEntity` (`in uint mc_Entity;` vs `in vec4 mc_Entity;` / `mc_Entity.x`) in `patched_shaders/` during live Iris `enableDebugOptions=true` testing.
+  - Verify `Iris.getCurrentDimension()` does not remap `theback:level0` (`enclosed_type.json`) to `OVERWORLD` or `END`.
+
+### Phase 0 — Task 0.4: Spike 3 — Upstream Normal Handedness & BetterModel `3.9.0` (Java `25.0.2`)
+- **Timestamp:** `2026-12-25T13:37+03:30`
+- **Status:** `DONE_WITH_WORKAROUND` (mixed upstream normal handedness discovered; handing back to planner for Task 0.5 decision lock & Phase 1 `pack-pbr.mjs` per-set G-flip rule)
+- **Commit SHA:** Pending Phase 0 Task 0.5 lock commit (`tools/check-normal-handedness.mjs` staged at end of Phase 0)
+- **Files Created:** `tools/check-normal-handedness.mjs` (pure Node 24, 8/16-bit PNG decoder, all 5 filter types, zero npm deps); throwaway server under gitignored `run/spike3/`
+- **Pinned BetterModel Artifact:** `bettermodel-3.9.0-paper.jar` (`version_type: release`, Modrinth `4h8rX3rt` / `FdCNwdpK`), `3260022` bytes, SHA-256 `d562d9636364a42447060acfe44de8fab47b158f072fcce6b0a4c8da47b7bc92`, URL `https://cdn.modrinth.com/data/4h8rX3rt/versions/FdCNwdpK/bettermodel-3.9.0-paper.jar`
+- **Verification Commands & Real Output:**
+  - `node tools/check-normal-handedness.mjs` → exit `1` (correctly failed closed on mixed signs!):
+    - `bricks` (16b-Gray/16b-RGBA): `rX=-0.7445`, `rY=+0.761780` → **`OPENGL_PLUS_Y`**
+    - `concrete` (8b-RGBA/8b-RGBA): `rX=-0.7308`, `rY=+0.753572` → **`OPENGL_PLUS_Y`**
+    - `road` (16b-Gray/16b-RGBA): `rX=-0.7026`, `rY=+0.715651` → **`OPENGL_PLUS_Y`**
+    - `pavement` (16b-Gray/16b-RGBA): `rX=-0.9100`, `rY=+0.878399` → **`OPENGL_PLUS_Y`** (note: non-unit `mean |N|=0.831`)
+    - `floor_tiling` (8b-RGBA/8b-RGBA): `rX=-0.9568`, **`rY=-0.947163`** (`0.2%+ / 99.8%-`) → **`DIRECTX_MINUS_Y`** (G channel inverted, NOT inverted height map! Also flat `B=255`)
+    - `crate` (8b-RGBA/8b-RGB): `rX=-0.8067`, `rY=+0.036828` (noisy procedural wood grain absent from height + R–G groove coupling; strong `|ny|>=0.4` yields `rY=+0.8029` `26+/5-`) → noisy **`OPENGL_PLUS_Y`**
+  - `javap` on BetterModel `3.9.0`:
+    - `RenderedBone`: `addLocalRotModifier(Predicate<RenderedBone>, Function<Quaternionf, Quaternionf>)`, `addGlobalRotModifier(...)`, `addPositionModifier(...)`
+    - `BetterModel.model(String)`, `BetterModel.limb(String)`, `EntityTracker.animate(...)` (no `transition(...)` method on `Tracker`/`EntityTracker`)
+    - `PackOverlay`: only `PackOverlay.DEFAULT`; `build/pack.mcmeta`: `pack_format: 75`, `supported_formats: [46, 97]`, `min_format: 46`, `max_format: 97` → **`betterModelLegacySupport = "GENERATED_LEGACY_OVERLAY"`**
+  - Headless Paper `1.21.11-133` + BetterModel `3.9.0` (`namespace: "theback_models"`):
+    - `SPIKE3_BM_VERSION=3.9.0`, `SPIKE3_BM_MODELS={spike3_rig}`, `SPIKE3_BM_LIMBS={steve}`, `SPIKE3_MUTATION_AVG_MS=0.0136`, `SPIKE3_CLEANUP_OK=true`, exit `0` in `45.1s` with zero BetterModel/Java 25 errors.
+    - Headless caveat: `SPIKE3_BONE_OK=false` (`rotEval=0 posEval=0`) because `BoneStateHandler` evaluates modifiers lazily only when sending transforms to a connected viewer (`0` players online); `rotRegOk=true posRegOk=true`.
+- **Issues & Root Causes Found:**
+  - `BetterModelLoader` hardcodes `https://maven-central.storage-download.googleapis.com/maven2` (returned `403 Forbidden` directly, ignoring JVM proxy settings) for 6 `paper-library` deps (`gaml`, `semver4j`, `java-mesh`, `caffeine`, `playermodel`, `modrinth-update-checker`). Pre-seeding from `repo1.maven.org/maven2` resolved it cleanly — Phase 8 `provision-exporter-server.{ps1,sh}` must pre-seed those 6 deps!
+  - Mixed upstream normal handedness: `floor_tiling_normal.png` is genuinely DirectX `-Y` while `bricks`, `concrete`, `road`, `pavement` (and strong-`|ny|` `crate`) are OpenGL `+Y`.
+- **Stage 3 Review:** `PASS (with recorded caveats / 1 Medium runtime-proof gap on headless lazy bone evaluation)`.
+
+### Phase 0 — Task 0.5: Lock `docs/phase-0-decisions.json`, `tools/exporter-deps.json`, `docs/phase-0-spike-report.md` & Cleanup
+- **Timestamp:** `2026-12-25T13:40+03:30`
+- **Status:** `DONE` (awaiting Stage 3 review & commit by Captain)
+- **Files Created / Updated:**
+  - Updated `tools/check-normal-handedness.mjs` (exact midpoint `maxVal / 2`, prints both `rX` and `rY`, asserts `rX < 0`, `EXPECTED_HANDEDNESS = "OPENGL_PLUS_Y"`, `KNOWN_DIRECTX_OVERRIDES = new Set(["floor_tiling"])`, fail closed)
+  - Created `docs/phase-0-decisions.json` (all 15 locked fields + `normalFlipOverrides: ["floor_tiling"]`)
+  - Created `tools/exporter-deps.json` (pinned Paper `1.21.11-133`, BetterModel `3.9.0`, and 6 `betterModelPaperLibraries` from `https://repo1.maven.org/maven2`)
+  - Updated `docs/plans/PLAN.md` and `docs/plans/phase-0-feasibility-spikes.md` measured step-sound counts (`136` → `109`, `21` → `25` adding 4 `1.21.11` events) and Paper `1.21.11-133` `paper-plugin.yml` `load: STARTUP` note
+  - Created `docs/phase-0-spike-report.md` and `docs/screenshots/phase-0/README.md` (zero fake PNGs)
+  - Cleaned throwaway files inside `run/spike1/`, `run/spike2/`, `run/spike3/`
+- **Verification Gates:** See Task 0.5 final verification output recorded during Captain Stage 3 review.
+
 ---
 
 ## Pending Human Visual QA Ledger
 
 *(Consolidated checklist of every verification step requiring a live GUI Minecraft / Iris client.)*
+
+### Phase 0 — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
+- [ ] **Paper `26.4` + ViaBackwards `1.21.11` Iris test (Spike 1 Step 3):** Test whether a real `1.21.11` Fabric + Sodium + Iris client connecting via ViaBackwards `v5.x` to Paper `26.4` preserves `dimension.properties` / fallback, exact 23-bit `worldDay` with `worldTime=6000`, light propagation, and BetterModel `3.9.0` entity rigs. (`paperTarget = "1.21.11"` is locked as `provisional_afk_choice` until tested.)
+- [ ] **Live Iris `1.21.11` `worldDay` bit decode + `/time` guard (Spike 1 Step 3.5 / Step 4):** Decode all 23 bits for `1048581` (`0x100005`), `1310725` (`0x140005`), and `8388607` (`0x7FFFFF`) with `worldTime == 6000`; verify `/time set 0` cancellation and `TimeSkipEvent` bypass cancellation.
+- [ ] **Live `.dat` schema dump (Spike 1 Step 4b):** Join Paper `1.21.11-133`, equip helmet + offhand, write PDC string, run `player.saveData()`, inspect `.dat` for `BukkitValues."theback:restored_session_id"` (`StringTag`), `Dimension = minecraft:overworld`, and `equipment` compound (`EQUIPMENT_TAG`); repeat stripped-player save (empty armor/offhand).
+- [ ] **Live Iris `1.21.11` GL 4.3 & GL 4.1 shader checks (Spike 2 Step 4):**
+  - `R` shader reload ×3 without crash, stale SSBO count, or leak.
+  - Inspect `patched_shaders/` (`enableDebugOptions=true`) for `SodiumTransformer.replaceMCEntity` (`in uint mc_Entity;` vs `in vec4 mc_Entity;` / `mc_Entity.x`).
+  - Confirm `Iris.getCurrentDimension()` does not remap `theback:level0` (`enclosed_type.json`) to `OVERWORLD` or `END`.
+  - Confirm seamless `8×8` `textureGrad` tiling, `voxelImg` + SSBO `emitterCount > 0`, and `>= 60 FPS` shell grass on Sodium + Iris.
+  - Load GL 4.1 Compat pack, press `R`, confirm zero Iris `ERROR`/`WARN` lines.
+- [ ] **Live BetterModel `3.9.0` + Core multi-pack stacking & viewer-driven bone evaluation (Spike 3 Step 2):** Push `[Core, BetterModel]` (`replace = false`, namespace `theback_models`) to a real `1.21.11` client; verify simultaneous custom `note_block` textures and animated bone transforms (closing headless `rotEval=0 posEval=0` lazy-eval caveat).
+- [ ] **Live `ItemDisplay` chunk density FPS benchmark (Spike 3 Step 3):** Place 64 and 128 `ItemDisplay` decals in one `16×16` chunk; record FPS in vanilla `1.21.11` and Sodium + Iris `1.21.11` to confirm `decalTripwireThresholdPerChunk = 64`.
+- [ ] **Capture the 4 Phase 0 proof screenshots** (instructions in [`docs/screenshots/phase-0/README.md`](screenshots/phase-0/README.md)):
+  - [ ] `docs/screenshots/phase-0/spike1-worldday-iris.png`
+  - [ ] `docs/screenshots/phase-0/spike2-voxel-ssbo-pbr.png`
+  - [ ] `docs/screenshots/phase-0/spike2-overworld-clean.png`
+  - [ ] `docs/screenshots/phase-0/spike3-bettermodel-multipack.png`

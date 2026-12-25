@@ -1,0 +1,21 @@
+{
+  "paperTarget": "1.21.11",
+  "datapackFormat": [94, 1],
+  "paperLightPropagation": "API_SET_BLOCK_DATA",
+  "worldDayCrossVersion": "NATIVE_WORLDDAY",
+  "irisCustomTextureMode": "CUSTOM_TEXTURE_GLOBAL",
+  "upstreamNormalHandedness": "OPENGL_PLUS_Y",
+  "normalFlipOverrides": ["floor_tiling"],
+  "betterModelLegacySupport": "GENERATED_LEGACY_OVERLAY",
+  "thinColliderBlock": "BARRIER",
+  "poleColliderStrategy": "NARROW_AABB_PUSHBACK",
+  "decalTripwireThresholdPerChunk": 64,
+  "bukkitYmlWorldKeys": {
+    "descriptor": "paper-plugin.yml",
+    "level0": "world_theback_level0"
+  },
+  "playerDataVersion": 4671,
+  "betterModelBoneMethod": "addLocalRotModifier",
+  "noteBlockGuardVerified": true,
+  "playerEquipmentSchema": "EQUIPMENT_TAG"
+}
