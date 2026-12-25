@@ -127,6 +127,9 @@ public final class VirtualStructureWorld {
     private final int depth;
 
     private final short[] blocks;
+    private final boolean paged;
+    private final Map<Long, short[]> chunkPages;
+    private final int pageStrideY;
     private final List<BlockEntry> palette = new ArrayList<>();
     private final Map<BlockEntry, Short> paletteIndex = new HashMap<>();
 
@@ -151,10 +154,46 @@ public final class VirtualStructureWorld {
 
         int volume = Math.multiplyExact(Math.multiplyExact(width, height), depth);
         this.blocks = new short[volume];
+        this.paged = false;
+        this.chunkPages = null;
+        this.pageStrideY = 0;
 
         // Slot 0 is always minecraft:air
         this.palette.add(AIR_ENTRY);
         this.paletteIndex.put(AIR_ENTRY, AIR_PALETTE_INDEX);
+    }
+
+    private VirtualStructureWorld(int minY, int maxY) {
+        if (maxY < minY) {
+            throw new IllegalArgumentException("Invalid Y bounds " + minY + ".." + maxY);
+        }
+        this.minX = Integer.MIN_VALUE;
+        this.minY = minY;
+        this.minZ = Integer.MIN_VALUE;
+        this.maxX = Integer.MAX_VALUE;
+        this.maxY = maxY;
+        this.maxZ = Integer.MAX_VALUE;
+        this.width = 0;
+        this.height = Math.addExact(Math.subtractExact(maxY, minY), 1);
+        this.depth = 0;
+
+        this.blocks = null;
+        this.paged = true;
+        this.chunkPages = new HashMap<>();
+        this.pageStrideY = Math.multiplyExact(this.height, 256);
+
+        // Slot 0 is always minecraft:air
+        this.palette.add(AIR_ENTRY);
+        this.paletteIndex.put(AIR_ENTRY, AIR_PALETTE_INDEX);
+    }
+
+    /**
+     * Creates a chunk-paged sparse world ({@code 16×H×16} {@code short[]} pages keyed by
+     * {@code (cx, cz)}) with unbounded XZ and fixed {@code [minY..maxY]}. Intended for
+     * {@code source-replay} verification without allocating huge contiguous arrays.
+     */
+    public static VirtualStructureWorld createPagedSparse(int minY, int maxY) {
+        return new VirtualStructureWorld(minY, maxY);
     }
 
     /**
@@ -236,14 +275,28 @@ public final class VirtualStructureWorld {
     }
 
     public int byteSize() {
-        return blocks.length * Short.BYTES;
+        if (!paged) {
+            return blocks.length * Short.BYTES;
+        }
+        return Math.multiplyExact(chunkPages.size(), pageStrideY * Short.BYTES);
     }
 
     public int paletteSize() {
         return palette.size();
     }
 
+    public boolean isPaged() {
+        return paged;
+    }
+
+    public int allocatedPageCount() {
+        return paged ? chunkPages.size() : 1;
+    }
+
     public boolean isInBounds(int x, int y, int z) {
+        if (paged) {
+            return y >= minY && y <= maxY;
+        }
         return x >= minX && x <= maxX
                 && y >= minY && y <= maxY
                 && z >= minZ && z <= maxZ;
@@ -251,6 +304,39 @@ public final class VirtualStructureWorld {
 
     private int index(int x, int y, int z) {
         return ((y - minY) * depth + (z - minZ)) * width + (x - minX);
+    }
+
+    private int pageIndex(int x, int y, int z) {
+        return (((y - minY) << 4) | (z & 15)) << 4 | (x & 15);
+    }
+
+    private static long packChunk(int cx, int cz) {
+        return ((long) cx << 32) | ((long) cz & 0xFFFFFFFFL);
+    }
+
+    private short readSlot(int x, int y, int z) {
+        if (!paged) {
+            return blocks[index(x, y, z)];
+        }
+        short[] page = chunkPages.get(packChunk(x >> 4, z >> 4));
+        return page == null ? AIR_PALETTE_INDEX : page[pageIndex(x, y, z)];
+    }
+
+    private void writeSlot(int x, int y, int z, short val) {
+        if (!paged) {
+            blocks[index(x, y, z)] = val;
+            return;
+        }
+        long key = packChunk(x >> 4, z >> 4);
+        short[] page = chunkPages.get(key);
+        if (page == null) {
+            if (val == AIR_PALETTE_INDEX) {
+                return;
+            }
+            page = new short[pageStrideY];
+            chunkPages.put(key, page);
+        }
+        page[pageIndex(x, y, z)] = val;
     }
 
     private static long packPos(int x, int y, int z) {
@@ -283,7 +369,7 @@ public final class VirtualStructureWorld {
         if (!isInBounds(x, y, z)) {
             return AIR_ENTRY;
         }
-        return palette.get(blocks[index(x, y, z)] & 0xFFFF);
+        return palette.get(readSlot(x, y, z) & 0xFFFF);
     }
 
     /**
@@ -311,7 +397,7 @@ public final class VirtualStructureWorld {
         if (entry.isSkipOnPlace() || !isInBounds(x, y, z)) {
             return;
         }
-        blocks[index(x, y, z)] = internPalette(entry);
+        writeSlot(x, y, z, internPalette(entry));
         long packed = packPos(x, y, z);
         crates.remove(packed);
         props.remove(packed);
@@ -426,7 +512,7 @@ public final class VirtualStructureWorld {
                 continue;
             }
 
-            blocks[index(wx, wy, wz)] = localId;
+            writeSlot(wx, wy, wz, localId);
             long packedWorld = packPos(wx, wy, wz);
             crates.remove(packedWorld);
             props.remove(packedWorld);

@@ -338,8 +338,17 @@ public final class StructureTemplate {
             if ("WORLDGEN_MARKER".equals(def.carrierType())) {
                 return new PaletteEntry(blockId, props, EntryKind.WORLDGEN_MARKER, SENTINEL_WORLDGEN_MARKER);
             }
-            int stateId = carrierRegistry.resolveStateId(blockId, props);
-            return new PaletteEntry(blockId, props, EntryKind.CARRIER, stateId);
+            Map<String, String> normalizedProps = props;
+            if (FLUORESCENT_LIGHT_IDS.contains(blockId)
+                    && (!props.containsKey("blackout") || !props.containsKey("copy") || !props.containsKey("on"))) {
+                Map<String, String> withDefaults = new TreeMap<>(props);
+                withDefaults.putIfAbsent("blackout", "false");
+                withDefaults.putIfAbsent("copy", "false");
+                withDefaults.putIfAbsent("on", "true");
+                normalizedProps = Collections.unmodifiableMap(withDefaults);
+            }
+            int stateId = carrierRegistry.resolveStateId(blockId, normalizedProps);
+            return new PaletteEntry(blockId, normalizedProps, EntryKind.CARRIER, stateId);
         }
         throw new IllegalArgumentException(
                 "Unknown palette block namespace '" + blockId + "' in structure " + structureName);

@@ -379,15 +379,41 @@ public final class Level0Synthesizer {
             Map<Long, RngSource> drawingMarkerRngs,
             Supplier<RngSource> fallbackRngSupplier
     ) {
+        if (world.isPaged()) {
+            throw new IllegalArgumentException(
+                    "Unbounded paged world requires resolvePostSynthesisReplayInBounds(...)");
+        }
+        return resolvePostSynthesisReplayInBounds(
+                world,
+                world.minX(),
+                world.maxX(),
+                world.minY(),
+                world.maxY(),
+                world.minZ(),
+                world.maxZ(),
+                drawingMarkerRngs,
+                fallbackRngSupplier
+        );
+    }
+
+    /**
+     * Resolves fluorescent light ceiling swaps and {@code spb-revamped:drawing_marker} entities
+     * strictly inside {@code [minX..maxX] × [minY..maxY] × [minZ..maxZ]}. Safe for chunk-paged
+     * sparse replay worlds whose {@code minX/maxX/minZ/maxZ} are unbounded.
+     */
+    public int resolvePostSynthesisReplayInBounds(
+            VirtualStructureWorld world,
+            int minX,
+            int maxX,
+            int minY,
+            int maxY,
+            int minZ,
+            int maxZ,
+            Map<Long, RngSource> drawingMarkerRngs,
+            Supplier<RngSource> fallbackRngSupplier
+    ) {
         Objects.requireNonNull(world, "world");
         Objects.requireNonNull(fallbackRngSupplier, "fallbackRngSupplier");
-
-        int minX = world.minX();
-        int maxX = world.maxX();
-        int minY = world.minY();
-        int maxY = world.maxY();
-        int minZ = world.minZ();
-        int maxZ = world.maxZ();
 
         int replaced = 0;
 

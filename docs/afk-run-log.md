@@ -181,11 +181,101 @@
   - Verification after fixes: Node `38/38` pass (`0` fail), Gradle `13/13` pass (`0` fail), `TheBack-plugin-0.1.0.jar = 1,897,222 B (1.809 MB < 5 MB)`, Core RP zips `62.82 / 62.82 / 62.79 MB (<= 150 MB)`.
   - Architecture note acknowledged: Core RP mutes `block.wood.step`/`block.copper.step` expecting Phase 4's `FootstepManager` replay — standalone packs are NOT released until Phase 8 after Phase 4 lands.
 
+### Phase 1 PR #5 Merged
+- **PR:** https://github.com/ManiTheFerfri/TheBack/pull/5 (`merge commit 981b69f`, fixes commit `f913694`)
+- **CodeRabbit Review:** Real review completed (`6507223809`, `pass`, 8 inline findings + minor/architecture notes); all fixed, verified, replied on all inline threads, and merged cleanly.
+
+---
+
+## Phase 2 — Virtual Macro-Cell Worldgen Engine, Custom Dimensions & 120-Fixture Parity Gate
+- **Branch:** `phase/2-worldgen-dimensions-parity` (branched from `main` @ `981b69f`, PR #6 pending)
+- **Status:** `IN_PROGRESS`
+- **Completed Stage 1 Research:** Tasks 2.1, 2.2, 2.3, 2.4, 2.5, 2.6 all complete (upstream verified verbatim; `tools/fabric-parity-dumper/` confirmed to need Gradle `8.12`, Loom `1.9-SNAPSHOT`, MC `1.20.1`, JDK 17/21 download on first run since local cache has no Fabric/1.20.1 artifacts).
+
+### Phase 2 — Task 2.1: `TheBackConfig`, `CarrierRegistry`, `NoteBlock` Guards, `DisplayChunkIndex` & `NarrowPoleCollisionListener`
+- **Timestamp:** `2026-12-25T13:53Z`
+- **Status:** `DONE`
+- **Commit SHA:** `9400a99`
+- **Verification:** `.\gradlew.bat test shadowJar verifyJarBudget --offline` → exit `0`, **`26/26` JUnit pass** (`CarrierRegistryTest` 13, `DatapackSchemaTest` 11, `PluginBuildContractTest` 2), **`TheBack-plugin-0.1.0.jar = 1,722,262 B (1.642 MB < 5 MB)`**, `caffeineEntries=711`, `jomlEntries=0`.
+- **Stage 3 Review Issues Found & Fixed:**
+  - **HIGH #1 (`DisplayChunkIndex` pitch clamping + `org.joml` ABI):** `Entity#setRotation(yaw, pitch)` clamps pitch to `[-90, 90]`, silently corrupting `xRot = 180/270` on 9/44 `DISPLAY_*` blocks. Switched to `ItemDisplayTransform.NONE` + `org.bukkit.util.Transformation` (`buildBlockstateRotation(xRot, yRot)`). Verified `paper-api-1.21.11-R0.1-SNAPSHOT.pom` declares `org.joml:joml:1.10.8` at `compile` scope (shipping both `SimplexNoise` and `Quaternionf`), so switched `build.gradle.kts` from shaded/relocated JOML to `compileOnly` + `testImplementation` (preventing `NoSuchMethodError` against Paper's `Transformation` ABI and shrinking jar by `231 KB`).
+  - **HIGH #2 (`CarrierRegistry#byBlockData` on `new_stairs`):** `carrier-manifest.json` omits `half` for `new_stairs` while Paper always includes `half`/`shape`/`waterlogged`. Switched to exact block-ID prefix matching + `half`-ignoring fallback solely for `minecraft:waxed_exposed_cut_copper_stairs` (keeping `half` matching on `slope`).
+  - **MEDIUM #1 & LOW #1–5:** Added `byBlockData` live-Paper-shaped string tests, `ChunkPropsStore` negative/overflow/bounds tests + `Math.addExact`/`Math.multiplyExact`, `DisplayChunkIndex.buildBlockstateRotation` 180°/270° test, `NoteBlockProtectionListener` single lookup + `isOnline()` guard, `NoteBlockCarrierGuard#setEnabled(false)` `wasPowered.clear()`, and `TheBackConfig` 40-hex SHA-1 validation.
+- **Note for Phase 2 Test Gate:** `verifyJarBudget` now asserts `jomlEntries == 0` (superseding the old `jomlCount > 0` wording) because Paper `1.21.11` provides `org.joml:joml:1.10.8` natively at runtime and shading/relocating breaks `Transformation` ABI.
+- **Added to Pending Human Visual QA:** Verify live `ItemDisplay` `Transformation` orientation for `arrow1`, `big_pipe`, `emergency_light`, and `thin_fluorescent_light` (`180°` Y convention of `ItemDisplayTransform.NONE`).
+
+### Phase 2 — Task 2.2: Gzip NBT Loader, `BlockRotation` & 285-NBT Validator
+- **Timestamp:** `2026-12-25T13:58Z`
+- **Status:** `DONE`
+- **Commit SHA:** `f1bd530`
+- **Verification:** `.\gradlew.bat test --offline` → exit `0`, **`33/33` JUnit pass** (`All285StructuresValidationTest` 7, `CarrierRegistryTest` 13, `DatapackSchemaTest` 11, `PluginBuildContractTest` 2). All 285 `.nbt` files parsed & rotated across all 4 rotations with `0` errors; exact `54` `wooden_crate` BEs across `14` NBTs; exact `28` `drawing_marker` blocks across `22` Level 0 NBTs; `poolrooms/dark/megaroom_16x16_1` and `16x24_3` return `Optional.empty()`.
+- **Stage 3 Review:** `PASS` (`0 HIGH`, `0 MEDIUM`, `7 LOW` minor nits).
+- **Cross-Task Note for Task 2.4:** 32 `level1/*` NBTs have `thin_fluorescent_light` palette entries omitting `on`/`copy`/`blackout` (`CarrierRegistry` defaults `on=false`); confirm expected lit/unlit behavior during Level 1 parity check.
+
+### Phase 2 — Task 2.3: `VirtualStructureWorld`, `MacroCellCache`, `RngSource`, `MazeCell`, `PerlinNoise` & `CarrierRegistry` Light Defaults
+- **Timestamp:** `2026-12-25T14:06Z`
+- **Status:** `DONE`
+- **Commit SHA:** `0c2b601`
+- **Verification:** `.\gradlew.bat test --offline` → exit `0`, **`42/42` JUnit pass** (`MazeAndRngContractTest` 9, `All285StructuresValidationTest` 7, `CarrierRegistryTest` 13, `DatapackSchemaTest` 11, `PluginBuildContractTest` 2).
+- **Stage 3 Review:** `PASS` on all 8 Task 2.3 files (`0 HIGH`, `0 MEDIUM`, `5 LOW` minor nits). Verified MC 1.20.1 `LocalRandom`/`CheckedRandom`/`PerlinNoiseSampler` bytecode verbatim via `javap`.
+- **Pre-Task 2.4 `CarrierRegistry` Fix Included:** Verified upstream `FluorescentLightBlock`, `ThinFluorescentLightBlock`, and `TinyFluorescentLightBlock` all default `on=true, copy=false, blackout=false` (fixed `CarrierRegistry` from `"false"` to `"true"`), and `EmergencyLightBlock` defaults `red_light=false` (added fallback keeping `face`/`facing` required). Regression assertions added in `CarrierRegistryTest`.
+
+### Phase 2 — Fabric `1.20.1` Reference Dumper (`tools/fabric-parity-dumper/`) & `tools/snapshot-diff.mjs`
+- **Timestamp:** `2026-12-25T14:11Z`
+- **Status:** `DONE` (uncommitted pending Task 2.6 commit with `ParitySnapshotTest` + `tools/parity-golden/`)
+- **Highlights:** Standalone Gradle `8.12` + Loom `1.9.2` project under JDK 17 reading `../../upstream/src/main` read-only (`upstream/` untouched). Captured all **120** Fabric `1.20.1` fixtures + hardened `visit-order.json` (`initDraws = ["InfGrassChunkGenerator","Level1ChunkGenerator","Level2ChunkGenerator","Level324ChunkGenerator","PoolroomsChunkGenerator"]`, `213` strictly ascending `markerInitDraws`, `threadId`, `seq`, `0` overlaps across `1,907` visits, `0` remaining `drawing_marker`, `100%` `on=true` across all 18 Level 1 `thin_fluorescent_light` states). Hardened `tools/snapshot-diff.mjs` (duplicate-coord rejection, extra-file rejection, `minY`/`maxY` check, clean `FAIL_CLOSED` formatting).
+- **Upstream server-boot note:** `spb-revamped.mixins.json` puts 4 client-only mixins in common `"mixins"`; `processUpstreamResources` relocates them to `"client"` solely inside `tools/fabric-parity-dumper/build/`.
+
+### Phase 2 — Task 2.4: Exact Level 0 & Level 1 Generators
+- **Timestamp:** `2026-12-25T14:15Z`
+- **Status:** `DONE`
+- **Commit SHA:** `57f209b`
+- **Verification:** `.\gradlew.bat test --tests com.theback.worldgen.Level0And1WorldgenTest --offline --no-daemon` → exit `0`, **`12/12` pass** (`54/54` total suite). Verified `28/28` exact `markerInitDraws` match & `37/37` draws on `level0 (0,0)`, `75/75` draws on `level0 (5,0)`, and `191/191` draws on `level1 (0,0)` against `tools/parity-refs/visit-order.json`.
+- **Stage 3 Review:** `0 HIGH`, `1 MEDIUM` (strengthened `LIME_WOOL` `y=4` North/West-only test via `wallsAt`), `5 LOW` (fixed javadocs + added Level 1 `YELLOW_WOOL` East-only & 191-draw replay tests).
+
+### Phase 2 — Task 2.5: Exact Level 2, Poolrooms, Infinite Field & Level 324 Generators
+- **Timestamp:** `2026-12-25T14:21Z`
+- **Status:** `DONE`
+- **Commit SHA:** `3d33abf`
+- **Verification:** `.\gradlew.bat test --tests com.theback.worldgen.Levels2To324WorldgenTest --offline --no-daemon` → exit `0`, **`14/14` pass** (`68/68` total suite prior to Task 2.6).
+- **Stage 3 Review:** `0 HIGH`, `3 MEDIUM` (strengthened Level 2 noise-sign template assertions, Poolrooms exit/noise/replay draw-order tests, and InfGrass exit/negative-Z-spill/replay tests), `4 LOW` (fixed `distSq >= radSq` boundary in `PoolroomsSynthesizer` & `InfGrassChunkGenerator`, `CCW_90` `generateMegaRooms` check, full `80×120×80` macro-cell hash, cleaned unused `onState`).
+- **Key Upstream Quirk Preserved:** `Level324ChunkGenerator.java:122` uses `(i + Math.abs(x * 16)) % 1000 < 8` where `x = chunkStartX` (effectively `cx * 256`), mirrored verbatim under `fix-road-alignment: false` for exact Fabric parity.
+
+### Phase 2 — Task 2.6 Part A: `BackroomsLevelId`, `LevelManager`, `LightLeaseRegistry`, `/spb`, `/level` & `PaperSelfTest`
+- **Timestamp:** `2026-12-25T14:21Z`
+- **Status:** `DONE`
+- **Commit SHA:** `3eaaf8f`
+- **Verification:** `.\gradlew.bat test --tests com.theback.light.LightLeaseRegistryTest --offline --no-daemon` → exit `0`, **`9/9` pass**.
+- **Stage 3 Review:** `0 HIGH`, `2 MEDIUM` (added `releaseChunk` + `ChunkUnloadEvent(LOWEST)` + `isLoaded` guard in `LightLeaseRegistry` against chunk-unload ghost leases, and `Material.LIGHT` check in `restoreBlock`), `6 LOW` (`PaperSelfTest` center-first offset order + `try/catch` + baseline lease count; `LevelManager` `NORMAL` priority + `lastConfigStuck` reload guard; added `releaseChunk`/`clearAll`/`VOID_AIR`/existing-`LIGHT` tests).
+
+### Phase 2 — Task 2.6 Part B: Plugin Wiring, Dual 120-Fixture Parity Gate & Live Headless Paper `SelfTest`
+- **Timestamp:** `2026-12-25T14:29Z`
+- **Status:** `DONE` (PR #6 pending CodeRabbit review)
+- **Highlights:**
+  - Wired `TheBackPlugin.java` (`saveDefaultConfig`, `TheBackConfig.load`, `DatapackInstaller.ensureInstalled`, `CarrierRegistry`, `StructureRepository`, shared `MacroCellCache`, all 6 `ChunkGenerator`s via `getDefaultWorldGenerator`, `LevelManager`, `LightLeaseRegistry` w/ `ChunkUnloadEvent(LOWEST)`, `NoteBlockProtectionListener`, `NoteBlockCarrierGuard`, `DisplayChunkIndex`, `NarrowPoleCollisionListener`, `/spb` + `/level`, `ServerLoadEvent` `selfTestOnStartup`, `onDisable` cleanup).
+  - Fixed root cause of initial 16-fixture (58-block) Level 1 diff in `StructureTemplate.resolvePaletteEntry`: populate MC default `{blackout=false, copy=false, on=true}` when absent on `fluorescent_light` / `tiny_fluorescent_light` / `thin_fluorescent_light`.
+  - Added `VirtualStructureWorld.createPagedSparse(minY, maxY)` + `isPaged()`, `Level0Synthesizer.resolvePostSynthesisReplayInBounds(...)`, `ParitySnapshotTest` (Gate A `source-replay` vs `tools/parity-refs/` + Gate B `parallel-deterministic` vs `tools/parity-golden/`), and generated 120 canonical `tools/parity-golden/` snapshots.
+  - Stage 3 Review: `0 HIGH`, `2 MEDIUM` (fixed `TheBackPlugin#readServerProperty` to read `Path.of("server.properties")` instead of `getWorldContainer()`; added `world.isPaged()` guard in `Level0Synthesizer#resolvePostSynthesisReplay`), `4 LOW` informational notes.
+- **Full Phase 2 Test Gate Results:**
+  - `.\gradlew.bat test shadowJar verifyJarBudget --offline --no-daemon`: exit `0`, **`79/79` JUnit pass** (`PluginBuildContractTest` 2, `CarrierRegistryTest` 13, `DatapackSchemaTest` 11, `LightLeaseRegistryTest` 9, `All285StructuresValidationTest` 7, `Level0And1WorldgenTest` 12, `Levels2To324WorldgenTest` 14, `MazeAndRngContractTest` 9, `ParitySnapshotTest` 2), **`TheBack-plugin-0.1.0.jar = 1,898,133 B (1.810 MB < 5 MB)`**, `caffeineEntries=711`, `jomlEntries=0`.
+  - `node tools/snapshot-diff.mjs`: exit `0` — **`PARITY_GATE_PASS: 120/120 Fabric reference + 120/120 deterministic golden matched 100%`** (`9,032/9,032` RNG draws exact).
+  - Live headless Paper `1.21.11-133` `SelfTest` (SHA-256 `2b1e11c0...`, Boot 1 installed `world/datapacks/theback-datapack`, Boot 2 ran `PaperSelfTest`, `run/selftest/` cleaned):
+    - `SELFTEST: PASS (all 6 Backrooms dimensions verified, light 0->12->0 confirmed)`
+    - All 6 dimensions loaded with exact `minY` (`0, 0, 0, -64, 0, -16`), `hasSkylight` (`false, false, false, true, true, true`), `fullTime=0`, inline `{"sound_id":"theback:silence"}` codec silent, `0` errors / `0` exceptions.
+- **Added to Pending Human Visual QA:** `/level` teleport & visual terrain/sky/storm walk-through on live `1.21.11` client across all 6 dimensions; Level 324 `gas_station` 8-chunk slice & zero protruding pillars; Level 2 west wall; `ItemDisplay` `Transformation` orientation.
+
+---
+
 ---
 
 ## Pending Human Visual QA Ledger
 
 *(Consolidated checklist of every verification step requiring a live GUI Minecraft / Iris client.)*
+
+### Phase 2 — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
+- [ ] **`/level` teleport & terrain check across all 6 dimensions:** On a live `1.21.11` client, run `/level level0`, `level1`, `level2`, `poolrooms`, `inf_grass`, and `level324` and confirm solid spawn terrain, sky/no-sky, permanent L324 storm/thunder, and non-colliding `(0,25,0)` `ghost_ceiling_tile` in Level 0.
+- [ ] **Visual structure spot-checks:** Confirm Level 2 west wall at `x=-1` is intact, Level 324 `gas_station` renders intact across all 8 chunks with zero protruding corner pillars, and `ItemDisplay` `Transformation` orientation looks accurate for `arrow1`, `big_pipe`, `emergency_light`, and `thin_fluorescent_light` (`180°` Y convention of `ItemDisplayTransform.NONE`).
+- [ ] **NoteBlockCarrierGuard live right-click UX:** In Overworld, power/retune allocated `(wither_skeleton, 1..4)` / `(custom_head, 1..24)` pairs and confirm vanilla model + rising-edge mob-head sound (complementing Phase 0 `GuardProbePlugin` and Phase 2 unit tests).
 
 ### Phase 1 — Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
 - [ ] **Overworld vanilla integrity check:** Load `TheBack-RP-v1_21_9_plus.zip` (+ BetterModel generated pack once exported) on a live `1.21.11` client in an Overworld world and verify barrels, diorite stairs, iron bars, sea lanterns, grass, stone, wood, and unpowered/melodic note blocks look 100% vanilla.

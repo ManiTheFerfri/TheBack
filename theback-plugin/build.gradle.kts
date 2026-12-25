@@ -37,6 +37,9 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    System.getProperty("theback.updateGolden")?.let {
+        systemProperty("theback.updateGolden", it)
+    }
 }
 
 tasks.jar {

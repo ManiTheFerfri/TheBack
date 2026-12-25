@@ -1,0 +1,219 @@
+plugins {
+    id 'fabric-loom' version '1.9-SNAPSHOT'
+}
+
+version = '1.0.0'
+group = project.maven_group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+repositories {
+    // Veil
+    maven {
+        name = 'BlameJared Maven (CrT / Bookshelf)'
+        url = 'https://maven.blamejared.com'
+    }
+    // CCA
+    maven {
+        name = 'Ladysnake Mods'
+        url = 'https://maven.ladysnake.org/releases'
+    }
+    // Mod Menu
+    maven {
+        name = 'Terraformers'
+        url = 'https://maven.terraformersmc.com/'
+    }
+    // GeckoLib
+    maven {
+        url 'https://dl.cloudsmith.io/public/geckolib3/geckolib/maven/'
+        content {
+            includeGroupByRegex('software\\.bernie.*')
+            includeGroup('com.eliotlash.mclib')
+        }
+    }
+    // Simple Voice Chat
+    maven {
+        url = 'https://maven.maxhenkel.de/repository/public'
+    }
+    // Modrinth
+    maven {
+        name = 'Modrinth'
+        url = 'https://api.modrinth.com/maven'
+        content {
+            includeGroup 'maven.modrinth'
+        }
+    }
+}
+
+sourceSets {
+    upstream {
+        java {
+            srcDirs = ['../../upstream/src/main/java']
+        }
+        resources {
+            srcDirs = ['../../upstream/src/main/resources']
+        }
+    }
+    main {
+        java {
+            srcDirs = ['src/main/java']
+        }
+        resources {
+            srcDirs = ['src/main/resources']
+        }
+    }
+}
+
+configurations {
+    upstreamCompileClasspath.extendsFrom(compileClasspath)
+    upstreamRuntimeClasspath.extendsFrom(runtimeClasspath)
+    upstreamAnnotationProcessor.extendsFrom(annotationProcessor)
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+
+    // Veil
+    modImplementation("foundry.veil:Veil-fabric-${project.minecraft_version}:${project.veil_version}") {
+        transitive = false
+    }
+
+    // Cardinal Components API
+    modImplementation "dev.onyxstudios.cardinal-components-api:cardinal-components-base:${project.cca_version}"
+    modImplementation "dev.onyxstudios.cardinal-components-api:cardinal-components-entity:${project.cca_version}"
+    modImplementation "dev.onyxstudios.cardinal-components-api:cardinal-components-world:${project.cca_version}"
+
+    // Mod Menu
+    modImplementation "com.terraformersmc:modmenu:${project.modmenu_version}"
+
+    // Midnight Lib
+    modImplementation "maven.modrinth:midnightlib:${project.midnightlib_version}"
+
+    // GeckoLib
+    modImplementation "software.bernie.geckolib:geckolib-fabric-${project.minecraft_version}:${project.geckolib_version}"
+    implementation 'com.eliotlash.mclib:mclib:20'
+
+    // Simple Voice Chat
+    implementation 'de.maxhenkel.voicechat:voicechat-api:2.5.0'
+    modImplementation "maven.modrinth:simple-voice-chat:fabric-${project.voicechat_version}"
+
+    // modCompileOnly compat deps from upstream/build.gradle
+    modCompileOnly 'maven.modrinth:qyVF9oeo:fabric-1.20.1-1.4.8'
+    modCompileOnly 'maven.modrinth:essentialclient:1.20.1-1.4.2'
+    modCompileOnly 'maven.modrinth:k2ZPuTBm:1.3.5.6'
+
+    // Allow dumper sourceSet to compile against upstream classes without feeding upstreamCompileClasspath
+}
+
+sourceSets.main {
+    compileClasspath += sourceSets.upstream.output
+    runtimeClasspath += sourceSets.upstream.output
+}
+
+loom {
+    accessWidenerPath = file('../../upstream/src/main/resources/spb-revamped.accesswidener')
+
+    mods {
+        'spb-revamped' {
+            sourceSet sourceSets.upstream
+        }
+        'parity-dumper' {
+            sourceSet sourceSets.main
+        }
+    }
+
+    runs {
+        server {
+            server()
+            configName = 'Parity Dumper Server'
+            runDir = 'run'
+            programArgs '--nogui'
+            vmArg "-Dparity.outDir=${file('../parity-refs').absolutePath}"
+            ideConfigGenerated = false
+        }
+    }
+}
+
+tasks.named('processUpstreamResources') {
+    inputs.property 'version', project.mod_version
+
+    filesMatching('fabric.mod.json') {
+        expand 'version': project.mod_version
+    }
+
+    // Relocate client-only mixins that upstream lists in "mixins" (common/server) into "client"
+    // solely in the dumper's processed resources so runServer can boot without modifying upstream/.
+    def clientOnlyMixins = [
+            'MutableUniformAccessMixin',
+            'cutscene.PathAccessor',
+            'rain.AlwaysRainLevelPropertiesMixin',
+            'rain.LightningSkyLightingUpLightningEntity'
+    ] as Set
+
+    doLast {
+        def mixinsFile = new File(destinationDir, 'spb-revamped.mixins.json')
+        if (mixinsFile.exists()) {
+            def slurper = new groovy.json.JsonSlurper()
+            def obj = slurper.parse(mixinsFile)
+            def moved = []
+            obj.mixins = obj.mixins.findAll { name ->
+                if (clientOnlyMixins.contains(name)) {
+                    moved << name
+                    return false
+                }
+                return true
+            }
+            obj.client = (obj.client ?: []) + moved
+            mixinsFile.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(obj)) + '\n'
+            logger.lifecycle("parity-dumper: relocated upstream client-only mixins to 'client': ${moved}")
+        }
+    }
+}
+
+tasks.register('prepareParityRun') {
+    doLast {
+        def runDir = file('run')
+        runDir.mkdirs()
+
+        def worldDir = new File(runDir, 'world')
+        if (worldDir.exists()) {
+            delete worldDir
+        }
+
+        new File(runDir, 'eula.txt').text = "eula=true\n"
+        new File(runDir, 'server.properties').text = [
+                'backrooms-exit-spawn-radius=300',
+                'level-seed=0',
+                'spawn-protection=0',
+                'online-mode=false',
+                'max-players=1',
+                'level-name=world',
+                'enable-command-block=false',
+                'view-distance=10',
+                'simulation-distance=10',
+                'motd=TheBack Parity Dumper'
+        ].join('\n') + '\n'
+
+        file('../parity-refs').mkdirs()
+    }
+}
+
+tasks.named('runServer') {
+    dependsOn 'prepareParityRun'
+    dependsOn 'upstreamClasses'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 17
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
