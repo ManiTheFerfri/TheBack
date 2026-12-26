@@ -78,7 +78,7 @@ try {
     Write-Host "==> [9/12] Gradle clean test shadowJar verifyJarBudget"
     Push-Location (Join-Path $RepoRoot "theback-plugin")
     try {
-        Invoke-Checked "gradle" { & .\gradlew.bat clean test shadowJar verifyJarBudget }
+        Invoke-Checked "gradle" { & .\gradlew.bat clean test shadowJar verifyJarBudget --no-daemon }
     } finally {
         Pop-Location
     }
@@ -195,6 +195,7 @@ try {
             }
         }
     }
+    Write-Host "BUILD_COMPLETE: dist/ promoted and verified."
 } finally {
     Pop-Location
 }

@@ -226,6 +226,7 @@ public final class CutsceneManager implements Listener {
     private final Map<UUID, Integer> suffocationTicks = new ConcurrentHashMap<>();
     private final Map<UUID, ActiveCutscene> activeCutscenes = new ConcurrentHashMap<>();
     private final Set<UUID> lockedAwaitingEntryVerification = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> joinRecoveryTeleported = ConcurrentHashMap.newKeySet();
     private final Map<UUID, PendingCastState> pendingCasts = new ConcurrentHashMap<>();
     private final Map<UUID, CutscenePlayerBridge> activeBridges = new ConcurrentHashMap<>();
 
@@ -508,7 +509,6 @@ public final class CutsceneManager implements Listener {
 
             if (tick == TICK_FALL_START) {
                 bridge.playSound(FALLING_SOUND_KEY, 1.0f, 1.0f);
-                bridge.teleportCameraRail(1.5, 300.0, 1.5, 0.0f, 90.0f);
             }
 
             if (tick >= TICK_FALL_START && tick <= TICK_FALL_END) {
@@ -637,6 +637,7 @@ public final class CutsceneManager implements Listener {
             }
         }
         lockedAwaitingEntryVerification.remove(uuid);
+        joinRecoveryTeleported.remove(uuid);
         lockedHoldRefreshCounters.remove(uuid);
         activeBridges.remove(uuid);
         bridge.updateShader(s -> s.isCutscene(false).cutsceneRollDeg(0.0f).overlayState(0));
@@ -712,6 +713,7 @@ public final class CutsceneManager implements Listener {
                     + " to Level 0; keeping lock, black screen, and quarantine active.");
             return;
         }
+        joinRecoveryTeleported.add(uuid);
         bridge.zeroVelocity();
 
         if (attemptClearAndActivate(bridge, null)) {
@@ -745,23 +747,28 @@ public final class CutsceneManager implements Listener {
 
         if (sessionLifecycleManager.isEnteringFall(uuid)) {
             bridge.saveData();
-            boolean readyToActivate = cutscene != null && cutscene.resetApplied;
+            boolean teleportedHold = joinRecoveryTeleported.remove(uuid);
+            boolean wasLockedHold = lockedAwaitingEntryVerification.contains(uuid);
+            boolean readyToActivate = (cutscene != null && cutscene.resetApplied)
+                    || (cutscene == null && wasLockedHold && teleportedHold);
             if (readyToActivate && verifier.isClearedBackroomsStateDurable(uuid)) {
-                if (!cutscene.flashlightGranted) {
-                    bridge.giveFlashlightOff();
-                    cutscene.flashlightGranted = true;
-                }
+                boolean hadFlashlight = cutscene != null && cutscene.flashlightGranted;
                 sessionStore.markState(uuid, SessionState.ACTIVE);
                 if (isSessionActive(uuid)) {
+                    if (!hadFlashlight) {
+                        bridge.giveFlashlightOff();
+                        if (cutscene != null) {
+                            cutscene.flashlightGranted = true;
+                        }
+                    }
                     bridge.saveData();
-                    lockedAwaitingEntryVerification.remove(uuid);
-                    lockedHoldRefreshCounters.remove(uuid);
-                } else {
-                    cutscene.flashlightGranted = false;
                 }
             }
+            lockedAwaitingEntryVerification.remove(uuid);
+            lockedHoldRefreshCounters.remove(uuid);
         } else {
             lockedAwaitingEntryVerification.remove(uuid);
+            joinRecoveryTeleported.remove(uuid);
             lockedHoldRefreshCounters.remove(uuid);
         }
     }
