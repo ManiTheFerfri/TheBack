@@ -322,6 +322,8 @@ class FlickerEngineTest {
                 registry.byStateId(registry.resolveStateId("spb-revamped:emergency_light", Map.of("face", "wall", "facing", "east", "red_light", "false")))));
         assertEquals(9, FixtureIndex.resolveUnlitLeaseLevel(FixtureType.EMERGENCY_LIGHT,
                 registry.byStateId(registry.resolveStateId("spb-revamped:emergency_light", Map.of("face", "wall", "facing", "east", "red_light", "false")))));
+        assertEquals(9, FixtureIndex.resolveUnlitLeaseLevel(FixtureType.EMERGENCY_LIGHT,
+                registry.byStateId(registry.resolveStateId("spb-revamped:emergency_light", Map.of("face", "wall", "facing", "east", "red_light", "true")))));
         assertEquals(4, FixtureIndex.resolveLitLeaseLevel(FixtureType.EMERGENCY_LIGHT,
                 registry.byStateId(registry.resolveStateId("spb-revamped:emergency_light", Map.of("face", "wall", "facing", "west", "red_light", "true")))));
         assertEquals(5, FixtureIndex.resolveLitLeaseLevel(FixtureType.EMERGENCY_LIGHT,

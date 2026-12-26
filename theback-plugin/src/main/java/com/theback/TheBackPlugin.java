@@ -526,7 +526,7 @@ public final class TheBackPlugin extends JavaPlugin {
                 }
         );
         registerCommand("spb", "TheBack administrative and utility command", spbCommand);
-        registerCommand("level", "Teleport to a Backrooms level spawn", new LevelCommand(levelManager, sessionLifecycleManager));
+        registerCommand("level", "Teleport to a Backrooms level spawn", new LevelCommand(levelManager, sessionLifecycleManager, cutsceneManager::cancelForAdminRestore));
         registerCommand(
                 GimmeMyInventoryBackCommand.COMMAND_NAME,
                 "Restore Backrooms stashed player inventories",

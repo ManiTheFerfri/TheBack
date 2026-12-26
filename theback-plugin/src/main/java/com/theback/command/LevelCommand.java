@@ -17,6 +17,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -32,16 +33,26 @@ public final class LevelCommand implements BasicCommand {
     private final Function<BackroomsLevelId, World> worldResolver;
     private final Predicate<UUID> hasSessionPredicate;
     private final Predicate<Player> overworldEscapeHandler;
+    private final Consumer<Player> onEscapeSucceeded;
 
     public LevelCommand(LevelManager levelManager) {
-        this(levelManager, (SessionLifecycleManager) null);
+        this(levelManager, (SessionLifecycleManager) null, p -> {});
     }
 
     public LevelCommand(LevelManager levelManager, SessionLifecycleManager sessionLifecycleManager) {
+        this(levelManager, sessionLifecycleManager, p -> {});
+    }
+
+    public LevelCommand(
+            LevelManager levelManager,
+            SessionLifecycleManager sessionLifecycleManager,
+            Consumer<Player> onEscapeSucceeded
+    ) {
         this(
                 Objects.requireNonNull(levelManager, "levelManager")::getWorld,
                 sessionLifecycleManager != null ? sessionLifecycleManager::hasSession : id -> false,
-                sessionLifecycleManager != null ? p -> sessionLifecycleManager.escapeToOverworld(p, false) : p -> false
+                sessionLifecycleManager != null ? p -> sessionLifecycleManager.escapeToOverworld(p, false) : p -> false,
+                onEscapeSucceeded
         );
     }
 
@@ -50,9 +61,19 @@ public final class LevelCommand implements BasicCommand {
             Predicate<UUID> hasSessionPredicate,
             Predicate<Player> overworldEscapeHandler
     ) {
+        this(worldResolver, hasSessionPredicate, overworldEscapeHandler, p -> {});
+    }
+
+    LevelCommand(
+            Function<BackroomsLevelId, World> worldResolver,
+            Predicate<UUID> hasSessionPredicate,
+            Predicate<Player> overworldEscapeHandler,
+            Consumer<Player> onEscapeSucceeded
+    ) {
         this.worldResolver = Objects.requireNonNull(worldResolver, "worldResolver");
         this.hasSessionPredicate = Objects.requireNonNull(hasSessionPredicate, "hasSessionPredicate");
         this.overworldEscapeHandler = Objects.requireNonNull(overworldEscapeHandler, "overworldEscapeHandler");
+        this.onEscapeSucceeded = Objects.requireNonNull(onEscapeSucceeded, "onEscapeSucceeded");
     }
 
     @Override
@@ -81,6 +102,7 @@ public final class LevelCommand implements BasicCommand {
         if (level == BackroomsLevelId.OVERWORLD && hasSessionPredicate.test(player.getUniqueId())) {
             boolean escaped = overworldEscapeHandler.test(player);
             if (escaped) {
+                onEscapeSucceeded.accept(player);
                 sender.sendMessage("Returned to the Overworld and restored your inventory.");
             } else {
                 sender.sendMessage("Could not restore your Backrooms session automatically; run /gimmmiemyinventoryback or check server logs.");

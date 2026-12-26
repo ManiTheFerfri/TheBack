@@ -254,7 +254,8 @@ public final class FixtureIndex {
         if (type != FixtureType.EMERGENCY_LIGHT) {
             return 0;
         }
-        if (state != null && state.lightLeaseLevel() != null && state.lightLeaseLevel() > 0) {
+        if (state != null && state.lightLeaseLevel() != null && state.lightLeaseLevel() > 0
+                && !"true".equals(state.when().get("red_light"))) {
             return state.lightLeaseLevel();
         }
         return EMERGENCY_WHITE_LEASE_LEVEL;

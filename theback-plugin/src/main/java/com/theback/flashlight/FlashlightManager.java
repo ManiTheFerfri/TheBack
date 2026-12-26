@@ -80,8 +80,10 @@ public final class FlashlightManager implements Listener {
     private final Consumer<Runnable> nextTickScheduler;
     private final Function<UUID, Player> playerLookup;
     private final Function<Boolean, BlockData> maskedLightFactory;
+    private final Predicate<ItemStack> isFlashlightCheck;
     private final Predicate<ItemStack> isFlashlightOnCheck;
     private final Function<ItemStack, ItemStack> flashlightOffConverter;
+    private final Predicate<Inventory> containerTopCheck;
     private volatile boolean swapOffhandToggle;
 
     private final Set<UUID> litPlayers = ConcurrentHashMap.newKeySet();
@@ -136,6 +138,40 @@ public final class FlashlightManager implements Listener {
             Predicate<ItemStack> isFlashlightOnCheck,
             Function<ItemStack, ItemStack> flashlightOffConverter
     ) {
+        this(lightLeaseRegistry, shaderChannel, blockedPredicate, swapOffhandToggle,
+                nextTickScheduler, playerLookup, maskedLightFactory, null, isFlashlightOnCheck, flashlightOffConverter);
+    }
+
+    FlashlightManager(
+            LightLeaseRegistry lightLeaseRegistry,
+            WorldDayShaderChannel shaderChannel,
+            Predicate<UUID> blockedPredicate,
+            boolean swapOffhandToggle,
+            Consumer<Runnable> nextTickScheduler,
+            Function<UUID, Player> playerLookup,
+            Function<Boolean, BlockData> maskedLightFactory,
+            Predicate<ItemStack> isFlashlightCheck,
+            Predicate<ItemStack> isFlashlightOnCheck,
+            Function<ItemStack, ItemStack> flashlightOffConverter
+    ) {
+        this(lightLeaseRegistry, shaderChannel, blockedPredicate, swapOffhandToggle,
+                nextTickScheduler, playerLookup, maskedLightFactory, isFlashlightCheck,
+                isFlashlightOnCheck, flashlightOffConverter, null);
+    }
+
+    FlashlightManager(
+            LightLeaseRegistry lightLeaseRegistry,
+            WorldDayShaderChannel shaderChannel,
+            Predicate<UUID> blockedPredicate,
+            boolean swapOffhandToggle,
+            Consumer<Runnable> nextTickScheduler,
+            Function<UUID, Player> playerLookup,
+            Function<Boolean, BlockData> maskedLightFactory,
+            Predicate<ItemStack> isFlashlightCheck,
+            Predicate<ItemStack> isFlashlightOnCheck,
+            Function<ItemStack, ItemStack> flashlightOffConverter,
+            Predicate<Inventory> containerTopCheck
+    ) {
         this.lightLeaseRegistry = Objects.requireNonNull(lightLeaseRegistry, "lightLeaseRegistry");
         this.shaderChannel = Objects.requireNonNull(shaderChannel, "shaderChannel");
         this.blockedPredicate = Objects.requireNonNull(blockedPredicate, "blockedPredicate");
@@ -148,8 +184,10 @@ public final class FlashlightManager implements Listener {
         };
         this.playerLookup = playerLookup != null ? playerLookup : Bukkit::getPlayer;
         this.maskedLightFactory = maskedLightFactory != null ? maskedLightFactory : FlashlightManager::createDefaultMaskedLightData;
+        this.isFlashlightCheck = isFlashlightCheck != null ? isFlashlightCheck : FlashlightItemFactory::isFlashlight;
         this.isFlashlightOnCheck = isFlashlightOnCheck != null ? isFlashlightOnCheck : FlashlightItemFactory::isFlashlightOn;
         this.flashlightOffConverter = flashlightOffConverter != null ? flashlightOffConverter : FlashlightManager::toFlashlightOffPreservingAmount;
+        this.containerTopCheck = containerTopCheck != null ? containerTopCheck : FlashlightManager::isContainerTopInventory;
     }
 
     public static String ownerKey(UUID playerId) {
@@ -333,7 +371,14 @@ public final class FlashlightManager implements Listener {
         if (isWoodenCrateBlock(block)) {
             return true;
         }
-        return !sneaking && isInteractiveBlockType(block.getType());
+        if (sneaking) {
+            return false;
+        }
+        if (block.getType() == Material.NOTE_BLOCK) {
+            World world = block.getWorld();
+            return world != null && !BackroomsLevelId.isBackroomsWorld(world);
+        }
+        return isInteractiveBlockType(block.getType());
     }
 
     @EventHandler(priority = EventPriority.HIGH)
@@ -357,7 +402,7 @@ public final class FlashlightManager implements Listener {
             return;
         }
         ItemStack item = getItemInSlot(player.getInventory(), hand);
-        if (!FlashlightItemFactory.isFlashlight(item)) {
+        if (!isFlashlightCheck.test(item)) {
             return;
         }
         event.setCancelled(true);
@@ -377,9 +422,9 @@ public final class FlashlightManager implements Listener {
         ItemStack mainBefore = event.getOffHandItem();
         ItemStack offBefore = event.getMainHandItem();
         EquipmentSlot targetSlot;
-        if (FlashlightItemFactory.isFlashlight(mainBefore)) {
+        if (isFlashlightCheck.test(mainBefore)) {
             targetSlot = EquipmentSlot.HAND;
-        } else if (FlashlightItemFactory.isFlashlight(offBefore)) {
+        } else if (isFlashlightCheck.test(offBefore)) {
             targetSlot = EquipmentSlot.OFF_HAND;
         } else {
             return;
@@ -404,13 +449,13 @@ public final class FlashlightManager implements Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onEntityPickupItem(EntityPickupItemEvent event) {
         ItemStack item = event.getItem().getItemStack();
-        if (!FlashlightItemFactory.isFlashlightOn(item)) {
+        if (!isFlashlightOnCheck.test(item)) {
             return;
         }
-        event.getItem().setItemStack(toFlashlightOffPreservingAmount(item));
+        event.getItem().setItemStack(flashlightOffConverter.apply(item));
     }
 
-    private static boolean isContainerTopInventory(Inventory top) {
+    static boolean isContainerTopInventory(Inventory top) {
         if (top == null) {
             return false;
         }
@@ -426,7 +471,7 @@ public final class FlashlightManager implements Listener {
         UUID uuid = player.getUniqueId();
         boolean isLit = litPlayers.contains(uuid);
         Inventory top = event.getView().getTopInventory();
-        boolean hasContainerTop = isContainerTopInventory(top);
+        boolean hasContainerTop = containerTopCheck.test(top);
         Inventory clickedInv = event.getClickedInventory();
 
         ItemStack current = event.getCurrentItem();
@@ -450,6 +495,14 @@ public final class FlashlightManager implements Listener {
                 if (isFlashlightOnCheck.test(offHand)) {
                     player.getInventory().setItemInOffHand(flashlightOffConverter.apply(offHand));
                 }
+            }
+            if (event.getClick() == ClickType.DOUBLE_CLICK) {
+                nextTickScheduler.accept(() -> {
+                    Player p = playerLookup.apply(uuid);
+                    if (p != null && p.isOnline() && !litPlayers.contains(uuid)) {
+                        swapInventoryFlashlightsOff(p);
+                    }
+                });
             }
             return;
         }
@@ -501,15 +554,26 @@ public final class FlashlightManager implements Listener {
             return;
         }
         Inventory top = event.getView().getTopInventory();
-        boolean hasContainerTop = isContainerTopInventory(top);
+        boolean hasContainerTop = containerTopCheck.test(top);
         int topSize = hasContainerTop ? top.getSize() : 0;
         boolean dragsIntoContainer = hasContainerTop && event.getRawSlots().stream().anyMatch(slot -> slot < topSize);
         if (dragsIntoContainer || !litPlayers.contains(player.getUniqueId())) {
+            UUID uuid = player.getUniqueId();
             event.setCancelled(true);
             event.setCursor(flashlightOffConverter.apply(oldCursor));
             if (dragsIntoContainer) {
                 forceOff(player);
             }
+            // Also normalize cursor on the next tick in case CraftBukkit restores pre-drag carried state on cancel.
+            nextTickScheduler.accept(() -> {
+                Player p = playerLookup.apply(uuid);
+                if (p != null && p.isOnline() && !litPlayers.contains(uuid)) {
+                    ItemStack cur = p.getItemOnCursor();
+                    if (isFlashlightOnCheck.test(cur)) {
+                        p.setItemOnCursor(flashlightOffConverter.apply(cur));
+                    }
+                }
+            });
         }
     }
 
@@ -783,6 +847,10 @@ public final class FlashlightManager implements Listener {
         return created;
     }
 
+    void markLitForTest(UUID uuid) {
+        litPlayers.add(Objects.requireNonNull(uuid, "uuid"));
+    }
+
     void recordImpactKeyForTest(UUID uuid, LightLeaseRegistry.BlockKey key) {
         if (key == null) {
             currentImpactKeys.remove(uuid);
@@ -839,24 +907,24 @@ public final class FlashlightManager implements Listener {
         return off;
     }
 
-    private static void swapInventoryFlashlightsOff(Player player) {
+    private void swapInventoryFlashlightsOff(Player player) {
         PlayerInventory inv = player.getInventory();
         int size = inv.getSize();
         for (int i = 0; i < size; i++) {
             ItemStack item = inv.getItem(i);
-            if (FlashlightItemFactory.isFlashlightOn(item)) {
-                inv.setItem(i, toFlashlightOffPreservingAmount(item));
+            if (isFlashlightOnCheck.test(item)) {
+                inv.setItem(i, flashlightOffConverter.apply(item));
             }
         }
         if (size <= 40) {
             ItemStack offHand = inv.getItemInOffHand();
-            if (FlashlightItemFactory.isFlashlightOn(offHand)) {
-                inv.setItemInOffHand(toFlashlightOffPreservingAmount(offHand));
+            if (isFlashlightOnCheck.test(offHand)) {
+                inv.setItemInOffHand(flashlightOffConverter.apply(offHand));
             }
         }
         ItemStack cursor = player.getItemOnCursor();
-        if (FlashlightItemFactory.isFlashlightOn(cursor)) {
-            player.setItemOnCursor(toFlashlightOffPreservingAmount(cursor));
+        if (isFlashlightOnCheck.test(cursor)) {
+            player.setItemOnCursor(flashlightOffConverter.apply(cursor));
         }
     }
 

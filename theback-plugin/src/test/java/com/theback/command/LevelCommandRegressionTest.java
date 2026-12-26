@@ -18,9 +18,10 @@ import static org.junit.jupiter.api.Assertions.*;
 class LevelCommandRegressionTest {
 
     @Test
-    void levelOverworldWithActiveSessionRoutesThroughEscapeHandlerInsteadOfRawTeleport() {
+    void levelOverworldWithActiveSessionRoutesThroughEscapeHandlerAndInvokesCancelCallback() {
         UUID playerId = UUID.randomUUID();
         AtomicInteger escapeCalls = new AtomicInteger();
+        AtomicInteger cancelCalls = new AtomicInteger();
         AtomicInteger teleportCalls = new AtomicInteger();
         List<String> messages = new ArrayList<>();
 
@@ -33,12 +34,14 @@ class LevelCommandRegressionTest {
                 p -> {
                     escapeCalls.incrementAndGet();
                     return true;
-                }
+                },
+                p -> cancelCalls.incrementAndGet()
         );
 
         cmd.execute(source, new String[]{"overworld"});
 
         assertEquals(1, escapeCalls.get(), "/level overworld with an active session must invoke escapeToOverworld");
+        assertEquals(1, cancelCalls.get(), "/level overworld must invoke cutscene cancel callback after successful escape");
         assertEquals(0, teleportCalls.get(), "/level overworld must NOT raw-teleport past SessionLifecycleManager");
         assertTrue(messages.stream().anyMatch(m -> m.contains("restored your inventory")));
     }
@@ -47,6 +50,7 @@ class LevelCommandRegressionTest {
     void levelOverworldWithActiveSessionAndFailedEscapeDoesNotRawTeleport() {
         UUID playerId = UUID.randomUUID();
         AtomicInteger escapeCalls = new AtomicInteger();
+        AtomicInteger cancelCalls = new AtomicInteger();
         AtomicInteger teleportCalls = new AtomicInteger();
         List<String> messages = new ArrayList<>();
 
@@ -59,12 +63,14 @@ class LevelCommandRegressionTest {
                 p -> {
                     escapeCalls.incrementAndGet();
                     return false;
-                }
+                },
+                p -> cancelCalls.incrementAndGet()
         );
 
         cmd.execute(source, new String[]{"overworld"});
 
         assertEquals(1, escapeCalls.get());
+        assertEquals(0, cancelCalls.get(), "Failed escape must not invoke cutscene cancel callback");
         assertEquals(0, teleportCalls.get(), "Failed escape must not raw-teleport admin into Overworld Restore Quarantine");
         assertTrue(messages.stream().anyMatch(m -> m.contains("/gimmmiemyinventoryback")));
     }

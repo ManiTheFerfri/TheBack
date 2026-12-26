@@ -753,17 +753,15 @@ public final class CutsceneManager implements Listener {
                     || (cutscene == null && wasLockedHold && teleportedHold);
             if (readyToActivate && verifier.isClearedBackroomsStateDurable(uuid)) {
                 boolean hadFlashlight = cutscene != null && cutscene.flashlightGranted;
-                if (!hadFlashlight) {
-                    bridge.giveFlashlightOff();
-                    if (cutscene != null) {
-                        cutscene.flashlightGranted = true;
-                    }
-                }
                 sessionStore.markState(uuid, SessionState.ACTIVE);
                 if (isSessionActive(uuid)) {
+                    if (!hadFlashlight) {
+                        bridge.giveFlashlightOff();
+                        if (cutscene != null) {
+                            cutscene.flashlightGranted = true;
+                        }
+                    }
                     bridge.saveData();
-                } else if (cutscene != null) {
-                    cutscene.flashlightGranted = false;
                 }
             }
             lockedAwaitingEntryVerification.remove(uuid);
