@@ -316,6 +316,10 @@ class FlickerEngineTest {
         // Verify exact mount levels 3..8 (red) and 9 (white) plus ceiling_light = 10.
         assertEquals(3, FixtureIndex.resolveLitLeaseLevel(FixtureType.EMERGENCY_LIGHT,
                 registry.byStateId(registry.resolveStateId("spb-revamped:emergency_light", Map.of("face", "wall", "facing", "east", "red_light", "true")))));
+        assertEquals(3, FixtureIndex.resolveLitLeaseLevel(FixtureType.EMERGENCY_LIGHT,
+                registry.byStateId(registry.resolveStateId("spb-revamped:emergency_light", Map.of("face", "wall", "facing", "east", "red_light", "false")))));
+        assertEquals(9, FixtureIndex.resolveUnlitLeaseLevel(FixtureType.EMERGENCY_LIGHT,
+                registry.byStateId(registry.resolveStateId("spb-revamped:emergency_light", Map.of("face", "wall", "facing", "east", "red_light", "false")))));
         assertEquals(4, FixtureIndex.resolveLitLeaseLevel(FixtureType.EMERGENCY_LIGHT,
                 registry.byStateId(registry.resolveStateId("spb-revamped:emergency_light", Map.of("face", "wall", "facing", "west", "red_light", "true")))));
         assertEquals(5, FixtureIndex.resolveLitLeaseLevel(FixtureType.EMERGENCY_LIGHT,

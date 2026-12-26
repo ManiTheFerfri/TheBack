@@ -495,3 +495,45 @@ test("packPbr uses atomic staging and leaves no partial outputDir on failure", (
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("chain_fence_n.png neutralizes transparent texels and pavement_n.png renormalizes short normals", () => {
+  // m-2: chain_fence transparent pixels must be neutral (128, 128), never (-1,-1) = (0, 0)
+  const cfColor = decodePngStrict(
+    fs.readFileSync(path.join(UPSTREAM_TEXTURES_DIR, "block", "pbr", "chain_fence", "chain_fence_color.png"))
+  );
+  const cfNorm = readPngWithHeader(path.join(BUILD_BLOCK_DIR, "chain_fence_n.png"));
+  assert.equal(cfNorm.width, cfColor.width);
+  assert.equal(cfNorm.height, cfColor.height);
+  let transparentChecked = 0;
+  for (let i = 0; i < cfColor.data.length; i += 4) {
+    if (cfColor.data[i + 3] === 0) {
+      assert.equal(cfNorm.data[i], 128, `chain_fence_n.png transparent pixel R must be 128 at byte ${i}`);
+      assert.equal(cfNorm.data[i + 1], 128, `chain_fence_n.png transparent pixel G must be 128 at byte ${i}`);
+      transparentChecked++;
+    }
+  }
+  assert.ok(transparentChecked > 0, "Expected transparent pixels in chain_fence");
+
+  // m-3: pavement_n.png must renormalize short upstream vectors (mean|N| ~= 0.8345) before discarding B
+  const pvUp = decodePngStrict(
+    fs.readFileSync(path.join(UPSTREAM_TEXTURES_DIR, "block", "pbr", "pavement", "pavement_normal.png"))
+  );
+  const pvNorm = readPngWithHeader(path.join(BUILD_BLOCK_DIR, "pavement_n.png"));
+  assert.equal(pvNorm.width, pvUp.width);
+  assert.equal(pvNorm.height, pvUp.height);
+  let renormChecked = 0;
+  for (let i = 0; i < pvUp.data.length; i += 4) {
+    const fx = (pvUp.data[i] - 127.5) / 127.5;
+    const fy = (pvUp.data[i + 1] - 127.5) / 127.5;
+    const fz = (pvUp.data[i + 2] - 127.5) / 127.5;
+    const len = Math.hypot(fx, fy, fz);
+    if (len < 0.98) {
+      const expR = Math.max(0, Math.min(255, Math.round((fx / len) * 127.5 + 127.5)));
+      const expG = Math.max(0, Math.min(255, Math.round((fy / len) * 127.5 + 127.5)));
+      assert.equal(pvNorm.data[i], expR, `pavement_n.png R not renormalized at byte ${i}`);
+      assert.equal(pvNorm.data[i + 1], expG, `pavement_n.png G not renormalized at byte ${i}`);
+      renormChecked++;
+    }
+  }
+  assert.ok(renormChecked > 0, "Expected non-unit normals in pavement_normal.png");
+});

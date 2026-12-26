@@ -237,6 +237,32 @@ function classifyBlock(id) {
   return { category: "G_NONCOLL", carrierType: "DISPLAY_NONCOLLIDING", collider: "NONE", narrowHalfWidth: null };
 }
 
+const EMERGENCY_RED_LEASE_BY_FACE = {
+  ceiling: 8,
+  floor: 7
+};
+
+const EMERGENCY_RED_LEASE_BY_WALL_FACING = {
+  east: 3,
+  west: 4,
+  north: 5,
+  south: 6
+};
+
+function resolveEmergencyLightLease(when) {
+  if (when.red_light !== "true") return 9;
+  if (when.face === "wall") {
+    return EMERGENCY_RED_LEASE_BY_WALL_FACING[when.facing] ?? 5;
+  }
+  return EMERGENCY_RED_LEASE_BY_FACE[when.face] ?? 7;
+}
+
+function resolveLightLeaseLevel(id, when) {
+  if (id === "ceiling_light") return 10;
+  if (id === "emergency_light") return resolveEmergencyLightLease(when);
+  return undefined;
+}
+
 function buildLightNbtRules(isLitModel, isUnlitModel) {
   const rules = [];
   for (const on of ["false", "true"]) {
@@ -557,13 +583,15 @@ function main() {
           when,
           carrierBlock,
           carrierProps,
-          model,
+          model: id === "pool_sky" ? "theback:block/pool_sky" : model,
           itemModel,
           legacyCmd: null,
           mcEntity: mcBase,
           yRot,
           xRot
         };
+        const leaseLevel = resolveLightLeaseLevel(id, when);
+        if (leaseLevel !== undefined) st.lightLeaseLevel = leaseLevel;
         if (vv.uvlock) st.uvlock = true;
         states.push(st);
       }

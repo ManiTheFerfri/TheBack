@@ -92,7 +92,7 @@ $bmConfig = @(
     "  player-armor: false"
     "pack:"
     "  use-obfuscation: false"
-    "  rotation-mode: AUTO"
+    "  rotation-mode: LEGACY"
     "  display-context:"
     "    fixed: true"
     "    head: false"

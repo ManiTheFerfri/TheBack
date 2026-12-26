@@ -251,7 +251,7 @@ test("skin_walker_disguise.bbmodel: v4.10, 13 bones, 12 cubes, baked 11.0s trans
   );
 });
 
-test("walker.bbmodel: 52 bones, 47 cubes, ±90° leg rotations, fullbright eyes on walker.png", () => {
+test("walker.bbmodel: 52 bones, 47 cubes, baked axis-aligned legs, fullbright eyes on walker.png", () => {
   const filePath = path.join(MODELS_DIR, "walker.bbmodel");
   assert.ok(fs.existsSync(filePath), "walker.bbmodel must exist");
   const model = readJson(filePath);
@@ -281,18 +281,26 @@ test("walker.bbmodel: 52 bones, 47 cubes, ±90° leg rotations, fullbright eyes 
     }
   }
 
-  // Exact ±90° local cube rotations (Blockbench native: even=-90, odd=+90) + mirror + bone-vs-cube pivot preservation
+  // Baked ±90° leg cube rotations -> axis-aligned [0,0,0] extending along +Z with exact up/down UV rotations
   const elementByUuid = new Map(model.elements.map((e) => [e.uuid, e]));
   for (let l = 1; l <= 6; l++) {
     const segCount = l <= 2 ? 5 : 6;
     const isEven = l % 2 === 0;
-    const expectedRotY = isEven ? -90 : 90;
     for (let s = 1; s <= segCount; s++) {
       const segNode = boneByName.get(`segment${s}_leg${l}`);
       const ids = collectElementIds(segNode);
       assert.equal(ids.length, 1, `segment${s}_leg${l} must have 1 cube`);
       const cube = elementByUuid.get(ids[0]);
-      assert.deepEqual(cube.rotation, [0, expectedRotY, 0], `segment${s}_leg${l} cube rotation`);
+      assert.deepEqual(cube.rotation, [0, 0, 0], `segment${s}_leg${l} cube rotation must be baked to [0,0,0]`);
+      assert.equal(cube.box_uv, false, `segment${s}_leg${l} baked cube must set box_uv: false`);
+      assert.equal(cube.uv_offset, undefined, `segment${s}_leg${l} baked cube must drop stale uv_offset`);
+      const dx = cube.to[0] - cube.from[0];
+      const dy = cube.to[1] - cube.from[1];
+      const dz = cube.to[2] - cube.from[2];
+      assert.equal(dx, dy, `segment${s}_leg${l} square cross-section after ±90° bake`);
+      assert.ok(dz > dx, `segment${s}_leg${l} baked leg must extend along +Z (dx=${dx}, dz=${dz})`);
+      assert.equal(cube.faces.up.rotation, isEven ? 90 : 270, `segment${s}_leg${l} up face UV rotation`);
+      assert.equal(cube.faces.down.rotation, isEven ? 270 : 90, `segment${s}_leg${l} down face UV rotation`);
       if (!isEven) {
         assert.equal(cube.mirror_uv, true, `segment${s}_leg${l} odd leg cube must have mirror_uv: true`);
       }
@@ -473,6 +481,119 @@ test("buildBetterModelLegacy fails closed on 2-child composite model.models", as
       () => buildBetterModelLegacy({ inputZip, outputZip }),
       /Unsupported composite BetterModel item definition with multiple models/
     );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("export-bettermodel-pack scripts enforce rotation-mode: LEGACY and legacy builder skips multi-model player_limb + strips light_emission", async () => {
+  const ps1 = fs.readFileSync(path.join(MODELS_DIR, "export-bettermodel-pack.ps1"), "utf8");
+  const sh = fs.readFileSync(path.join(MODELS_DIR, "export-bettermodel-pack.sh"), "utf8");
+  assert.match(ps1, /rotation-mode:\s*LEGACY/, "export-bettermodel-pack.ps1 must set rotation-mode: LEGACY");
+  assert.match(sh, /rotation-mode:\s*LEGACY/, "export-bettermodel-pack.sh must set rotation-mode: LEGACY");
+  assert.doesNotMatch(ps1, /rotation-mode:\s*AUTO/, "export-bettermodel-pack.ps1 must not use rotation-mode: AUTO");
+  assert.doesNotMatch(sh, /rotation-mode:\s*AUTO/, "export-bettermodel-pack.sh must not use rotation-mode: AUTO");
+
+  const { buildBetterModelLegacy, readZipEntries } = await import(
+    pathToFileURL(path.join(REPO_ROOT, "resourcepack", "build-bettermodel-legacy.mjs")).href
+  );
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "theback-bm-m3-"));
+  try {
+    const inputZip = path.join(tmpDir, "input.zip");
+    const outputZip = path.join(tmpDir, "BetterModel-Legacy.zip");
+    await new Promise((resolve, reject) => {
+      const out = fs.createWriteStream(inputZip);
+      const zip = archiver("zip", { zlib: { level: 6 } });
+      out.on("close", resolve);
+      zip.on("error", reject);
+      zip.pipe(out);
+      zip.append(
+        JSON.stringify({ model: { type: "minecraft:model", model: "theback_models:model/glow" } }),
+        { name: "assets/theback_models/items/model/glow.json" }
+      );
+      zip.append(
+        JSON.stringify({
+          model: {
+            type: "minecraft:condition",
+            property: "custom_model_data",
+            on_true: {
+              type: "minecraft:composite",
+              models: [
+                { type: "minecraft:model", model: "theback_models:player_limb/part_1" },
+                {
+                  type: "minecraft:select",
+                  cases: [{ when: "a", model: { type: "minecraft:model", model: "theback_models:player_limb/part_2" } }]
+                }
+              ]
+            },
+            on_false: { type: "minecraft:empty" }
+          }
+        }),
+        { name: "assets/theback_models/items/player_limb/head.json" }
+      );
+      zip.append(
+        JSON.stringify({
+          elements: [{ from: [0, 0, 0], to: [1, 1, 1], light_emission: 15, faces: {} }]
+        }),
+        { name: "assets/theback_models/models/model/glow.json" }
+      );
+      zip.finalize();
+    });
+
+    const result = await buildBetterModelLegacy({ inputZip, outputZip });
+    assert.equal(result.overrideCount, 1, "must emit only representable model/glow");
+    assert.equal(result.skippedPlayerLimbCount, 1, "must skip multi-part player_limb composite instead of collapsing");
+
+    const entries = readZipEntries(outputZip);
+    const glow = JSON.parse(entries.get("assets/theback_models/models/model/glow.json").toString("utf8"));
+    assert.equal(glow.elements[0].light_emission, undefined, "must strip light_emission for pack_format 34");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("buildBetterModelLegacy splits allowlisted walker_head composite into 3 exact CMD entries", async () => {
+  const { buildBetterModelLegacy, readZipEntries } = await import(
+    pathToFileURL(path.join(REPO_ROOT, "resourcepack", "build-bettermodel-legacy.mjs")).href
+  );
+  const realPack = path.join(MODELS_DIR, "build", "TheBack-BetterModel-Pack.zip");
+  assert.ok(fs.existsSync(realPack), "Re-exported TheBack-BetterModel-Pack.zip must exist");
+
+  // Confirm 0 Euler rotations and 0 non-legacy angles in the real re-exported pack
+  const validAngles = new Set([-45, -22.5, 0, 22.5, 45]);
+  const packEntries = readZipEntries(realPack);
+  for (const [name, buf] of packEntries.entries()) {
+    if (!name.startsWith("assets/theback_models/models/") || !name.endsWith(".json")) continue;
+    const obj = JSON.parse(buf.toString("utf8"));
+    for (const el of obj.elements ?? []) {
+      if (!el.rotation) continue;
+      assert.equal("x" in el.rotation || "y" in el.rotation || "z" in el.rotation, false, `${name}: unexpected Euler rotation`);
+      if (el.rotation.angle !== undefined) {
+        assert.ok(validAngles.has(el.rotation.angle), `${name}: non-legacy angle ${el.rotation.angle}`);
+      }
+    }
+  }
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "theback-bm-walker-head-"));
+  try {
+    const outputZip = path.join(tmpDir, "BetterModel-Legacy.zip");
+    const result = await buildBetterModelLegacy({ inputZip: realPack, outputZip });
+    assert.equal(result.splitCompositeCount, 1, "must split exact 1 allowlisted composite (walker_head)");
+    assert.equal(result.skippedPlayerLimbCount, 12, "must skip all 12 unrepresentable player_limb composites");
+    for (const i of [1, 2, 3]) {
+      const entry = result.cmdMap[`model/walker_head_${i}`];
+      assert.ok(entry, `missing split entry model/walker_head_${i}`);
+      assert.equal(entry.model, `theback_models:model/walker_head_${i}`);
+      assert.equal(entry.compositeParent, "model/walker_head");
+    }
+    const outEntries = readZipEntries(outputZip);
+    for (const [name, buf] of outEntries.entries()) {
+      if (!name.startsWith("assets/theback_models/models/") || !name.endsWith(".json")) continue;
+      const obj = JSON.parse(buf.toString("utf8"));
+      for (const el of obj.elements ?? []) {
+        assert.equal(el.light_emission, undefined, `${name}: light_emission must be stripped`);
+      }
+    }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

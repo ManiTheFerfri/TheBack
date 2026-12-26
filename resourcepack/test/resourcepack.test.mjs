@@ -661,3 +661,102 @@ test("11. writeZip fails closed on missing source file (archiver warning)", asyn
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("12. RP model integrity: ceiling tiny_fluorescent_light, UVs in [0,16], zero broken refs, pruned item models, 64x16 black_screen", async () => {
+  const { decodePng } = await import("../pack-pbr.mjs");
+  const expectedItemModels = new Set(
+    Object.values(manifest.items)
+      .map((it) => it.model)
+      .filter((m) => typeof m === "string" && m.startsWith("theback:item/"))
+      .map((m) => `assets/theback/models/${m.slice("theback:".length)}.json`)
+  );
+  assert.equal(expectedItemModels.size, 34);
+
+  for (const variant of Object.keys(ZIP_VARIANTS)) {
+    const zip = getZip(variant);
+
+    // M-2: tiny_fluorescent_light must mount flush to ceiling (y=14..16), not floor (y=0..2)
+    for (const modelKey of [
+      "assets/theback/models/block/tiny_fluorescent_light.json",
+      "assets/theback/models/block/tiny_fluorescent_light_on.json"
+    ]) {
+      const m = zip.readJson(modelKey);
+      assert.deepEqual(m.elements[0].from, [6, 14, 6], `${variant} ${modelKey} must start at y=14`);
+      assert.deepEqual(m.elements[0].to, [10, 16, 10], `${variant} ${modelKey} must end at y=16`);
+    }
+
+    // m-1 & m-6: broken/orphan/unreferenced item models and unused flashlight_wand.png excluded
+    assert.ok(!zip.has("assets/theback/models/item/staircase.json"), `${variant}: broken item/staircase.json must be excluded`);
+    assert.ok(!zip.has("assets/theback/models/item/poolrooms_window.json"), `${variant}: orphan item/poolrooms_window.json must be excluded`);
+    assert.ok(!zip.has("assets/theback/textures/item/flashlight_wand.png"), `${variant}: unused flashlight_wand.png must be excluded`);
+
+    const shippedItemModels = [...zip.entries.keys()].filter(
+      (k) => k.startsWith("assets/theback/models/item/") && k.endsWith(".json")
+    );
+    assert.deepEqual(
+      shippedItemModels.sort(),
+      [...expectedItemModels].sort(),
+      `${variant}: models/item/ must contain exactly the 34 manifest-referenced item models`
+    );
+
+    // M-4 & m-1: every model UV coordinate strictly in [0, 16], zero broken parents, zero missing theback: textures
+    for (const name of zip.entries.keys()) {
+      if (!name.startsWith("assets/theback/models/") || !name.endsWith(".json")) continue;
+      const obj = zip.readJson(name);
+
+      if (typeof obj.parent === "string" && obj.parent.startsWith("theback:")) {
+        const parentPath = `assets/theback/models/${obj.parent.slice("theback:".length)}.json`;
+        assert.ok(zip.has(parentPath), `${variant} ${name}: broken parent ${obj.parent}`);
+      }
+      for (const [tk, tv] of Object.entries(obj.textures || {})) {
+        if (typeof tv === "string" && tv.startsWith("theback:")) {
+          const texPath = `assets/theback/textures/${tv.slice("theback:".length)}.png`;
+          assert.ok(zip.has(texPath), `${variant} ${name}: missing texture ${tk} -> ${tv}`);
+        }
+      }
+      for (const [ei, el] of (obj.elements || []).entries()) {
+        for (const [fn, face] of Object.entries(el.faces || {})) {
+          if (!Array.isArray(face.uv)) continue;
+          for (const coord of face.uv) {
+            assert.ok(
+              Number.isFinite(coord) && coord >= 0 && coord <= 16,
+              `${variant} ${name}[${ei}].${fn} UV out of [0,16]: ${JSON.stringify(face.uv)}`
+            );
+          }
+        }
+      }
+    }
+
+    // M-4 regression: preserve exact texel spans and flip orientations on shifted big_pipe / big_pipe_middle faces
+    for (const [modelKey, checks] of [
+      [
+        "assets/theback/models/block/big_pipe.json",
+        [
+          [0, "north", 6, 6],
+          [12, "up", 6, 16],
+          [14, "down", 6, 16]
+        ]
+      ],
+      [
+        "assets/theback/models/block/big_pipe_middle.json",
+        [
+          [0, "north", 6, 6],
+          [2, "up", 6, 16],
+          [4, "down", 6, 16]
+        ]
+      ]
+    ]) {
+      const m = zip.readJson(modelKey);
+      for (const [elIdx, faceName, expDu, expDv] of checks) {
+        const uv = m.elements[elIdx].faces[faceName].uv;
+        assert.equal(Math.abs(uv[2] - uv[0]), expDu, `${variant} ${modelKey}[${elIdx}].${faceName} dU mismatch: ${JSON.stringify(uv)}`);
+        assert.equal(Math.abs(uv[3] - uv[1]), expDv, `${variant} ${modelKey}[${elIdx}].${faceName} dV mismatch: ${JSON.stringify(uv)}`);
+      }
+    }
+
+    // m-4: black_screen.png is widescreen 64x16 (4:1)
+    const bsPng = decodePng(zip.readBuffer("assets/theback/textures/font/black_screen.png"), "black_screen.png");
+    assert.equal(bsPng.width, 64, `${variant}: black_screen.png width must be 64`);
+    assert.equal(bsPng.height, 16, `${variant}: black_screen.png height must be 16`);
+  }
+});

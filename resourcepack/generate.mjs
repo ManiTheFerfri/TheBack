@@ -119,6 +119,25 @@ function jsonBuf(obj) {
   return Buffer.from(JSON.stringify(obj, null, 2) + "\n", "utf8");
 }
 
+function normalizeUvPair(a, b) {
+  const min = Math.min(a, b);
+  const max = Math.max(a, b);
+  if (min >= 0 && max <= 16) return [a, b];
+  let x = a;
+  let y = b;
+  const span = max - min;
+  if (span <= 16) {
+    // Shift strictly into [0, 16] preserving exact texel span and flip orientation
+    const shift = min < 0 ? -min : 16 - max;
+    x += shift;
+    y += shift;
+  } else {
+    x = Math.max(0, Math.min(16, x));
+    y = Math.max(0, Math.min(16, y));
+  }
+  return [+x.toFixed(5), +y.toFixed(5)];
+}
+
 function rewriteModelObject(obj, relPath) {
   const clone = structuredClone(obj);
   if (typeof clone.parent === "string") {
@@ -142,6 +161,17 @@ function rewriteModelObject(obj, relPath) {
         if (typeof v !== "string") continue;
         const pbrMapped = PBR_REWRITE_MAP.get(v) ?? v;
         clone.textures[k] = pbrMapped.replace(/^spb-revamped:/, "theback:");
+      }
+    }
+  }
+  if (Array.isArray(clone.elements)) {
+    for (const el of clone.elements) {
+      if (!el?.faces || typeof el.faces !== "object") continue;
+      for (const face of Object.values(el.faces)) {
+        if (!Array.isArray(face?.uv) || face.uv.length !== 4) continue;
+        const [u1, u2] = normalizeUvPair(face.uv[0], face.uv[2]);
+        const [v1, v2] = normalizeUvPair(face.uv[1], face.uv[3]);
+        face.uv = [u1, v1, u2, v2];
       }
     }
   }
@@ -370,8 +400,8 @@ function buildSmilerAssets(commonBuffers) {
 }
 
 function buildFontAssets(commonBuffers, commonFiles) {
-  // Opaque 16x16 black screen overlay (\uE000)
-  commonBuffers.set("assets/theback/textures/font/black_screen.png", makeSolidPng(16, 16, 0, 0, 0, 255));
+  // Opaque 64x16 (4:1 wide) black screen overlay (\uE000) to cover 16:9 and 21:9 screens edge-to-edge
+  commonBuffers.set("assets/theback/textures/font/black_screen.png", makeSolidPng(64, 16, 0, 0, 0, 255));
 
   // Shader overlay textures (\uE001..\uE003)
   for (const name of ["you_cant_escape.png", "creepy_face1.png", "creepy_face2.png"]) {
@@ -628,6 +658,13 @@ function buildLang(commonBuffers) {
 }
 
 function buildModels(manifest, commonBuffers) {
+  const referencedItemModels = new Set(
+    Object.values(manifest.items)
+      .map((entry) => entry.model)
+      .filter((m) => typeof m === "string" && m.startsWith("theback:item/"))
+      .map((m) => `${m.slice("theback:".length)}.json`)
+  );
+
   const models = new Map();
   const loadDir = (baseDir) => {
     const modelsRoot = path.join(baseDir, "models");
@@ -635,6 +672,7 @@ function buildModels(manifest, commonBuffers) {
       if (!full.endsWith(".json")) continue;
       const rel = path.relative(modelsRoot, full).replace(/\\/g, "/");
       if (rel === "block/pallet.json") continue; // Skip broken unreferenced orphan
+      if (rel.startsWith("item/") && !referencedItemModels.has(rel)) continue; // Skip broken/orphan/unused upstream item wrappers
       models.set(rel, JSON.parse(fs.readFileSync(full, "utf8")));
     }
   };
@@ -649,6 +687,14 @@ function buildModels(manifest, commonBuffers) {
 
   // Replace power_pole with smooth Legacy-safe 16-face cylinder
   rewrittenModels.set("block/power_pole.json", buildPowerPoleCylinderModel());
+
+  // Fix tiny_fluorescent_light vertical bounds to ceiling mount (y=14..16),
+  // matching TinyFluorescentLightBlock.java:24 and TinyFluorescentLightBlockEntityRenderer.java:60-65
+  const tinyFluorModel = rewrittenModels.get("block/tiny_fluorescent_light.json");
+  if (tinyFluorModel?.elements?.[0]) {
+    tinyFluorModel.elements[0].from = [6, 14, 6];
+    tinyFluorModel.elements[0].to = [10, 16, 10];
+  }
 
   // pool_sky inherits fluorescent_light
   rewrittenModels.set("block/pool_sky.json", {
@@ -671,7 +717,6 @@ function buildModels(manifest, commonBuffers) {
   // Custom handheld flashlight textures (missing in upstream) & item models
   commonBuffers.set("assets/theback/textures/item/flashlight_off.png", makeFlashlightPng(false));
   commonBuffers.set("assets/theback/textures/item/flashlight_on.png", makeFlashlightPng(true));
-  commonBuffers.set("assets/theback/textures/item/flashlight_wand.png", makeFlashlightPng(false));
 
   rewrittenModels.set("item/flashlight_off.json", {
     parent: "minecraft:item/handheld",
@@ -747,9 +792,32 @@ export function writeZip(outPath, bufferEntries, fileEntries) {
   });
 }
 
+function isBuiltTexturesStale() {
+  if (!fs.existsSync(BUILT_TEXTURES_DIR)) return true;
+  const outFiles = walkFiles(BUILT_TEXTURES_DIR);
+  if (outFiles.length === 0) return true;
+  let oldestOutMtime = Infinity;
+  for (const f of outFiles) {
+    const mtime = fs.statSync(f).mtimeMs;
+    if (mtime < oldestOutMtime) oldestOutMtime = mtime;
+  }
+  const inputs = [
+    path.join(__dirname, "pack-pbr.mjs"),
+    path.join(REPO_ROOT, "docs", "phase-0-decisions.json"),
+    ...walkFiles(path.join(UPSTREAM_RES, "textures"))
+  ];
+  for (const f of inputs) {
+    if (fs.existsSync(f) && fs.statSync(f).mtimeMs > oldestOutMtime) {
+      return true;
+    }
+  }
+  return false;
+}
+
 async function main() {
-  if (!fs.existsSync(BUILT_TEXTURES_DIR)) {
-    console.log("Built textures not found; running pack-pbr.mjs...");
+  const skipPbr = process.argv.includes("--skip-pbr");
+  if (!skipPbr && isBuiltTexturesStale()) {
+    console.log("Built textures missing or stale; running pack-pbr.mjs...");
     packPbr({});
   }
   fs.mkdirSync(BUILD_DIR, { recursive: true });

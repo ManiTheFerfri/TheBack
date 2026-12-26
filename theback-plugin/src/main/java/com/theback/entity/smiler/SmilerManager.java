@@ -53,9 +53,11 @@ import java.util.random.RandomGenerator;
  * Manages Smiler {@link ItemDisplay} entities, Level 1 blackout &amp; Level 324 spawners,
  * flashlight stare dispelling, and server-authoritative glitch ramp &amp; damage.
  *
- * <p>Fixes the upstream inverted hysteresis bug: damage ({@code 1.0f} {@code theback:smiler} per
- * tick) begins at {@code glitchTimer >= 0.25f} ({@code tick >= 20}) and stops immediately once
- * {@code glitchTimer < 0.25f} during LOS decay.
+ * <p>Fixes the upstream inverted hysteresis bug: {@code player.damage(1.0f, smilerDamage)} is
+ * called every tick while {@code glitchTimer >= 0.25f} ({@code tick >= 20}) and stops immediately
+ * once {@code glitchTimer < 0.25f} during LOS decay. Vanilla hurt invulnerability frames remain
+ * intact (no {@code #minecraft:bypasses_cooldown} tag), yielding {@code 2.0 HP/s} effective DPS
+ * matching upstream {@code PlayerComponent.java:409-411} and {@code theback:acid_water}.
  */
 public final class SmilerManager implements Listener {
     public static final NamespacedKey SMILER_DAMAGE_TYPE_KEY = new NamespacedKey("theback", "smiler");

@@ -5,7 +5,8 @@ import { inflateSync } from "node:zlib";
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 const PBR_ROOT = resolve("upstream/src/main/resources/assets/spb-revamped/textures/block/pbr");
-const SETS = ["bricks", "crate", "concrete", "road", "pavement", "floor_tiling"];
+const SETS = ["bricks", "crate", "concrete", "road", "pavement", "floor_tiling", "chain_fence"];
+const ALPHA_MASKED_SETS = new Set(["chain_fence"]);
 const EXPECTED_HANDEDNESS = "OPENGL_PLUS_Y";
 const KNOWN_DIRECTX_OVERRIDES = new Set(["floor_tiling"]);
 
@@ -220,6 +221,12 @@ function decodePng(filePath) {
     getNormalGreenAt(x, y) {
       return this.getNormalChannelAt(x, y, 1);
     },
+    getAlphaAt(x, y) {
+      const base = y * rowBytes + x * bpp;
+      if (colorType === 6) return readSample(base, 3);
+      if (colorType === 4) return readSample(base, 1);
+      return 255;
+    },
   };
 }
 
@@ -228,10 +235,18 @@ function analyzeSet(setName) {
   const normalPath = join(PBR_ROOT, setName, `${setName}_normal.png`);
   const hImg = decodePng(heightPath);
   const nImg = decodePng(normalPath);
+  const cImg = ALPHA_MASKED_SETS.has(setName)
+    ? decodePng(join(PBR_ROOT, setName, `${setName}_color.png`))
+    : null;
 
   if (hImg.width !== nImg.width || hImg.height !== nImg.height) {
     throw new Error(
       `Dimension mismatch for '${setName}': height ${hImg.width}x${hImg.height} vs normal ${nImg.width}x${nImg.height}`
+    );
+  }
+  if (cImg && (cImg.width !== hImg.width || cImg.height !== hImg.height)) {
+    throw new Error(
+      `Dimension mismatch for '${setName}': color ${cImg.width}x${cImg.height} vs height ${hImg.width}x${hImg.height}`
     );
   }
   if (hImg.width < 3 || hImg.height < 3) {
@@ -250,6 +265,17 @@ function analyzeSet(setName) {
 
   for (let y = 1; y < hImg.height - 1; y++) {
     for (let x = 1; x < hImg.width - 1; x++) {
+      if (cImg) {
+        if (
+          cImg.getAlphaAt(x, y) <= 128 ||
+          cImg.getAlphaAt(x - 1, y) <= 128 ||
+          cImg.getAlphaAt(x + 1, y) <= 128 ||
+          cImg.getAlphaAt(x, y - 1) <= 128 ||
+          cImg.getAlphaAt(x, y + 1) <= 128
+        ) {
+          continue;
+        }
+      }
       const dhDx = hImg.getHeightAt(x + 1, y) - hImg.getHeightAt(x - 1, y);
       const nx = nImg.getNormalRedAt(x, y);
       corrX += dhDx * nx;

@@ -672,24 +672,3 @@ may consider it more useful to permit linking proprietary applications with
 the library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.  But first, please read
 <https://www.gnu.org/licenses/why-not-lgpl.html>.
-
-================================================================================
-TheBack Copyright & Upstream Attribution Notice
-================================================================================
-
-TheBack — 1:1 Paper port of SpacePotatoee's SP-Backrooms Revamped
-Copyright (C) 2026 Mani Keikhosravi
-
-This project is licensed under the GNU General Public License v3.0 (GPL-3.0),
-whose verbatim text appears above.
-
-Upstream Attribution:
-  SP-Backrooms Revamped (Spacepotato's Found Footage Mod)
-  Repository: https://github.com/SpacePotatoee/MinecraftFoundFootage
-  Original Authors (from fabric.mod.json):
-    - SpacePotato (SpacePotatoee)
-    - Herr Chaos
-    - MetaOne (Russian Translation)
-
-Modified files and Paper port implementations are marked as derived from
-SP-Backrooms Revamped and redistributed under GPL-3.0 with no warranty.
