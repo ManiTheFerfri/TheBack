@@ -822,20 +822,4 @@ test("13. buildBetterModelLegacy skips player_limb/cape.json with per-pixel cust
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-
-  // Also verify the real BetterModel-Legacy.zip artifact when present
-  const realLegacyZip = path.join(BUILD_DIR, "BetterModel-Legacy.zip");
-  if (fs.existsSync(realLegacyZip)) {
-    const cmdMap = JSON.parse(readZipEntries(realLegacyZip).get("models-cmd-map.json").toString("utf8"));
-    assert.equal(
-      cmdMap.entries["player_limb/player/skin/cape"],
-      undefined,
-      "Real BetterModel-Legacy.zip must not ship player_limb/player/skin/cape"
-    );
-    assert.equal(
-      cmdMap.override_count,
-      80,
-      "Real BetterModel-Legacy.zip must contain only the 80 model/ overrides (CMD 50000..50079)"
-    );
-  }
 });

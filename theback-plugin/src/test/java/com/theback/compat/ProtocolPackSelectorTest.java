@@ -174,7 +174,8 @@ class ProtocolPackSelectorTest {
         assertTrue(warnings.stream().anyMatch(w -> w.contains("core-v1-21-4-to-8") && w.contains("half-configured")));
         assertTrue(warnings.stream().anyMatch(w -> w.contains("core-legacy") && w.contains("half-configured")));
         assertTrue(warnings.stream().anyMatch(w -> w.contains("bettermodel") && w.contains("invalid HTTP(S) URL")));
-        assertTrue(warnings.stream().anyMatch(w -> w.contains("bettermodel-legacy") && w.contains("unconfigured")));
+        assertFalse(warnings.stream().anyMatch(w -> w.contains("bettermodel-legacy")),
+                "Blank optional bettermodel-legacy slot must not emit false warnings: " + warnings);
 
         // Constructing listener emits config warnings once.
         new MultiPackDeliveryListener(cap.logger(), cfg);
@@ -187,6 +188,80 @@ class ProtocolPackSelectorTest {
         assertEquals(1, plan.validPacks().size());
         assertEquals(MultiPackDeliveryListener.UUID_CORE_V1_21_9_PLUS, plan.validPacks().get(0).id());
         assertTrue(joinCap.handler().messages.stream().anyMatch(m -> m.contains("invalid HTTP(S) URL")));
+    }
+
+    @Test
+    void validateConfigSuppressesBlankUnusedTiersAndWarnsWhenAllCoreTiersBlank() {
+        // Valid 1.21.11-only deployment with BetterModel: zero warnings.
+        TheBackConfig.ResourcePackConfig nativeWithBm = new TheBackConfig.ResourcePackConfig(
+                true, true,
+                URL_V1219, SHA_V1219,
+                "", "",
+                "", "",
+                URL_BM, SHA_BM,
+                "", ""
+        );
+        assertTrue(MultiPackDeliveryListener.validateConfig(nativeWithBm).isEmpty(),
+                "Expected zero warnings for valid 1.21.11-only deployment: "
+                        + MultiPackDeliveryListener.validateConfig(nativeWithBm));
+
+        // Valid 1.21.11-only deployment without BetterModel: zero warnings.
+        TheBackConfig.ResourcePackConfig nativeOnly = new TheBackConfig.ResourcePackConfig(
+                true, true,
+                URL_V1219, SHA_V1219,
+                "", "",
+                "", "",
+                "", "",
+                "", ""
+        );
+        assertTrue(MultiPackDeliveryListener.validateConfig(nativeOnly).isEmpty());
+
+        // Enabled with all three core tiers blank: emits exactly one warning.
+        TheBackConfig.ResourcePackConfig allBlankEnabled = new TheBackConfig.ResourcePackConfig(
+                true, true,
+                "", "",
+                "", "",
+                "", "",
+                "", "",
+                "", ""
+        );
+        List<String> allBlankWarnings = MultiPackDeliveryListener.validateConfig(allBlankEnabled);
+        assertEquals(1, allBlankWarnings.size(), "Expected single warning when all core tiers are blank: " + allBlankWarnings);
+        assertTrue(allBlankWarnings.get(0).contains("core-v1-21-9-plus")
+                && allBlankWarnings.get(0).contains("core-v1-21-4-to-8")
+                && allBlankWarnings.get(0).contains("core-legacy"));
+
+        // Disabled with all tiers blank: zero warnings.
+        TheBackConfig.ResourcePackConfig allBlankDisabled = new TheBackConfig.ResourcePackConfig(
+                false, true,
+                "", "",
+                "", "",
+                "", "",
+                "", "",
+                "", ""
+        );
+        assertTrue(MultiPackDeliveryListener.validateConfig(allBlankDisabled).isEmpty());
+    }
+
+    @Test
+    void isValidHttpUrlEdgeCases() {
+        // IPv6 loopback literal
+        assertTrue(MultiPackDeliveryListener.isValidHttpUrl("https://[::1]/pack.zip"));
+        assertTrue(MultiPackDeliveryListener.isValidHttpUrl("http://[::1]:8080/pack.zip"));
+
+        // Underscores in hostname are rejected by java.net.URI (getHost() == null)
+        assertFalse(MultiPackDeliveryListener.isValidHttpUrl("https://my_host.example/pack.zip"));
+
+        // Embedded whitespace is rejected
+        assertFalse(MultiPackDeliveryListener.isValidHttpUrl("https://cdn.example.invalid/my pack.zip"));
+        assertFalse(MultiPackDeliveryListener.isValidHttpUrl("https://cdn.example.invalid /pack.zip"));
+
+        // Leading/trailing whitespace is trimmed and accepted
+        assertTrue(MultiPackDeliveryListener.isValidHttpUrl("  https://cdn.example.invalid/pack.zip  "));
+        assertTrue(MultiPackDeliveryListener.isValidHttpUrl("\thttp://cdn.example.invalid/pack.zip\n"));
+
+        // HTTP(S) URL with user:pass userinfo is accepted by URI host/scheme validation
+        assertTrue(MultiPackDeliveryListener.isValidHttpUrl("https://user:pass@cdn.example.invalid/pack.zip"));
     }
 
     @Test

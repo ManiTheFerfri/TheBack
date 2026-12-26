@@ -126,19 +126,28 @@ public final class MultiPackDeliveryListener implements Listener {
 
     /**
      * Returns operator-facing configuration warnings for enabled resource-pack configs:
-     * half-configured URL/SHA-1 pairs, invalid HTTP(S) URLs, unconfigured primary Core tiers,
-     * and missing legacy BetterModel overlay configuration.
+     * half-configured URL/SHA-1 pairs, invalid HTTP(S) URLs, and configs where all three
+     * primary Core tiers are blank while {@code enabled: true}.
+     * Intentionally unconfigured optional or unused version tiers do not emit warnings.
      */
     public static List<String> validateConfig(TheBackConfig.ResourcePackConfig cfg) {
         if (cfg == null || !cfg.enabled()) {
             return List.of();
         }
         List<String> warnings = new ArrayList<>();
-        checkSlotConfig(warnings, "core-v1-21-9-plus", cfg.coreV1219PlusUrl(), cfg.coreV1219PlusSha1(), true);
-        checkSlotConfig(warnings, "core-v1-21-4-to-8", cfg.coreV1214To8Url(), cfg.coreV1214To8Sha1(), true);
-        checkSlotConfig(warnings, "core-legacy", cfg.coreLegacyUrl(), cfg.coreLegacySha1(), true);
-        checkSlotConfig(warnings, "bettermodel", cfg.betterModelUrl(), cfg.betterModelSha1(), false);
-        checkSlotConfig(warnings, "bettermodel-legacy", cfg.betterModelLegacyUrl(), cfg.betterModelLegacySha1(), false);
+        checkSlotConfig(warnings, "core-v1-21-9-plus", cfg.coreV1219PlusUrl(), cfg.coreV1219PlusSha1());
+        checkSlotConfig(warnings, "core-v1-21-4-to-8", cfg.coreV1214To8Url(), cfg.coreV1214To8Sha1());
+        checkSlotConfig(warnings, "core-legacy", cfg.coreLegacyUrl(), cfg.coreLegacySha1());
+        checkSlotConfig(warnings, "bettermodel", cfg.betterModelUrl(), cfg.betterModelSha1());
+        checkSlotConfig(warnings, "bettermodel-legacy", cfg.betterModelLegacyUrl(), cfg.betterModelLegacySha1());
+
+        boolean allCoreBlank = isBlank(cfg.coreV1219PlusUrl()) && isBlank(cfg.coreV1219PlusSha1())
+                && isBlank(cfg.coreV1214To8Url()) && isBlank(cfg.coreV1214To8Sha1())
+                && isBlank(cfg.coreLegacyUrl()) && isBlank(cfg.coreLegacySha1());
+        if (allCoreBlank) {
+            warnings.add("All core resource pack tiers (core-v1-21-9-plus, core-v1-21-4-to-8, core-legacy) "
+                    + "are unconfigured while resource-pack.enabled=true.");
+        }
         return List.copyOf(warnings);
     }
 
@@ -282,16 +291,10 @@ public final class MultiPackDeliveryListener implements Listener {
         }
     }
 
-    private static void checkSlotConfig(List<String> warnings, String slotName, String url, String sha1, boolean requiredTier) {
+    private static void checkSlotConfig(List<String> warnings, String slotName, String url, String sha1) {
         boolean blankUrl = isBlank(url);
         boolean blankSha1 = isBlank(sha1);
         if (blankUrl && blankSha1) {
-            if (requiredTier) {
-                warnings.add("Primary tier slot '" + slotName + "' is unconfigured (both URL and SHA-1 are empty).");
-            } else if ("bettermodel-legacy".equals(slotName)) {
-                warnings.add("Slot 'bettermodel-legacy' is unconfigured; 1.21.0-1.21.3 clients will receive only the core legacy pack "
-                        + "(TheBack never falls back to the incompatible 1.21.4+ BetterModel pack).");
-            }
             return;
         }
         if (blankUrl != blankSha1) {

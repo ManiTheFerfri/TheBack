@@ -161,7 +161,20 @@ function resolveContained(rootDir, segs, label) {
   }
   return dest;
 }
+function assertNotSymlinkDir(dirPath, label = dirPath) {
+  let lst;
+  try {
+    lst = fs.lstatSync(dirPath);
+  } catch (err) {
+    if (err && err.code === "ENOENT") return;
+    throw err;
+  }
+  if (lst.isSymbolicLink()) {
+    throw new Error(`Refusing symlink root directory: ${label} (${dirPath})`);
+  }
+}
 function assertNoSymlinkAncestors(rootDir, targetPath) {
+  assertNotSymlinkDir(rootDir, rootDir);
   const rel = path.relative(rootDir, targetPath);
   if (!rel || rel === ".") return;
   if (rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) {
@@ -213,8 +226,23 @@ function stageVerifiedFile(srcPath, dstPath, expectedSha256, label, expectZip, s
 function stageVerifiedRuntime() {
   const deps = JSON.parse(fs.readFileSync(depsPath, "utf8"));
   const runRoot = path.resolve(runDir);
-  stageVerifiedFile(paperJarSrc, path.join(runDir, "paper.jar"), String(deps?.paper?.sha256 || "").toLowerCase(), "paper.jar", true, path.resolve(path.dirname(paperJarSrc)), runRoot);
-  stageVerifiedFile(bmJarSrc, path.join(runDir, "plugins", "BetterModel.jar"), String(deps?.betterModel?.sha256 || "").toLowerCase(), "BetterModel.jar", true, path.resolve(path.dirname(bmJarSrc), ".."), runRoot);
+  const paperSrcDir = path.resolve(path.dirname(paperJarSrc));
+  const bmSrcDir = path.resolve(path.dirname(bmJarSrc));
+  const bmSrcParent = path.resolve(bmSrcDir, "..");
+  const srcRoot = path.resolve(librariesSrcDir);
+  const dstRoot = path.resolve(runDir, "libraries");
+  const bmSrcRoot = path.resolve(bmLibsSrcDir);
+  const bmDstRoot = path.resolve(runDir, "plugins", "BetterModel", ".libs");
+  assertNotSymlinkDir(paperSrcDir, "paper.jar dir");
+  assertNotSymlinkDir(bmSrcDir, "BetterModel.jar dir");
+  assertNotSymlinkDir(bmSrcParent, "BetterModel.jar parent dir");
+  assertNotSymlinkDir(runRoot, "export-run dir");
+  assertNotSymlinkDir(srcRoot, "librariesSrcDir");
+  assertNotSymlinkDir(dstRoot, "destination libraries dir");
+  assertNotSymlinkDir(bmSrcRoot, "bmLibsSrcDir");
+  assertNotSymlinkDir(bmDstRoot, "destination .libs dir");
+  stageVerifiedFile(paperJarSrc, path.join(runDir, "paper.jar"), String(deps?.paper?.sha256 || "").toLowerCase(), "paper.jar", true, paperSrcDir, runRoot);
+  stageVerifiedFile(bmJarSrc, path.join(runDir, "plugins", "BetterModel.jar"), String(deps?.betterModel?.sha256 || "").toLowerCase(), "BetterModel.jar", true, bmSrcParent, runRoot);
   const lockedFiles = deps?.betterModelPaperLibraries?.lockedFiles;
   if (!lockedFiles || typeof lockedFiles !== "object" || Array.isArray(lockedFiles)) {
     throw new Error("betterModelPaperLibraries.lockedFiles must be a non-empty plain object");
@@ -223,8 +251,6 @@ function stageVerifiedRuntime() {
   if (entries.length === 0) {
     throw new Error("betterModelPaperLibraries.lockedFiles must not be empty");
   }
-  const srcRoot = path.resolve(librariesSrcDir);
-  const dstRoot = path.resolve(runDir, "libraries");
   for (const [relPath, expectedSha256] of entries) {
     const segs = validateLockedRelPath(relPath);
     const src = resolveContained(srcRoot, segs, relPath);
@@ -239,8 +265,6 @@ function stageVerifiedRuntime() {
   if (bmEntries.length === 0) {
     throw new Error("betterModelLibbyLibraries.lockedFiles must not be empty");
   }
-  const bmSrcRoot = path.resolve(bmLibsSrcDir);
-  const bmDstRoot = path.resolve(runDir, "plugins", "BetterModel", ".libs");
   for (const [relPath, spec] of bmEntries) {
     const segs = validateLockedRelPath(relPath);
     const expectedSha256 = String(spec?.sha256 || "").toLowerCase();
@@ -468,22 +492,46 @@ function recordOutput(chunk) {
 
 function buildJvmProxyArgs() {
   const args = [];
-  const httpsProxy = process.env.HTTPS_PROXY || process.env.https_proxy || "";
-  const httpProxy = process.env.HTTP_PROXY || process.env.http_proxy || httpsProxy;
+  const httpsRaw = process.env.HTTPS_PROXY || process.env.https_proxy || "";
+  const httpRaw = process.env.HTTP_PROXY || process.env.http_proxy || "";
+  let socksConfigured = false;
+  const warnedCredentials = new Set();
   const addProxy = (proto, raw) => {
     if (!raw) return;
+    const envLabel = `${proto.toUpperCase()}_PROXY`;
+    let u;
     try {
-      const u = new URL(raw.includes("://") ? raw : `http://${raw}`);
-      if (u.hostname) {
-        args.push(`-D${proto}.proxyHost=${u.hostname}`);
-        if (u.port) args.push(`-D${proto}.proxyPort=${u.port}`);
-      }
+      u = new URL(raw.includes("://") ? raw : `http://${raw}`);
     } catch {
-      console.warn(`Ignoring invalid ${proto.toUpperCase()}_PROXY URL: ${raw}`);
+      console.warn(`Ignoring invalid ${envLabel} URL`);
+      return;
     }
+    const scheme = u.protocol.toLowerCase();
+    const isSocks = scheme === "socks:" || scheme === "socks4:" || scheme === "socks5:";
+    if (!isSocks && scheme !== "http:" && scheme !== "https:") {
+      console.warn(`Ignoring unsupported ${envLabel} scheme: ${scheme}`);
+      return;
+    }
+    const host = u.hostname.replace(/^\[|\]$/g, "");
+    if (!host) return;
+    if ((u.username || u.password) && !warnedCredentials.has(raw)) {
+      warnedCredentials.add(raw);
+      console.warn(`Warning: ${envLabel} contains user:pass credentials; JVM proxy flags omit credentials.`);
+    }
+    if (isSocks) {
+      if (!socksConfigured) {
+        socksConfigured = true;
+        args.push(`-DsocksProxyHost=${host}`);
+        args.push(`-DsocksProxyPort=${u.port || "1080"}`);
+      }
+      return;
+    }
+    const defaultPort = scheme === "https:" ? "443" : "80";
+    args.push(`-D${proto}.proxyHost=${host}`);
+    args.push(`-D${proto}.proxyPort=${u.port || defaultPort}`);
   };
-  addProxy("https", httpsProxy || httpProxy);
-  addProxy("http", httpProxy);
+  addProxy("https", httpsRaw || httpRaw);
+  addProxy("http", httpRaw || httpsRaw);
   return args;
 }
 

@@ -44,6 +44,7 @@ const BINARY_EXTS = new Set([
 ]);
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const VALID_LEGACY_ROTATION_ANGLES = new Set([-45, -22.5, 0, 22.5, 45]);
+const VALID_ROTATION_AXES = new Set(["x", "y", "z"]);
 const CRC32_TABLE = new Uint32Array(256);
 for (let i = 0; i < 256; i++) {
   let c = i;
@@ -58,14 +59,21 @@ function crc32(buf) {
 }
 
 function parseFormatMajor(val) {
-  if (typeof val === "number" && Number.isFinite(val)) return val;
-  if (Array.isArray(val) && typeof val[0] === "number" && Number.isFinite(val[0])) return val[0];
+  if (typeof val === "number" && Number.isInteger(val)) return val;
+  if (
+    Array.isArray(val) &&
+    val.length === 2 &&
+    Number.isInteger(val[0]) &&
+    Number.isInteger(val[1])
+  ) {
+    return val[0];
+  }
   return null;
 }
 
 function parseSupportedRange(val) {
-  if (typeof val === "number" && Number.isFinite(val)) return [val, val];
-  if (Array.isArray(val) && val.length >= 2) {
+  if (typeof val === "number" && Number.isInteger(val)) return [val, val];
+  if (Array.isArray(val) && val.length === 2) {
     const lo = parseFormatMajor(val[0]);
     const hi = parseFormatMajor(val[1]);
     if (lo !== null && hi !== null) return [lo, hi];
@@ -128,7 +136,7 @@ function openZip(zipPath) {
 
     if (name.endsWith("/")) continue;
 
-    entries.set(name, () => {
+    const readEntry = () => {
       if (localOffset + 30 > buf.length || buf.readUInt32LE(localOffset) !== 0x04034b50) {
         throw new Error(`Corrupt ZIP local header for ${name} in ${zipPath}`);
       }
@@ -157,7 +165,11 @@ function openZip(zipPath) {
         );
       }
       return raw;
-    });
+    };
+    // Verify local header, decompression, size, and CRC-32 eagerly for every entry
+    // without retaining all decompressed buffers in memory.
+    readEntry();
+    entries.set(name, readEntry);
   }
   return entries;
 }
@@ -329,7 +341,7 @@ function checkPackMcmetaInZip(zipLabel, entries, errors, formatPolicy = null) {
 
 function checkModelJsonInZip(zipLabel, entries, errors, { rejectLightEmission = false } = {}) {
   for (const [name, readEntry] of entries.entries()) {
-    if (!/^assets\/[^/]+\/models\/.+\.json$/.test(name)) continue;
+    if (!/(?:^|\/)assets\/[^/]+\/models\/.+\.json$/.test(name)) continue;
     let obj;
     try {
       obj = JSON.parse(readEntry().toString("utf8"));
@@ -347,21 +359,32 @@ function checkModelJsonInZip(zipLabel, entries, errors, { rejectLightEmission = 
       if (el.rotation && typeof el.rotation === "object") {
         if ("x" in el.rotation || "y" in el.rotation || "z" in el.rotation) {
           errors.push(`[MODEL] ${zipLabel}:${name} element[${i}] uses 1.21.11-only Euler rotation {x,y,z}`);
-        } else if (
-          el.rotation.angle !== undefined &&
-          !VALID_LEGACY_ROTATION_ANGLES.has(el.rotation.angle)
-        ) {
-          errors.push(
-            `[MODEL] ${zipLabel}:${name} element[${i}] uses non-legacy rotation angle ${JSON.stringify(el.rotation.angle)}`
-          );
+        } else {
+          if (!VALID_ROTATION_AXES.has(el.rotation.axis)) {
+            errors.push(
+              `[MODEL] ${zipLabel}:${name} element[${i}] uses invalid rotation axis ${JSON.stringify(el.rotation.axis)}`
+            );
+          }
+          if (
+            el.rotation.angle !== undefined &&
+            !VALID_LEGACY_ROTATION_ANGLES.has(el.rotation.angle)
+          ) {
+            errors.push(
+              `[MODEL] ${zipLabel}:${name} element[${i}] uses non-legacy rotation angle ${JSON.stringify(el.rotation.angle)}`
+            );
+          }
         }
       }
       if (el.faces && typeof el.faces === "object") {
         for (const [faceName, face] of Object.entries(el.faces)) {
-          if (!face || typeof face !== "object" || !Array.isArray(face.uv)) continue;
-          if (face.uv.some((u) => typeof u !== "number" || !Number.isFinite(u) || u < 0 || u > 16)) {
+          if (!face || typeof face !== "object" || face.uv === undefined) continue;
+          if (
+            !Array.isArray(face.uv) ||
+            face.uv.length !== 4 ||
+            face.uv.some((u) => typeof u !== "number" || !Number.isFinite(u) || u < 0 || u > 16)
+          ) {
             errors.push(
-              `[MODEL] ${zipLabel}:${name} element[${i}].faces.${faceName}.uv out of [0, 16]: ${JSON.stringify(face.uv)}`
+              `[MODEL] ${zipLabel}:${name} element[${i}].faces.${faceName}.uv invalid (must be 4 finite numbers in [0, 16]): ${JSON.stringify(face.uv)}`
             );
           }
         }

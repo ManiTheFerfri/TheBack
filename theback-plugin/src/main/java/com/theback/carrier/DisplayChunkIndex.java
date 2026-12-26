@@ -3,6 +3,7 @@ package com.theback.carrier;
 import com.theback.carrier.CarrierDefinition.CarrierState;
 import com.theback.carrier.CarrierDefinition.ItemEntry;
 import com.theback.carrier.ChunkPropsStore.PropEntry;
+import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -24,6 +25,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -270,10 +272,110 @@ public final class DisplayChunkIndex implements Listener {
                 .put(pos, List.copyOf(poles));
     }
 
+    /**
+     * Populates tracked display UUIDs for a chunk (used by headless unit tests).
+     */
+    void putDisplaysForChunk(UUID worldId, ChunkPos pos, List<UUID> displayIds) {
+        if (displayIds == null || displayIds.isEmpty()) {
+            displaysByWorldChunk.computeIfPresent(worldId, (id, map) -> {
+                map.remove(pos);
+                return map.isEmpty() ? null : map;
+            });
+            return;
+        }
+        displaysByWorldChunk.computeIfAbsent(worldId, k -> new ConcurrentHashMap<>())
+                .put(pos, List.copyOf(displayIds));
+    }
+
+    /**
+     * Populates tracked upstream block IDs for a chunk (used by headless unit tests).
+     */
+    void putBlockIdsForChunk(UUID worldId, ChunkPos pos, Map<Long, String> blockIds) {
+        if (blockIds == null || blockIds.isEmpty()) {
+            blockIdsByWorldChunk.computeIfPresent(worldId, (id, map) -> {
+                map.remove(pos);
+                return map.isEmpty() ? null : map;
+            });
+            return;
+        }
+        blockIdsByWorldChunk.computeIfAbsent(worldId, k -> new ConcurrentHashMap<>())
+                .put(pos, Map.copyOf(blockIds));
+    }
+
     public void clearWorld(UUID worldId) {
         polesByWorldChunk.remove(worldId);
         displaysByWorldChunk.remove(worldId);
         blockIdsByWorldChunk.remove(worldId);
+    }
+
+    /**
+     * Clears all chunk tracking maps and removes orphaned non-persistent managed displays
+     * across currently loaded Backrooms worlds. Null-safe when {@code Bukkit.getServer()} is
+     * absent (headless tests) or worlds have no loaded chunks.
+     */
+    public void cleanupAll() {
+        cleanupAll(Bukkit.getServer() != null ? Bukkit.getWorlds() : List.of());
+    }
+
+    void cleanupAll(Iterable<? extends World> worlds) {
+        List<Map.Entry<UUID, List<UUID>>> trackedByWorld = new ArrayList<>();
+        for (Map.Entry<UUID, Map<ChunkPos, List<UUID>>> worldEntry : displaysByWorldChunk.entrySet()) {
+            Map<ChunkPos, List<UUID>> chunkMap = worldEntry.getValue();
+            if (chunkMap == null || chunkMap.isEmpty()) {
+                continue;
+            }
+            List<UUID> ids = new ArrayList<>();
+            for (List<UUID> chunkIds : chunkMap.values()) {
+                if (chunkIds != null) {
+                    ids.addAll(chunkIds);
+                }
+            }
+            if (!ids.isEmpty()) {
+                trackedByWorld.add(Map.entry(worldEntry.getKey(), ids));
+            }
+        }
+        polesByWorldChunk.clear();
+        displaysByWorldChunk.clear();
+        blockIdsByWorldChunk.clear();
+
+        if (worlds == null) {
+            return;
+        }
+        Map<UUID, World> worldsById = new HashMap<>();
+        for (World world : worlds) {
+            if (world != null) {
+                worldsById.put(world.getUID(), world);
+            }
+        }
+        for (Map.Entry<UUID, List<UUID>> entry : trackedByWorld) {
+            World world = worldsById.get(entry.getKey());
+            if (world == null) {
+                continue;
+            }
+            for (UUID entityId : entry.getValue()) {
+                if (entityId == null) {
+                    continue;
+                }
+                Entity entity = world.getEntity(entityId);
+                if (entity != null && entity.isValid() && !entity.isPersistent()) {
+                    entity.remove();
+                }
+            }
+        }
+        for (World world : worldsById.values()) {
+            if (!isBackroomsWorld.test(world)) {
+                continue;
+            }
+            Chunk[] loadedChunks = world.getLoadedChunks();
+            if (loadedChunks == null) {
+                continue;
+            }
+            for (Chunk chunk : loadedChunks) {
+                if (chunk != null) {
+                    removeManagedDisplays(chunk, true);
+                }
+            }
+        }
     }
 
     private static long packLocalPos(int relX, int y, int relZ) {
@@ -281,9 +383,23 @@ public final class DisplayChunkIndex implements Listener {
     }
 
     private void removeManagedDisplays(Chunk chunk) {
-        for (Entity entity : chunk.getEntities()) {
+        removeManagedDisplays(chunk, false);
+    }
+
+    private void removeManagedDisplays(Chunk chunk, boolean nonPersistentOnly) {
+        Entity[] entities = chunk.getEntities();
+        if (entities == null) {
+            return;
+        }
+        for (Entity entity : entities) {
             if (entity instanceof ItemDisplay) {
+                if (nonPersistentOnly && entity.isPersistent()) {
+                    continue;
+                }
                 PersistentDataContainer pdc = entity.getPersistentDataContainer();
+                if (pdc == null) {
+                    continue;
+                }
                 Byte flag = pdc.get(MANAGED_PROP_KEY, PersistentDataType.BYTE);
                 if (flag != null && flag == (byte) 1) {
                     entity.remove();

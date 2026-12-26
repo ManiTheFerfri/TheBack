@@ -203,7 +203,8 @@ class WorldDayCodecTest {
             assertEquals(SHA_E.toLowerCase(), packs.get(1).sha1Lower());
         }
 
-        // Legacy fallback to standard BetterModel URL when betterModelLegacyUrl is blank
+        // Legacy clients (<= 768) omit BetterModel when betterModelLegacyUrl/Sha1 are blank
+        // rather than falling back to the incompatible 1.21.4+ BetterModel pack (min_format 46)
         var legacyFallbackCfg = new TheBackConfig.ResourcePackConfig(
                 true, true,
                 "https://cdn.example/core-1219.zip", SHA_A,
@@ -213,9 +214,8 @@ class WorldDayCodecTest {
                 "", ""
         );
         var legacyFallbackPacks = MultiPackDeliveryListener.selectPacks(768, legacyFallbackCfg);
-        assertEquals(2, legacyFallbackPacks.size());
+        assertEquals(1, legacyFallbackPacks.size());
         assertEquals(MultiPackDeliveryListener.UUID_CORE_LEGACY, legacyFallbackPacks.get(0).id());
-        assertEquals(MultiPackDeliveryListener.UUID_BETTERMODEL, legacyFallbackPacks.get(1).id());
 
         // Missing URL or missing SHA-1 skips that pack cleanly
         var sparseCfg = new TheBackConfig.ResourcePackConfig(

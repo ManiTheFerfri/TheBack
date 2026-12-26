@@ -15,6 +15,8 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.type.NoteBlock;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
@@ -27,6 +29,8 @@ import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.persistence.PersistentDataContainer;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.util.Transformation;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
@@ -840,6 +844,187 @@ class CarrierRegistryTest {
         listener.onPlayerMove(standMove);
         assertTrue(standMove.getTo().getX() < 4.45, "Expected horizontal pushback for standing player");
         assertEquals(4.5 - (0.3 + 0.125), standMove.getTo().getX(), 1e-6);
+    }
+
+    @Test
+    void displayChunkIndexCleanupAllClearsMapsAndRemovesOnlyNonPersistentManagedDisplays() {
+        DisplayChunkIndex index = new DisplayChunkIndex(
+                registry,
+                w -> LEVEL0_ID.equals(w.getUID()),
+                null
+        );
+        DisplayChunkIndex.ChunkPos pos = new DisplayChunkIndex.ChunkPos(0, 0);
+
+        // 1. Headless cleanupAll() and cleanupAll(null) clear tracking maps without NPE
+        FakeEntityState trackedHeadless = new FakeEntityState(UUID.randomUUID(), true, false, (byte) 1);
+        World headlessWorld = fakeCleanupWorld(LEVEL0_ID, Map.of(), new Chunk[0]);
+        index.putPolesForChunk(LEVEL0_ID, pos, List.of(new DisplayChunkIndex.PoleEntry(4, 21, 4, 0.125)));
+        index.putDisplaysForChunk(LEVEL0_ID, pos, List.of(trackedHeadless.id));
+        index.putBlockIdsForChunk(LEVEL0_ID, pos, Map.of((20L << 8) | (4L << 4) | 4L, "spb-revamped:wall_block"));
+
+        assertEquals(1, index.getPolesNear(headlessWorld, 4.5, 4.5).size());
+        assertEquals("spb-revamped:wall_block", index.getUpstreamBlockId(new Location(headlessWorld, 4, 20, 4)));
+
+        assertDoesNotThrow(() -> index.cleanupAll());
+        assertTrue(index.getPolesNear(headlessWorld, 4.5, 4.5).isEmpty());
+        assertNull(index.getUpstreamBlockId(new Location(headlessWorld, 4, 20, 4)));
+
+        index.putPolesForChunk(LEVEL0_ID, pos, List.of(new DisplayChunkIndex.PoleEntry(4, 21, 4, 0.125)));
+        assertDoesNotThrow(() -> index.cleanupAll(null));
+        assertTrue(index.getPolesNear(headlessWorld, 4.5, 4.5).isEmpty());
+
+        // 2. World cleanup removes tracked valid non-persistent displays and orphaned non-persistent managed displays
+        FakeEntityState trackedValid = new FakeEntityState(UUID.randomUUID(), true, false, (byte) 1);
+        FakeEntityState trackedPersistent = new FakeEntityState(UUID.randomUUID(), true, true, (byte) 1);
+        FakeEntityState trackedInvalid = new FakeEntityState(UUID.randomUUID(), false, false, (byte) 1);
+
+        FakeEntityState orphanManaged = new FakeEntityState(UUID.randomUUID(), true, false, (byte) 1);
+        FakeEntityState orphanPersistent = new FakeEntityState(UUID.randomUUID(), true, true, (byte) 1);
+        FakeEntityState unmanagedDisplay = new FakeEntityState(UUID.randomUUID(), true, false, null);
+        FakeEntityState nonDisplayWithFlag = new FakeEntityState(UUID.randomUUID(), true, false, (byte) 1);
+        FakeEntityState overworldManaged = new FakeEntityState(UUID.randomUUID(), true, false, (byte) 1);
+
+        ItemDisplay orphanManagedProxy = orphanManaged.toItemDisplayProxy();
+        ItemDisplay orphanPersistentProxy = orphanPersistent.toItemDisplayProxy();
+        ItemDisplay unmanagedDisplayProxy = unmanagedDisplay.toItemDisplayProxy();
+        Entity nonDisplayProxy = nonDisplayWithFlag.toPlainEntityProxy();
+        ItemDisplay overworldManagedProxy = overworldManaged.toItemDisplayProxy();
+
+        Map<UUID, Entity> level0Entities = Map.of(
+                trackedValid.id, trackedValid.toItemDisplayProxy(),
+                trackedPersistent.id, trackedPersistent.toItemDisplayProxy(),
+                trackedInvalid.id, trackedInvalid.toItemDisplayProxy()
+        );
+        final World[] level0Holder = new World[1];
+        Chunk level0Chunk = fakeEntityChunk(
+                () -> level0Holder[0], 0, 0,
+                new Entity[]{orphanManagedProxy, orphanPersistentProxy, unmanagedDisplayProxy, nonDisplayProxy, null}
+        );
+        World level0 = fakeCleanupWorld(LEVEL0_ID, level0Entities, new Chunk[]{level0Chunk, null});
+        level0Holder[0] = level0;
+
+        final World[] overworldHolder = new World[1];
+        Chunk overworldChunk = fakeEntityChunk(
+                () -> overworldHolder[0], 0, 0,
+                new Entity[]{overworldManagedProxy}
+        );
+        World overworld = fakeCleanupWorld(OVERWORLD_ID, Map.of(), new Chunk[]{overworldChunk});
+        overworldHolder[0] = overworld;
+
+        index.putPolesForChunk(LEVEL0_ID, pos, List.of(new DisplayChunkIndex.PoleEntry(1, 20, 1, 0.125)));
+        index.putDisplaysForChunk(LEVEL0_ID, pos, List.of(trackedValid.id, trackedPersistent.id, trackedInvalid.id));
+        index.putBlockIdsForChunk(LEVEL0_ID, pos, Map.of((20L << 8) | (1L << 4) | 1L, "spb-revamped:wall_block"));
+
+        index.cleanupAll(List.of(level0, overworld));
+
+        assertTrue(index.getPolesNear(level0, 1.5, 1.5).isEmpty());
+        assertNull(index.getUpstreamBlockId(new Location(level0, 1, 20, 1)));
+
+        assertEquals(1, trackedValid.removedCount.get(), "Tracked valid non-persistent display must be removed");
+        assertEquals(0, trackedPersistent.removedCount.get(), "Tracked persistent display must not be removed");
+        assertEquals(0, trackedInvalid.removedCount.get(), "Tracked invalid display must not be removed");
+
+        assertEquals(1, orphanManaged.removedCount.get(), "Orphaned non-persistent managed ItemDisplay must be removed");
+        assertEquals(0, orphanPersistent.removedCount.get(), "Persistent managed ItemDisplay must not be removed");
+        assertEquals(0, unmanagedDisplay.removedCount.get(), "Unmanaged ItemDisplay must not be removed");
+        assertEquals(0, nonDisplayWithFlag.removedCount.get(), "Non-ItemDisplay entity must not be removed");
+        assertEquals(0, overworldManaged.removedCount.get(), "Non-Backrooms world entities must not be removed");
+    }
+
+    private static final class FakeEntityState {
+        final UUID id;
+        boolean valid;
+        final boolean persistent;
+        final Byte managedFlag;
+        final AtomicInteger removedCount = new AtomicInteger();
+
+        FakeEntityState(UUID id, boolean valid, boolean persistent, Byte managedFlag) {
+            this.id = id;
+            this.valid = valid;
+            this.persistent = persistent;
+            this.managedFlag = managedFlag;
+        }
+
+        private PersistentDataContainer pdc() {
+            return (PersistentDataContainer) Proxy.newProxyInstance(
+                    PersistentDataContainer.class.getClassLoader(),
+                    new Class<?>[]{PersistentDataContainer.class},
+                    (p, m, a) -> {
+                        if ("get".equals(m.getName())
+                                && DisplayChunkIndex.MANAGED_PROP_KEY.equals(a[0])
+                                && PersistentDataType.BYTE.equals(a[1])) {
+                            return managedFlag;
+                        }
+                        return defaultValue(m.getReturnType());
+                    }
+            );
+        }
+
+        ItemDisplay toItemDisplayProxy() {
+            return (ItemDisplay) toProxy(ItemDisplay.class);
+        }
+
+        Entity toPlainEntityProxy() {
+            return (Entity) toProxy(Entity.class);
+        }
+
+        private Object toProxy(Class<?> iface) {
+            return Proxy.newProxyInstance(
+                    iface.getClassLoader(),
+                    new Class<?>[]{iface},
+                    (p, m, a) -> switch (m.getName()) {
+                        case "getUniqueId" -> id;
+                        case "isValid" -> valid;
+                        case "isPersistent" -> persistent;
+                        case "remove" -> {
+                            valid = false;
+                            removedCount.incrementAndGet();
+                            yield null;
+                        }
+                        case "getPersistentDataContainer" -> pdc();
+                        case "hashCode" -> id.hashCode();
+                        case "equals" -> p == a[0];
+                        default -> defaultValue(m.getReturnType());
+                    }
+            );
+        }
+    }
+
+    private static World fakeCleanupWorld(UUID uid, Map<UUID, Entity> entitiesById, Chunk[] loadedChunks) {
+        return (World) Proxy.newProxyInstance(
+                World.class.getClassLoader(),
+                new Class<?>[]{World.class},
+                (p, m, a) -> switch (m.getName()) {
+                    case "getUID" -> uid;
+                    case "getName" -> uid.toString();
+                    case "getEntity" -> entitiesById.get(a[0]);
+                    case "getLoadedChunks" -> loadedChunks;
+                    case "hashCode" -> uid.hashCode();
+                    case "equals" -> p == a[0];
+                    default -> defaultValue(m.getReturnType());
+                }
+        );
+    }
+
+    private static Chunk fakeEntityChunk(
+            java.util.function.Supplier<World> worldSupplier,
+            int cx,
+            int cz,
+            Entity[] entities
+    ) {
+        return (Chunk) Proxy.newProxyInstance(
+                Chunk.class.getClassLoader(),
+                new Class<?>[]{Chunk.class},
+                (p, m, a) -> switch (m.getName()) {
+                    case "getWorld" -> worldSupplier.get();
+                    case "getX" -> cx;
+                    case "getZ" -> cz;
+                    case "getEntities" -> entities;
+                    case "hashCode" -> java.util.Objects.hash(worldSupplier.get().getUID(), cx, cz);
+                    case "equals" -> p == a[0];
+                    default -> defaultValue(m.getReturnType());
+                }
+        );
     }
 
     private static Player fakeMovePlayer(World world, GameMode mode, double height) {
