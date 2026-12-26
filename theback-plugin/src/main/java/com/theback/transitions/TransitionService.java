@@ -202,6 +202,25 @@ public final class TransitionService implements Listener {
     private final Set<UUID> overlayLightsOnPending = ConcurrentHashMap.newKeySet();
     private final Map<UUID, TransitionPlayerBridge> activeBridges = new ConcurrentHashMap<>();
     private final Map<UUID, SavedNoClipState> noClipSnapshots = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> lightsOutOverlayTokens = new ConcurrentHashMap<>();
+
+    record OverlayClearResult(boolean clearedOverlay, boolean playLightsOn) {
+    }
+
+    /**
+     * Clears an active {@code overlayState == 1} (preserving existing title-clearing behavior)
+     * and reports whether {@code lights_on} should still be emitted based on the recorded
+     * {@link PlayerShaderState#overlayGeneration()} owner token.
+     */
+    static OverlayClearResult evaluateAndClearOverlay(PlayerShaderState state, Long expectedLightsOutToken) {
+        if (state == null || state.overlayState() != 1) {
+            return new OverlayClearResult(false, false);
+        }
+        boolean playLightsOn = expectedLightsOutToken != null
+                && state.overlayGeneration() == expectedLightsOutToken;
+        state.overlayState(0);
+        return new OverlayClearResult(true, playLightsOn);
+    }
 
     private long tickCounter;
     private BukkitTask tickTask;
@@ -230,7 +249,8 @@ public final class TransitionService implements Listener {
                 this.shaderChannel,
                 Objects.requireNonNull(carrierRegistry, "carrierRegistry"),
                 Objects.requireNonNull(configSupplier, "configSupplier"),
-                this.noClipSnapshots
+                this.noClipSnapshots,
+                this.lightsOutOverlayTokens
         );
     }
 
@@ -675,6 +695,7 @@ public final class TransitionService implements Listener {
         overlayLightsOnPending.clear();
         activeBridges.clear();
         noClipSnapshots.clear();
+        lightsOutOverlayTokens.clear();
     }
 
     /**
@@ -736,6 +757,7 @@ public final class TransitionService implements Listener {
         } else if (newLevel == null || !newLevel.isBackrooms()) {
             boolean hadLightsOn = overlayLightsOnPending.remove(uuid);
             boolean hadOverlay = overlayClearAtTick.remove(uuid) != null;
+            lightsOutOverlayTokens.remove(uuid);
             if (hadLightsOn || hadOverlay) {
                 TransitionPlayerBridge bridge = activeBridges.get(uuid);
                 if (bridge != null && bridge.isOnline()) {
@@ -1063,6 +1085,7 @@ public final class TransitionService implements Listener {
         boolean hadWoolGlitch = greenWoolGlitchTicks.remove(uuid) != null;
         boolean hadOverlay = overlayClearAtTick.remove(uuid) != null;
         overlayLightsOnPending.remove(uuid);
+        lightsOutOverlayTokens.remove(uuid);
         TransitionPlayerBridge removedBridge = activeBridges.remove(uuid);
         TransitionPlayerBridge target = bridge != null ? bridge : removedBridge;
         if (target != null) {
@@ -1121,6 +1144,7 @@ public final class TransitionService implements Listener {
         private final CarrierRegistry carrierRegistry;
         private final Supplier<TheBackConfig> configSupplier;
         private final Map<UUID, SavedNoClipState> noClipSnapshots;
+        private final Map<UUID, Long> lightsOutOverlayTokens;
 
         private BukkitTransitionEnvironment(
                 LevelManager levelManager,
@@ -1128,7 +1152,8 @@ public final class TransitionService implements Listener {
                 WorldDayShaderChannel shaderChannel,
                 CarrierRegistry carrierRegistry,
                 Supplier<TheBackConfig> configSupplier,
-                Map<UUID, SavedNoClipState> noClipSnapshots
+                Map<UUID, SavedNoClipState> noClipSnapshots,
+                Map<UUID, Long> lightsOutOverlayTokens
         ) {
             this.levelManager = levelManager;
             this.sessionLifecycleManager = sessionLifecycleManager;
@@ -1136,6 +1161,7 @@ public final class TransitionService implements Listener {
             this.carrierRegistry = carrierRegistry;
             this.configSupplier = configSupplier;
             this.noClipSnapshots = noClipSnapshots;
+            this.lightsOutOverlayTokens = lightsOutOverlayTokens;
         }
 
         @Override
@@ -1172,7 +1198,13 @@ public final class TransitionService implements Listener {
 
         private BukkitPlayerBridge wrap(Player player) {
             return new BukkitPlayerBridge(
-                    player, levelManager, sessionLifecycleManager, shaderChannel, carrierRegistry, noClipSnapshots
+                    player,
+                    levelManager,
+                    sessionLifecycleManager,
+                    shaderChannel,
+                    carrierRegistry,
+                    noClipSnapshots,
+                    lightsOutOverlayTokens
             );
         }
     }
@@ -1184,6 +1216,7 @@ public final class TransitionService implements Listener {
         private final WorldDayShaderChannel shaderChannel;
         private final CarrierRegistry carrierRegistry;
         private final Map<UUID, SavedNoClipState> noClipSnapshots;
+        private final Map<UUID, Long> lightsOutOverlayTokens;
 
         private BukkitPlayerBridge(
                 Player player,
@@ -1191,7 +1224,8 @@ public final class TransitionService implements Listener {
                 SessionLifecycleManager sessionLifecycleManager,
                 WorldDayShaderChannel shaderChannel,
                 CarrierRegistry carrierRegistry,
-                Map<UUID, SavedNoClipState> noClipSnapshots
+                Map<UUID, SavedNoClipState> noClipSnapshots,
+                Map<UUID, Long> lightsOutOverlayTokens
         ) {
             this.player = player;
             this.levelManager = levelManager;
@@ -1199,6 +1233,7 @@ public final class TransitionService implements Listener {
             this.shaderChannel = shaderChannel;
             this.carrierRegistry = carrierRegistry;
             this.noClipSnapshots = noClipSnapshots;
+            this.lightsOutOverlayTokens = lightsOutOverlayTokens;
         }
 
         @Override
@@ -1322,7 +1357,10 @@ public final class TransitionService implements Listener {
 
         @Override
         public void showLightsOut(int stayTicks) {
-            shaderChannel.update(player, s -> s.overlayState(1));
+            shaderChannel.update(player, s -> {
+                s.overlayState(1);
+                lightsOutOverlayTokens.put(player.getUniqueId(), s.overlayGeneration());
+            });
             player.showTitle(Title.title(
                     BLACK_SCREEN_COMPONENT,
                     Component.empty(),
@@ -1333,6 +1371,7 @@ public final class TransitionService implements Listener {
 
         @Override
         public void showBlackScreen(int stayTicks) {
+            lightsOutOverlayTokens.remove(player.getUniqueId());
             shaderChannel.update(player, s -> s.overlayState(1));
             player.showTitle(Title.title(
                     BLACK_SCREEN_COMPONENT,
@@ -1341,23 +1380,19 @@ public final class TransitionService implements Listener {
             ));
         }
 
-        private boolean clearOverlayIfOwned() {
-            boolean[] cleared = {false};
-            shaderChannel.update(player, s -> {
-                if (s.overlayState() == 1) {
-                    s.overlayState(0);
-                    cleared[0] = true;
-                }
-            });
-            if (cleared[0]) {
+        private OverlayClearResult clearOverlayIfOwned(Long expectedLightsOutToken) {
+            OverlayClearResult[] result = {new OverlayClearResult(false, false)};
+            shaderChannel.update(player, s -> result[0] = evaluateAndClearOverlay(s, expectedLightsOutToken));
+            if (result[0].clearedOverlay()) {
                 player.clearTitle();
             }
-            return cleared[0];
+            return result[0];
         }
 
         @Override
         public void clearOverlay() {
-            clearOverlayIfOwned();
+            lightsOutOverlayTokens.remove(player.getUniqueId());
+            clearOverlayIfOwned(null);
         }
 
         @Override
@@ -1367,7 +1402,8 @@ public final class TransitionService implements Listener {
 
         @Override
         public void clearLightsOutOverlay() {
-            if (clearOverlayIfOwned()) {
+            Long expectedToken = lightsOutOverlayTokens.remove(player.getUniqueId());
+            if (clearOverlayIfOwned(expectedToken).playLightsOn()) {
                 playLightsOn();
             }
         }

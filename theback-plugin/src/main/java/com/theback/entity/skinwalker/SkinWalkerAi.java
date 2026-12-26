@@ -26,6 +26,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 import org.joml.Quaterniond;
+import org.joml.Quaternionf;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 
@@ -316,6 +317,8 @@ public final class SkinWalkerAi {
         double maxStepDistSq = maxStepDist * maxStepDist;
 
         Vector3d avgFoot = new Vector3d();
+        // Pass 1: advance all feet and accumulate their current world positions so torso bob is
+        // computed for the current tick before solving any leg chain.
         for (int i = 0; i < LEG_COUNT; i++) {
             ServerLimb limb = this.limbs.get(i);
             TargetReachingIKChain chain = this.chains.get(i);
@@ -335,35 +338,93 @@ public final class SkinWalkerAi {
             } else if (groundHit.distanceSquared(limb.getTarget()) > maxStepDistSq) {
                 limb.setTarget(groundHit);
             }
+            avgFoot.add(limb.getPos());
+        }
 
+        Vector3d currentTorsoBob = computeTorsoBobWorld(avgFoot, pos);
+        this.lastTorsoOffset.set(currentTorsoBob);
+
+        // Pass 2: solve all leg chains using the current tick's torso bob and convert joints in
+        // the exact same entity-local yaw frame as worldBobToEntityLocal().
+        solveLegsWithTorsoBob(this.limbs, this.chains, pos, this.bodyYawDeg, IK_SCALE, currentTorsoBob, this.rig);
+
+        Vector3f torsoOffset = worldBobToEntityLocal(
+                currentTorsoBob.x, currentTorsoBob.y, currentTorsoBob.z, this.bodyYawDeg
+        );
+        this.rig.updateTrueFormTorso(torsoOffset, TRUE_FORM_HEAD_PITCH_OFFSET_DEG);
+    }
+
+    static Vector3d computeTorsoBobWorld(Vector3d sumFootPos, Vector3d entityPos) {
+        double invCount = 1.0 / LEG_COUNT;
+        double avgX = sumFootPos.x * invCount;
+        double avgY = sumFootPos.y * invCount;
+        double avgZ = sumFootPos.z * invCount;
+        return new Vector3d(
+                (avgX - entityPos.x) * TORSO_BOB_FACTOR,
+                (avgY - entityPos.y) * TORSO_BOB_FACTOR,
+                (avgZ - entityPos.z) * TORSO_BOB_FACTOR
+        );
+    }
+
+    static void solveLegsWithTorsoBob(
+            List<ServerLimb> limbs,
+            List<TargetReachingIKChain> chains,
+            Vector3d entityPos,
+            float bodyYawDeg,
+            double scale,
+            Vector3d currentTorsoBobWorld,
+            SkinWalkerRig rig
+    ) {
+        for (int i = 0; i < LEG_COUNT; i++) {
+            ServerLimb limb = limbs.get(i);
+            TargetReachingIKChain chain = chains.get(i);
             Vector3d hipBaseWorld = computeHipBaseWorld(
-                    pos,
+                    entityPos,
                     getLegHipOffset(i),
-                    this.bodyYawDeg,
-                    IK_SCALE,
-                    this.lastTorsoOffset
+                    bodyYawDeg,
+                    scale,
+                    currentTorsoBobWorld
             );
             chain.solve(limb.getPos(), hipBaseWorld);
             List<Vector3d> joints = chain.getJoints();
             for (int k = 0; k < joints.size() - 1; k++) {
-                BoneTransformMath.BoneTransform tf = BoneTransformMath.computeBoneTransform(
+                BoneTransformMath.BoneTransform tf = computeLegBoneTransform(
                         joints.get(k),
                         joints.get(k + 1),
-                        pos,
-                        this.bodyYawDeg
+                        entityPos,
+                        bodyYawDeg
                 );
-                this.rig.updateLegSegment(i + 1, k + 1, tf.localPos(), tf.localRot());
+                rig.updateLegSegment(i + 1, k + 1, tf.localPos(), tf.localRot());
             }
-            avgFoot.add(limb.getPos());
         }
+    }
 
-        avgFoot.mul(1.0 / LEG_COUNT);
-        double bobX = (avgFoot.x - pos.x) * TORSO_BOB_FACTOR;
-        double bobY = (avgFoot.y - pos.y) * TORSO_BOB_FACTOR;
-        double bobZ = (avgFoot.z - pos.z) * TORSO_BOB_FACTOR;
-        this.lastTorsoOffset.set(bobX, bobY, bobZ);
-        Vector3f torsoOffset = worldBobToEntityLocal(bobX, bobY, bobZ, this.bodyYawDeg);
-        this.rig.updateTrueFormTorso(torsoOffset, TRUE_FORM_HEAD_PITCH_OFFSET_DEG);
+    /**
+     * Converts a world-space point into SkinWalker entity-local space by rotating
+     * {@code (worldPos - entityPos)} by {@code +bodyYawDeg} around {@code +Y} — the exact same
+     * frame as {@link #worldBobToEntityLocal} and the exact inverse of
+     * {@link #computeRestOffsetWorld} and {@link #computeHipBaseWorld}.
+     */
+    static Vector3d worldToEntityLocal(Vector3d worldPos, Vector3d entityPos, float bodyYawDeg) {
+        Vector3d offset = new Vector3d(worldPos).sub(entityPos);
+        return new Quaterniond().rotateY(Math.toRadians(bodyYawDeg)).transform(offset);
+    }
+
+    static BoneTransformMath.BoneTransform computeLegBoneTransform(
+            Vector3d worldPos,
+            Vector3d facingWorldPos,
+            Vector3d entityPos,
+            float bodyYawDeg
+    ) {
+        Vector3d localPosD = worldToEntityLocal(worldPos, entityPos, bodyYawDeg);
+        Vector3f localPos = new Vector3f((float) localPosD.x, (float) localPosD.y, (float) localPosD.z);
+        Quaternionf localRot = facingWorldPos == null
+                ? new Quaternionf()
+                : BoneTransformMath.rotationBetweenZAndDir(
+                        localPosD,
+                        worldToEntityLocal(facingWorldPos, entityPos, bodyYawDeg)
+                );
+        return new BoneTransformMath.BoneTransform(localPos, localRot);
     }
 
     /**

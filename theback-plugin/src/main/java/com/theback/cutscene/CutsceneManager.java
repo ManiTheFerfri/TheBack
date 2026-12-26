@@ -663,12 +663,12 @@ public final class CutsceneManager implements Listener {
 
     private void muteForCutscene(UUID uuid) {
         svcMutedPlayers.add(uuid);
-        svcBridge.setMuted(uuid, true);
+        svcBridge.setMuted(uuid, SvcBridge.MuteReason.CUTSCENE, true);
     }
 
     private void unmuteForCutscene(UUID uuid) {
         if (svcMutedPlayers.remove(uuid)) {
-            svcBridge.setMuted(uuid, false);
+            svcBridge.setMuted(uuid, SvcBridge.MuteReason.CUTSCENE, false);
         }
     }
 

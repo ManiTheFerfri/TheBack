@@ -106,6 +106,7 @@ public final class SkinWalkerManager implements Listener {
     private boolean releaseDispatched;
     private boolean restoringCamera;
     private BackroomsLevelId alteredLightLevel;
+    private LightState alteredLightState;
     private int lastPushedOverlay = SkinWalkerState.OVERLAY_NONE;
 
     private BukkitTask tickTask;
@@ -459,7 +460,7 @@ public final class SkinWalkerManager implements Listener {
         }
         pushOverlay(target, SkinWalkerState.OVERLAY_JUMPSCARE_BLACK);
 
-        this.svcBridge.setMuted(targetUuid, true);
+        this.svcBridge.setMuted(targetUuid, SvcBridge.MuteReason.SKINWALKER, true);
         target.getPersistentDataContainer().set(PREV_GAMEMODE_KEY, PersistentDataType.STRING, this.prevGameMode.name());
         target.setGameMode(GameMode.SPECTATOR);
         target.setSpectatorTarget(husk);
@@ -584,13 +585,23 @@ public final class SkinWalkerManager implements Listener {
             return null;
         }
         GameMode mode = prev.getGameMode();
-        if (mode == GameMode.CREATIVE || mode == GameMode.SPECTATOR) {
-            return null;
-        }
-        if (!entity.getWorld().equals(prev.getWorld())) {
+        boolean targetable = mode != GameMode.CREATIVE && mode != GameMode.SPECTATOR;
+        boolean sameWorld = entity.getWorld().equals(prev.getWorld());
+        double distSq = sameWorld ? entity.getLocation().distanceSquared(prev.getLocation()) : Double.POSITIVE_INFINITY;
+        if (!isSavedRevealTargetValid(sameWorld, targetable, false, distSq)) {
             return null;
         }
         return prev;
+    }
+
+    static boolean isSavedRevealTargetValid(
+            boolean sameWorld,
+            boolean targetable,
+            boolean isCapturedPlayer,
+            double distSq
+    ) {
+        double maxDistSq = SkinWalkerAi.FINAL_TARGET_RANGE * SkinWalkerAi.FINAL_TARGET_RANGE;
+        return sameWorld && targetable && !isCapturedPlayer && Double.isFinite(distSq) && distSq <= maxDistSq;
     }
 
     private void tickRelease(Husk entity, Player capturedPlayer, UUID capturedUuid) {
@@ -635,10 +646,6 @@ public final class SkinWalkerManager implements Listener {
         }
         if (directive == SkinWalkerState.LightDirective.ON) {
             restoreAlteredLights();
-            BackroomsLevelId level = BackroomsLevelId.byWorld(entityWorld).orElse(null);
-            if (isLitBackroomsLevel(level)) {
-                this.flickerEngine.setLightState(level, LightState.ON);
-            }
             return;
         }
         BackroomsLevelId level = this.alteredLightLevel != null
@@ -647,26 +654,54 @@ public final class SkinWalkerManager implements Listener {
         if (!isLitBackroomsLevel(level)) {
             return;
         }
-        switch (directive) {
-            case FLICKER -> {
-                this.flickerEngine.setLightState(level, LightState.FLICKER);
-                this.alteredLightLevel = level;
-            }
-            case OFF -> {
-                this.flickerEngine.setLightState(level, LightState.OFF);
-                this.alteredLightLevel = level;
-            }
-            default -> {
-            }
+        LightState current = this.flickerEngine.getLightState(level);
+        LightState next = computeDirectiveLightState(current, directive, this.alteredLightState);
+        if (next != null) {
+            this.flickerEngine.setLightState(level, next);
+            this.alteredLightLevel = level;
+            this.alteredLightState = next;
         }
     }
 
     private void restoreAlteredLights() {
         BackroomsLevelId level = this.alteredLightLevel;
-        if (level != null && this.flickerEngine != null) {
-            this.flickerEngine.setLightState(level, LightState.ON);
-        }
+        LightState written = this.alteredLightState;
         this.alteredLightLevel = null;
+        this.alteredLightState = null;
+        if (level != null && this.flickerEngine != null) {
+            LightState current = this.flickerEngine.getLightState(level);
+            if (shouldRestoreAlteredLight(current, written)) {
+                this.flickerEngine.setLightState(level, LightState.ON);
+            }
+        }
+    }
+
+    /**
+     * Computes the new {@link LightState} for a SkinWalker lighting directive without overwriting
+     * an independent {@link LightState#BLACKOUT} event or resetting a level SkinWalker does not
+     * currently own. Returns {@code null} when no write should be performed.
+     */
+    static LightState computeDirectiveLightState(
+            LightState currentState,
+            SkinWalkerState.LightDirective directive,
+            LightState lastWrittenBySkinWalker
+    ) {
+        if (directive == null || directive == SkinWalkerState.LightDirective.NONE) {
+            return null;
+        }
+        if (currentState == LightState.BLACKOUT) {
+            return null;
+        }
+        return switch (directive) {
+            case FLICKER -> LightState.FLICKER;
+            case OFF -> LightState.OFF;
+            case ON -> shouldRestoreAlteredLight(currentState, lastWrittenBySkinWalker) ? LightState.ON : null;
+            default -> null;
+        };
+    }
+
+    static boolean shouldRestoreAlteredLight(LightState currentState, LightState lastWrittenBySkinWalker) {
+        return lastWrittenBySkinWalker != null && currentState == lastWrittenBySkinWalker;
     }
 
     private static boolean isLitBackroomsLevel(BackroomsLevelId level) {
@@ -694,7 +729,7 @@ public final class SkinWalkerManager implements Listener {
     }
 
     private void restoreCapturedPlayer(Player player, UUID uuid, boolean playReleaseSound, boolean keepBlackScreen) {
-        this.svcBridge.setMuted(uuid, false);
+        this.svcBridge.setMuted(uuid, SvcBridge.MuteReason.SKINWALKER, false);
         if (player == null || !player.isOnline()) {
             return;
         }

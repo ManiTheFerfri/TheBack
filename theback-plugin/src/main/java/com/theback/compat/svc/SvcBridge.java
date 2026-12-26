@@ -2,7 +2,9 @@ package com.theback.compat.svc;
 
 import org.bukkit.Location;
 
+import java.util.EnumSet;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -16,6 +18,16 @@ public interface SvcBridge {
     // Matches upstream PlayerComponent.speakingBuffer = 80 ticks (4000 ms).
     long SPEAKING_TIMEOUT_MS = 4000L;
 
+    /**
+     * Independent owners that can request a player's microphone be muted.
+     * A player remains muted until every active reason is released.
+     */
+    enum MuteReason {
+        LEGACY,
+        CUTSCENE,
+        SKINWALKER
+    }
+
     boolean isAvailable();
 
     double getSpeakingTime(UUID playerId);
@@ -23,6 +35,14 @@ public interface SvcBridge {
     boolean isSpeaking(UUID playerId);
 
     void setMuted(UUID playerId, boolean muted);
+
+    default boolean supportsMuteReasons() {
+        return false;
+    }
+
+    default void setMuted(UUID playerId, MuteReason reason, boolean muted) {
+        setMuted(playerId, muted);
+    }
 
     void playClipAt(UUID capturedPlayer, Location pos, boolean trueForm);
 
@@ -79,7 +99,7 @@ public interface SvcBridge {
 
     final class DelegatingSvcBridge implements SvcBridge {
         private final AtomicReference<SvcBridge> delegate = new AtomicReference<>(NOOP);
-        private final ConcurrentHashMap<UUID, Boolean> desiredMutes = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<UUID, EnumSet<MuteReason>> desiredMutes = new ConcurrentHashMap<>();
         private final Object muteLock = new Object();
 
         public void setDelegate(SvcBridge delegate) {
@@ -90,9 +110,16 @@ public interface SvcBridge {
             synchronized (muteLock) {
                 this.delegate.set(delegate);
                 if (delegate != NOOP) {
-                    desiredMutes.forEach((playerId, muted) -> {
-                        if (Boolean.TRUE.equals(muted)) {
-                            delegate.setMuted(playerId, true);
+                    boolean reasonAware = delegate.supportsMuteReasons();
+                    desiredMutes.forEach((playerId, reasons) -> {
+                        if (!reasons.isEmpty()) {
+                            if (reasonAware) {
+                                for (MuteReason reason : reasons) {
+                                    delegate.setMuted(playerId, reason, true);
+                                }
+                            } else {
+                                delegate.setMuted(playerId, true);
+                            }
                         }
                     });
                 }
@@ -131,16 +158,46 @@ public interface SvcBridge {
         }
 
         @Override
+        public boolean supportsMuteReasons() {
+            return true;
+        }
+
+        @Override
         public void setMuted(UUID playerId, boolean muted) {
+            setMuted(playerId, MuteReason.LEGACY, muted);
+        }
+
+        @Override
+        public void setMuted(UUID playerId, MuteReason reason, boolean muted) {
+            MuteReason effectiveReason = reason != null ? reason : MuteReason.LEGACY;
             synchronized (muteLock) {
+                boolean effectiveMuted = muted;
                 if (playerId != null) {
                     if (muted) {
-                        desiredMutes.put(playerId, Boolean.TRUE);
+                        desiredMutes.computeIfAbsent(playerId, ignored -> EnumSet.noneOf(MuteReason.class))
+                                .add(effectiveReason);
+                        effectiveMuted = true;
                     } else {
-                        desiredMutes.remove(playerId);
+                        Set<MuteReason> reasons = desiredMutes.get(playerId);
+                        if (reasons != null) {
+                            reasons.remove(effectiveReason);
+                            if (reasons.isEmpty()) {
+                                desiredMutes.remove(playerId);
+                                effectiveMuted = false;
+                            } else {
+                                effectiveMuted = true;
+                            }
+                        } else {
+                            effectiveMuted = false;
+                        }
                     }
                 }
-                this.delegate.get().setMuted(playerId, muted);
+                SvcBridge current = this.delegate.get();
+                if (current.supportsMuteReasons()) {
+                    current.setMuted(playerId, effectiveReason, muted);
+                } else {
+                    current.setMuted(playerId, effectiveMuted);
+                }
             }
         }
 

@@ -1269,6 +1269,45 @@ class TransitionServiceTest {
         }
     }
 
+    @Test
+    void evaluateAndClearOverlaySuppressesLightsOnAfterCutsceneTakesOwnership() {
+        PlayerShaderState state = new PlayerShaderState();
+        // L0->L1 lights_out takes overlayState(1) and records owner token.
+        state.overlayState(1);
+        long lightsOutToken = state.overlayGeneration();
+
+        // Uncontested expiry clears overlay/title AND plays lights_on.
+        TransitionService.OverlayClearResult owned = TransitionService.evaluateAndClearOverlay(state, lightsOutToken);
+        assertTrue(owned.clearedOverlay());
+        assertTrue(owned.playLightsOn());
+        assertEquals(0, state.overlayState());
+
+        // Pending lights_out taken over by cutscene writing overlayState(1) again:
+        // existing title-clearing behavior is preserved, but lights_on is suppressed.
+        state.overlayState(1);
+        long firstToken = state.overlayGeneration();
+        state.overlayState(1); // cutscene takes screen ownership
+        assertTrue(state.overlayGeneration() > firstToken);
+        TransitionService.OverlayClearResult hijacked = TransitionService.evaluateAndClearOverlay(state, firstToken);
+        assertTrue(hijacked.clearedOverlay());
+        assertFalse(hijacked.playLightsOn(), "lights_on must not play after another effect takes overlay ownership");
+        assertEquals(0, state.overlayState());
+
+        // No lights_out token (e.g., black screen replacement) clears without lights_on.
+        state.overlayState(1);
+        TransitionService.OverlayClearResult noToken = TransitionService.evaluateAndClearOverlay(state, null);
+        assertTrue(noToken.clearedOverlay());
+        assertFalse(noToken.playLightsOn());
+        assertEquals(0, state.overlayState());
+
+        // Foreign overlayState=2 (death/noescape) is untouched.
+        state.overlayState(2);
+        TransitionService.OverlayClearResult foreign = TransitionService.evaluateAndClearOverlay(state, firstToken);
+        assertFalse(foreign.clearedOverlay());
+        assertFalse(foreign.playLightsOn());
+        assertEquals(2, state.overlayState());
+    }
+
     private static final class FakeNoEscapePlayer implements DeathAndVoidListener.NoEscapePlayerBridge {
         final UUID id = UUID.randomUUID();
         boolean online = true;

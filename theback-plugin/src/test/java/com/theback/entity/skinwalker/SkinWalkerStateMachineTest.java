@@ -1,5 +1,6 @@
 package com.theback.entity.skinwalker;
 
+import com.theback.flicker.LightState;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
@@ -11,6 +12,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -515,5 +517,97 @@ class SkinWalkerStateMachineTest {
         assertFalse(SkinWalkerAi.hasMovedBeyondEpsilon(10.0, 20.0, 30.0, 10.0, 20.0, 30.0, 1.0e-4));
         assertFalse(SkinWalkerAi.hasMovedBeyondEpsilon(10.0, 20.0, 30.0, 10.005, 20.0, 30.0, 1.0e-4));
         assertTrue(SkinWalkerAi.hasMovedBeyondEpsilon(10.0, 20.0, 30.0, 10.02, 20.0, 30.0, 1.0e-4));
+    }
+
+    @Test
+    void legJointConversionMatchesTorsoBobYawFrameAndRoundTripsHipBase() {
+        Vector3d entityPos = new Vector3d(10.0, 20.0, 30.0);
+        Vector3d bobWorld = new Vector3d(0.4, -0.15, -0.25);
+        for (float yaw : new float[]{0.0f, 90.0f, 180.0f, 270.0f, 137.5f}) {
+            Vector3d hipOffset = SkinWalkerAi.getLegHipOffset(0);
+            Vector3d hipWorld = SkinWalkerAi.computeHipBaseWorld(entityPos, hipOffset, yaw, 1.0, bobWorld);
+            Vector3d hipLocal = SkinWalkerAi.worldToEntityLocal(hipWorld, entityPos, yaw);
+            Vector3f torsoBobLocal = SkinWalkerAi.worldBobToEntityLocal(bobWorld.x, bobWorld.y, bobWorld.z, yaw);
+
+            assertEquals(hipOffset.x + torsoBobLocal.x, hipLocal.x, 1.0e-5, "yaw=" + yaw + " hipLocal.x");
+            assertEquals(hipOffset.y + torsoBobLocal.y, hipLocal.y, 1.0e-5, "yaw=" + yaw + " hipLocal.y");
+            assertEquals(hipOffset.z + torsoBobLocal.z, hipLocal.z, 1.0e-5, "yaw=" + yaw + " hipLocal.z");
+        }
+    }
+
+    @Test
+    void solveLegsWithTorsoBobUsesCurrentTickBobForHipBases() {
+        Vector3d entityPos = new Vector3d(0.0, 20.0, 0.0);
+        float yaw = 90.0f;
+        List<com.theback.entity.ik.ServerLimb> limbs = new java.util.ArrayList<>();
+        List<com.theback.entity.ik.TargetReachingIKChain> chains = new java.util.ArrayList<>();
+        Vector3d sumFeet = new Vector3d();
+        for (int i = 0; i < SkinWalkerAi.LEG_COUNT; i++) {
+            com.theback.entity.ik.ServerLimb limb = new com.theback.entity.ik.ServerLimb(0.0, 0.0, 0.0, null);
+            limb.set(new Vector3d(2.0, 21.5, 0.0));
+            limbs.add(limb);
+            chains.add(new com.theback.entity.ik.TargetReachingIKChain(SkinWalkerAi.LEG_SEGMENT_LENGTHS));
+            sumFeet.add(limb.getPos());
+        }
+        Vector3d currentBob = SkinWalkerAi.computeTorsoBobWorld(sumFeet, entityPos);
+        Vector3f torsoLocal = SkinWalkerAi.worldBobToEntityLocal(currentBob.x, currentBob.y, currentBob.z, yaw);
+        Vector3d expectedHip = SkinWalkerAi.getLegHipOffset(0).add(torsoLocal.x, torsoLocal.y, torsoLocal.z);
+
+        Vector3f[] recordedSeg1Pos = new Vector3f[1];
+        SkinWalkerRig recordingRig = new SkinWalkerRig() {
+            @Override public void updateHeadLook(float bodyYawDeg, float headYawDeg, float pitchDeg) {}
+            @Override public void playTransitionAnimation() {}
+            @Override public void switchToTrueForm(org.bukkit.entity.Entity carrier) {}
+            @Override public void updateTrueFormTorso(Vector3f torsoOffset, float headPitchOffsetDeg) {}
+            @Override public void updateLegSegment(int leg1Based, int seg1Based, Vector3f localPos, org.joml.Quaternionf localRot) {
+                if (leg1Based == 1 && seg1Based == 1) {
+                    recordedSeg1Pos[0] = new Vector3f(localPos);
+                }
+            }
+            @Override public void close() {}
+        };
+        SkinWalkerAi.solveLegsWithTorsoBob(limbs, chains, entityPos, yaw, 1.0, currentBob, recordingRig);
+        assertNotNull(recordedSeg1Pos[0]);
+        assertEquals((float) expectedHip.x, recordedSeg1Pos[0].x, 1.0e-4f);
+        assertEquals((float) expectedHip.y, recordedSeg1Pos[0].y, 1.0e-4f);
+        assertEquals((float) expectedHip.z, recordedSeg1Pos[0].z, 1.0e-4f);
+    }
+
+    @Test
+    void savedRevealTargetValidationEnforcesFinalTargetRange() {
+        double max = SkinWalkerAi.FINAL_TARGET_RANGE;
+        assertTrue(SkinWalkerManager.isSavedRevealTargetValid(true, true, false, max * max));
+        assertFalse(SkinWalkerManager.isSavedRevealTargetValid(true, true, false, (max + 0.1) * (max + 0.1)));
+        assertFalse(SkinWalkerManager.isSavedRevealTargetValid(true, true, true, 16.0));
+        assertFalse(SkinWalkerManager.isSavedRevealTargetValid(false, true, false, 16.0));
+        assertFalse(SkinWalkerManager.isSavedRevealTargetValid(true, false, false, 16.0));
+        assertFalse(SkinWalkerManager.isSavedRevealTargetValid(true, true, false, Double.NaN));
+    }
+
+    @Test
+    void skinWalkerLightDirectivesPreserveBlackoutAndExternalState() {
+        // Pre-existing Level 1 BLACKOUT must never be overwritten by SkinWalker directives.
+        assertNull(SkinWalkerManager.computeDirectiveLightState(
+                LightState.BLACKOUT, SkinWalkerState.LightDirective.FLICKER, null));
+        assertNull(SkinWalkerManager.computeDirectiveLightState(
+                LightState.BLACKOUT, SkinWalkerState.LightDirective.OFF, null));
+        assertNull(SkinWalkerManager.computeDirectiveLightState(
+                LightState.BLACKOUT, SkinWalkerState.LightDirective.ON, null));
+
+        // Normal flow on an ON level: SkinWalker can flicker -> off -> restore ON.
+        assertEquals(LightState.FLICKER, SkinWalkerManager.computeDirectiveLightState(
+                LightState.ON, SkinWalkerState.LightDirective.FLICKER, null));
+        assertEquals(LightState.OFF, SkinWalkerManager.computeDirectiveLightState(
+                LightState.FLICKER, SkinWalkerState.LightDirective.OFF, LightState.FLICKER));
+        assertEquals(LightState.ON, SkinWalkerManager.computeDirectiveLightState(
+                LightState.OFF, SkinWalkerState.LightDirective.ON, LightState.OFF));
+        assertTrue(SkinWalkerManager.shouldRestoreAlteredLight(LightState.OFF, LightState.OFF));
+
+        // If an independent blackout starts after SkinWalker wrote FLICKER/OFF, cleanup preserves it.
+        assertFalse(SkinWalkerManager.shouldRestoreAlteredLight(LightState.BLACKOUT, LightState.FLICKER));
+        assertFalse(SkinWalkerManager.shouldRestoreAlteredLight(LightState.BLACKOUT, LightState.OFF));
+        assertFalse(SkinWalkerManager.shouldRestoreAlteredLight(LightState.OFF, LightState.FLICKER));
+        assertNull(SkinWalkerManager.computeDirectiveLightState(
+                LightState.ON, SkinWalkerState.LightDirective.ON, null));
     }
 }

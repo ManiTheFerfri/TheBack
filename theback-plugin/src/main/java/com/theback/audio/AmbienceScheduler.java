@@ -761,7 +761,7 @@ public final class AmbienceScheduler implements Listener {
         if (TRACK_SMILER_GLITCH.equals(track)) {
             return Math.abs(spec.volume() - playingVolume) >= SMILER_GLITCH_VOLUME_STEP;
         }
-        if (TRACK_LEVEL2_WARP_CREAKING.equals(track) && spec.fadingOut()) {
+        if (TRACK_LEVEL2_WARP_CREAKING.equals(track)) {
             return Math.abs(spec.volume() - playingVolume) >= CREAKING_FADE_VOLUME_STEP;
         }
         return false;

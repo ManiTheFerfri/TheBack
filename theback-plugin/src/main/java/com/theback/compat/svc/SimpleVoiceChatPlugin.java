@@ -30,6 +30,7 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
@@ -63,6 +64,7 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge, 
     private final VoiceDsp.ClipRingBuffer clipBuffer = new VoiceDsp.ClipRingBuffer();
 
     private final ConcurrentHashMap<UUID, Boolean> mutedFlags = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, EnumSet<MuteReason>> muteReasons = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, Boolean> allowCaptureFlags = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, Double> speakingTimeMap = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, Long> lastSpokeMsMap = new ConcurrentHashMap<>();
@@ -156,6 +158,7 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge, 
         lastSpokeMsMap.keySet().retainAll(onlineIds);
         accumulators.keySet().retainAll(onlineIds);
         mutedFlags.keySet().retainAll(onlineIds);
+        muteReasons.keySet().retainAll(onlineIds);
         for (UUID key : decoders.keySet()) {
             if (!onlineIds.contains(key)) {
                 removePlayerDecoder(key);
@@ -343,12 +346,46 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge, 
     }
 
     @Override
+    public boolean supportsMuteReasons() {
+        return true;
+    }
+
+    @Override
     public void setMuted(UUID playerId, boolean muted) {
+        setMuted(playerId, MuteReason.LEGACY, muted);
+    }
+
+    @Override
+    public void setMuted(UUID playerId, MuteReason reason, boolean muted) {
         if (playerId == null) {
             return;
         }
-        mutedFlags.put(playerId, muted);
-        if (muted) {
+        MuteReason effectiveReason = reason != null ? reason : MuteReason.LEGACY;
+        boolean[] nowMuted = {false};
+        muteReasons.compute(playerId, (id, existing) -> {
+            if (muted) {
+                EnumSet<MuteReason> updated = existing != null ? existing : EnumSet.noneOf(MuteReason.class);
+                updated.add(effectiveReason);
+                nowMuted[0] = true;
+                mutedFlags.put(id, Boolean.TRUE);
+                return updated;
+            }
+            if (existing == null) {
+                nowMuted[0] = false;
+                mutedFlags.put(id, Boolean.FALSE);
+                return null;
+            }
+            existing.remove(effectiveReason);
+            if (existing.isEmpty()) {
+                nowMuted[0] = false;
+                mutedFlags.put(id, Boolean.FALSE);
+                return null;
+            }
+            nowMuted[0] = true;
+            mutedFlags.put(id, Boolean.TRUE);
+            return existing;
+        });
+        if (nowMuted[0]) {
             lastSpokeMsMap.remove(playerId);
         }
     }
@@ -489,6 +526,7 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge, 
         lastSpokeMsMap.clear();
         if (clearMutes) {
             mutedFlags.clear();
+            muteReasons.clear();
         }
         allowCaptureFlags.clear();
     }

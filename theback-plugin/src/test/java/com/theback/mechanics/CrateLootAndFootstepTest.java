@@ -46,6 +46,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -178,12 +179,12 @@ class CrateLootAndFootstepTest {
         );
         for (String stoneBlock : stoneCarriers) {
             assertEquals(
-                    Optional.of(new FootstepSound(FootstepManager.VANILLA_STONE_STEP, FootstepManager.WALK_VOLUME, FootstepManager.DEFAULT_PITCH)),
+                    Optional.of(new FootstepSound(FootstepManager.REPLAY_STONE_STEP, FootstepManager.WALK_VOLUME, FootstepManager.DEFAULT_PITCH)),
                     footstepManager.selectFootstep(stoneBlock, false),
                     "Expected stone step replay for muted carrier " + stoneBlock + " walking"
             );
             assertEquals(
-                    Optional.of(new FootstepSound(FootstepManager.VANILLA_STONE_STEP, FootstepManager.WALK_VOLUME, FootstepManager.DEFAULT_PITCH)),
+                    Optional.of(new FootstepSound(FootstepManager.REPLAY_STONE_STEP, FootstepManager.WALK_VOLUME, FootstepManager.DEFAULT_PITCH)),
                     footstepManager.selectFootstep(stoneBlock, true),
                     "Expected stone step replay for muted carrier " + stoneBlock + " sprinting"
             );
@@ -292,7 +293,7 @@ class CrateLootAndFootstepTest {
 
         // NOTE_BLOCK stone carrier MUST replay stone step and MUST NOT stop it!
         assertEquals(
-                Optional.of(new FootstepSound(FootstepManager.VANILLA_STONE_STEP, 0.15f, 1.0f)),
+                Optional.of(new FootstepSound(FootstepManager.REPLAY_STONE_STEP, 0.15f, 1.0f)),
                 withResolver.selectBackroomsFootstep(false, poolWallLoc, "spb-revamped:bricks", false)
         );
         assertFalse(withResolver.shouldStopBarrierStoneStep(false, "spb-revamped:bricks"));
@@ -555,6 +556,12 @@ class CrateLootAndFootstepTest {
     void stopStoneStepTargetsOnlyPlayerSourceAndSteppingPlayer() {
         assertEquals(Key.key("minecraft", "block.stone.step"), FootstepManager.STOP_STONE_STEP.sound());
         assertEquals(Sound.Source.PLAYER, FootstepManager.STOP_STONE_STEP.source());
+        assertEquals("theback:vanilla_stone_step", FootstepManager.REPLAY_STONE_STEP);
+        assertNotEquals(
+                FootstepManager.STOP_STONE_STEP.sound(),
+                Key.key(FootstepManager.REPLAY_STONE_STEP),
+                "Stone replay event must stay distinct from STOP_STONE_STEP so barrier stops never kill neighbor replays"
+        );
 
         List<SoundStop> steppingStops = new java.util.ArrayList<>();
         List<SoundStop> neighborStops = new java.util.ArrayList<>();

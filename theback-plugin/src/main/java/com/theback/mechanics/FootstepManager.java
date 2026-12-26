@@ -97,6 +97,7 @@ public final class FootstepManager implements Listener {
 
     public static final String REPLAY_WOOD_STEP = "theback:vanilla_wood_step";
     public static final String REPLAY_COPPER_STEP = "theback:vanilla_copper_step";
+    public static final String REPLAY_STONE_STEP = "theback:vanilla_stone_step";
     public static final String VANILLA_STONE_STEP = "minecraft:block.stone.step";
     public static final String VANILLA_GLASS_STEP = "minecraft:block.glass.step";
     public static final String VANILLA_SHROOMLIGHT_STEP = "minecraft:block.shroomlight.step";
@@ -293,7 +294,7 @@ public final class FootstepManager implements Listener {
                     DEFAULT_PITCH
             ));
             case "stone" -> Optional.of(new FootstepSound(
-                    VANILLA_STONE_STEP,
+                    REPLAY_STONE_STEP,
                     WALK_VOLUME,
                     DEFAULT_PITCH
             ));

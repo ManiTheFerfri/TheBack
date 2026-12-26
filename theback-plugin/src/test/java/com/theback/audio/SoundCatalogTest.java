@@ -48,6 +48,7 @@ class SoundCatalogTest {
 
         assertFalse(catalog.hasKey("vanilla_wood_step"));
         assertFalse(catalog.hasKey("vanilla_copper_step"));
+        assertFalse(catalog.hasKey("vanilla_stone_step"));
         assertTrue(catalog.hasKey("theback:ambience"));
         assertEquals(Key.key("theback", "ambience"), catalog.key("ambience"));
         assertEquals(Key.key("theback", "ambience"), catalog.key("theback:ambience"));
@@ -750,6 +751,57 @@ class SoundCatalogTest {
             }
         }
         return false;
+    }
+
+    @Test
+    void creakingVolumeRestoresWhenNewWarpStartsDuringUnwind() {
+        SoundCatalog catalog = SoundCatalog.loadBundled();
+        AmbienceScheduler scheduler = new AmbienceScheduler(catalog, new AmbienceScheduler.AmbienceContext() {});
+        UUID playerId = UUID.randomUUID();
+
+        // Start warp -> plays creaking at CREAKING_BASE_VOLUME (0.9f).
+        List<LoopCommand> startCmds = scheduler.stepPlayer(new PlayerSnapshot(
+                playerId, BackroomsLevelId.LEVEL2, 0.0, 20.0, 0.0,
+                false, 0, LightState.ON, true, 12.0f,
+                false, 0.0f, null, null, null, null
+        ));
+        assertTrue(startCmds.stream().anyMatch(c ->
+                c.action() == LoopCommand.Action.PLAY
+                        && AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING.equals(c.track())
+                        && Math.abs(c.volume() - AmbienceScheduler.CREAKING_BASE_VOLUME) < 1.0e-5f));
+
+        // Unwind for 26 ticks so playback volume drops from 0.9f to 0.64f.
+        boolean sawFadedReplay = false;
+        for (int t = 0; t < 26; t++) {
+            List<LoopCommand> cmds = scheduler.stepPlayer(new PlayerSnapshot(
+                    playerId, BackroomsLevelId.LEVEL2, 0.0, 20.0, 0.0,
+                    false, 0, LightState.ON, false, 12.0f,
+                    false, 0.0f, null, null, null, null
+            ));
+            if (cmds.stream().anyMatch(c ->
+                    c.action() == LoopCommand.Action.PLAY
+                            && AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING.equals(c.track())
+                            && c.volume() < 0.70f)) {
+                sawFadedReplay = true;
+            }
+        }
+        assertTrue(sawFadedReplay, "Expected creaking fade replay during 26-tick unwind");
+
+        // Immediately start another warp: fadingOut() becomes false and volume must restore to 0.9f.
+        List<LoopCommand> restartCmds = scheduler.stepPlayer(new PlayerSnapshot(
+                playerId, BackroomsLevelId.LEVEL2, 0.0, 20.0, 0.0,
+                false, 0, LightState.ON, true, 12.0f,
+                false, 0.0f, null, null, null, null
+        ));
+        assertTrue(restartCmds.stream().anyMatch(c ->
+                        c.action() == LoopCommand.Action.STOP
+                                && AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING.equals(c.track())),
+                "Expected stop of faded creaking loop when new warp starts");
+        assertTrue(restartCmds.stream().anyMatch(c ->
+                        c.action() == LoopCommand.Action.PLAY
+                                && AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING.equals(c.track())
+                                && Math.abs(c.volume() - AmbienceScheduler.CREAKING_BASE_VOLUME) < 1.0e-5f),
+                "Expected creaking replay at base volume 0.9f when new warp starts during unwind");
     }
 
     private static String buildValidJson(String omitKey, boolean addExtra, int durationMs) {

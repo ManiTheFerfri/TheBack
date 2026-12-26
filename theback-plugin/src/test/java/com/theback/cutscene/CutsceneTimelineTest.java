@@ -763,6 +763,32 @@ class CutsceneTimelineTest {
         assertTrue(svc.isMuted(pCleanup));
         manager.cancelAndCleanupAll();
         assertFalse(svc.isMuted(pCleanup));
+
+        // 6. Overlapping SkinWalker capture mute survives cutscene completion and vice versa.
+        RecordingSvcBridge backingSvc = new RecordingSvcBridge();
+        SvcBridge.DelegatingSvcBridge sharedBridge = new SvcBridge.DelegatingSvcBridge();
+        sharedBridge.setDelegate(backingSvc);
+        CutsceneManager sharedManager = new CutsceneManager(
+                logger,
+                lifecycleManager,
+                store,
+                verifier,
+                player -> new FakeCutsceneBridge(player.getUniqueId()),
+                () -> online,
+                (delay, action) -> () -> {}
+        );
+        sharedManager.setSvcBridge(sharedBridge);
+        UUID pOverlap = UUID.randomUUID();
+        FakeCutsceneBridge bOverlap = new FakeCutsceneBridge(pOverlap);
+        online.add(bOverlap);
+        sharedManager.startFallCutscene(bOverlap);
+        sharedBridge.setMuted(pOverlap, SvcBridge.MuteReason.SKINWALKER, true);
+        assertTrue(backingSvc.isMuted(pOverlap));
+        sharedManager.handleQuit(bOverlap);
+        assertTrue(backingSvc.isMuted(pOverlap),
+                "Cutscene completion/quit must preserve active SkinWalker mute");
+        sharedBridge.setMuted(pOverlap, SvcBridge.MuteReason.SKINWALKER, false);
+        assertFalse(backingSvc.isMuted(pOverlap));
     }
 
     private static final class RecordingSvcBridge implements SvcBridge {
