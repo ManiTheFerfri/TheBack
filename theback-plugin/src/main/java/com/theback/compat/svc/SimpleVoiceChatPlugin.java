@@ -20,11 +20,17 @@ import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
@@ -38,10 +44,10 @@ import java.util.logging.Level;
  * Optional Simple Voice Chat integration isolated behind {@link SvcBridge}.
  * All {@code de.maxhenkel.voicechat.*} imports are confined to this class and {@link SvcBootstrap}.
  */
-public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
+public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge, Listener {
     public static final String PLUGIN_ID = "theback";
     private static final double SPEAKING_TIME_INCREMENT = 0.0001;
-    private static final long SPEAKING_TIMEOUT_MS = 500L;
+    public static final long SPEAKING_TIMEOUT_MS = SvcBridge.SPEAKING_TIMEOUT_MS;
     private static final float TRUE_FORM_PITCH_RATIO = 0.8f;
     private static final long FLAG_REFRESH_PERIOD_TICKS = 5L;
 
@@ -50,6 +56,7 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
 
     private volatile VoicechatServerApi serverApi;
     private volatile BukkitTask flagRefreshTask;
+    private volatile boolean listenerRegistered;
     private volatile boolean shuttingDown;
 
     private final ConcurrentHashMap<UUID, OpusDecoder> decoders = new ConcurrentHashMap<>();
@@ -57,6 +64,7 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
     private final VoiceDsp.ClipRingBuffer clipBuffer = new VoiceDsp.ClipRingBuffer();
 
     private final ConcurrentHashMap<UUID, Boolean> mutedFlags = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, EnumSet<MuteReason>> muteReasons = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, Boolean> allowCaptureFlags = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, Double> speakingTimeMap = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, Long> lastSpokeMsMap = new ConcurrentHashMap<>();
@@ -90,6 +98,10 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
         if (!plugin.isEnabled()) {
             return;
         }
+        if (!listenerRegistered) {
+            Bukkit.getPluginManager().registerEvents(this, plugin);
+            listenerRegistered = true;
+        }
         refreshOnlinePlayerFlags();
         this.flagRefreshTask = Bukkit.getScheduler().runTaskTimer(
                 plugin,
@@ -100,11 +112,20 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
     }
 
     public void stopFlagRefreshTask() {
+        if (listenerRegistered) {
+            listenerRegistered = false;
+            HandlerList.unregisterAll(this);
+        }
         BukkitTask task = this.flagRefreshTask;
         if (task != null) {
             this.flagRefreshTask = null;
             task.cancel();
         }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        refreshPlayerFlags(event.getPlayer());
     }
 
     /**
@@ -137,6 +158,7 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
         lastSpokeMsMap.keySet().retainAll(onlineIds);
         accumulators.keySet().retainAll(onlineIds);
         mutedFlags.keySet().retainAll(onlineIds);
+        muteReasons.keySet().retainAll(onlineIds);
         for (UUID key : decoders.keySet()) {
             if (!onlineIds.contains(key)) {
                 removePlayerDecoder(key);
@@ -208,7 +230,7 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
             return;
         }
 
-        if (!allowCaptureFlags.containsKey(uuid) && !mutedFlags.containsKey(uuid)) {
+        if (!allowCaptureFlags.getOrDefault(uuid, Boolean.FALSE)) {
             return;
         }
 
@@ -324,12 +346,46 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
     }
 
     @Override
+    public boolean supportsMuteReasons() {
+        return true;
+    }
+
+    @Override
     public void setMuted(UUID playerId, boolean muted) {
+        setMuted(playerId, MuteReason.LEGACY, muted);
+    }
+
+    @Override
+    public void setMuted(UUID playerId, MuteReason reason, boolean muted) {
         if (playerId == null) {
             return;
         }
-        mutedFlags.put(playerId, muted);
-        if (muted) {
+        MuteReason effectiveReason = reason != null ? reason : MuteReason.LEGACY;
+        boolean[] nowMuted = {false};
+        muteReasons.compute(playerId, (id, existing) -> {
+            if (muted) {
+                EnumSet<MuteReason> updated = existing != null ? existing : EnumSet.noneOf(MuteReason.class);
+                updated.add(effectiveReason);
+                nowMuted[0] = true;
+                mutedFlags.put(id, Boolean.TRUE);
+                return updated;
+            }
+            if (existing == null) {
+                nowMuted[0] = false;
+                mutedFlags.put(id, Boolean.FALSE);
+                return null;
+            }
+            existing.remove(effectiveReason);
+            if (existing.isEmpty()) {
+                nowMuted[0] = false;
+                mutedFlags.put(id, Boolean.FALSE);
+                return null;
+            }
+            nowMuted[0] = true;
+            mutedFlags.put(id, Boolean.TRUE);
+            return existing;
+        });
+        if (nowMuted[0]) {
             lastSpokeMsMap.remove(playerId);
         }
     }
@@ -365,6 +421,13 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
         }
         Position vcPosition = api.createPosition(pos.getX(), pos.getY(), pos.getZ());
 
+        // Match upstream SpeakGoal.java:120: do not truncate an active clip mid-sentence.
+        ActivePlayback existing = activePlaybacks.get(entityId);
+        if (existing != null && !existing.stopped && existing.audioPlayer.isPlaying()) {
+            existing.updateLocation(vcPosition);
+            return;
+        }
+
         stopChannel(entityId);
 
         LocationalAudioChannel channel = api.createLocationalAudioChannel(entityId, serverLevel, vcPosition);
@@ -390,7 +453,7 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
             return;
         }
 
-        ActivePlayback playback = new ActivePlayback(encoder, audioPlayer);
+        ActivePlayback playback = new ActivePlayback(channel, encoder, audioPlayer);
         activePlaybacks.put(entityId, playback);
         try {
             audioPlayer.setOnStopped(() -> {
@@ -417,6 +480,19 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
         if (encoder != null && !encoder.isClosed()) {
             encoder.close();
         }
+    }
+
+    @Override
+    public void updateChannelLocation(UUID entityId, Location pos) {
+        VoicechatServerApi api = this.serverApi;
+        if (shuttingDown || api == null || entityId == null || pos == null) {
+            return;
+        }
+        ActivePlayback playback = activePlaybacks.get(entityId);
+        if (playback == null || playback.stopped) {
+            return;
+        }
+        playback.updateLocation(api.createPosition(pos.getX(), pos.getY(), pos.getZ()));
     }
 
     @Override
@@ -450,6 +526,7 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
         lastSpokeMsMap.clear();
         if (clearMutes) {
             mutedFlags.clear();
+            muteReasons.clear();
         }
         allowCaptureFlags.clear();
     }
@@ -502,14 +579,23 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
     }
 
     private static final class ActivePlayback {
+        private final LocationalAudioChannel channel;
         private final OpusEncoder encoder;
         private final AudioPlayer audioPlayer;
         private final AtomicBoolean encoderClosed = new AtomicBoolean(false);
-        private boolean stopped;
+        private volatile boolean stopped;
 
-        ActivePlayback(OpusEncoder encoder, AudioPlayer audioPlayer) {
+        ActivePlayback(LocationalAudioChannel channel, OpusEncoder encoder, AudioPlayer audioPlayer) {
+            this.channel = channel;
             this.encoder = encoder;
             this.audioPlayer = audioPlayer;
+        }
+
+        void updateLocation(Position position) {
+            if (stopped || channel == null || position == null) {
+                return;
+            }
+            channel.updateLocation(position);
         }
 
         void stop() {

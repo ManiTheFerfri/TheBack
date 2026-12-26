@@ -180,9 +180,9 @@ public final class SmilerManager implements Listener {
 
     private final List<SmilerInstance> activeSmilers = new ArrayList<>();
     private final Map<UUID, Integer> playerGlitchTicks = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer> level324SpawnDelays = new ConcurrentHashMap<>();
     private final GlitchOwnershipTracker glitchOwnership = new GlitchOwnershipTracker();
 
-    private int level324SpawnDelay = LEVEL324_SPAWN_DELAY_TICKS;
     private BukkitTask tickTask;
     private volatile DamageSource cachedSmilerDamageSource;
     private volatile DamageSource cachedFallbackDamageSource;
@@ -487,7 +487,7 @@ public final class SmilerManager implements Listener {
         }
         glitchOwnership.clear();
         playerGlitchTicks.clear();
-        level324SpawnDelay = LEVEL324_SPAWN_DELAY_TICKS;
+        level324SpawnDelays.clear();
     }
 
     public int getActiveCount() {
@@ -507,7 +507,23 @@ public final class SmilerManager implements Listener {
     }
 
     public int getLevel324SpawnDelay() {
-        return level324SpawnDelay;
+        int minDelay = LEVEL324_SPAWN_DELAY_TICKS;
+        for (int delay : level324SpawnDelays.values()) {
+            if (delay < minDelay) {
+                minDelay = delay;
+            }
+        }
+        return minDelay;
+    }
+
+    public int getLevel324SpawnDelay(UUID playerId) {
+        return playerId != null
+                ? level324SpawnDelays.getOrDefault(playerId, LEVEL324_SPAWN_DELAY_TICKS)
+                : LEVEL324_SPAWN_DELAY_TICKS;
+    }
+
+    static int stepLevel324Delay(int currentDelay) {
+        return currentDelay > 0 ? currentDelay - 1 : 0;
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -536,6 +552,7 @@ public final class SmilerManager implements Listener {
         }
         UUID uuid = player.getUniqueId();
         playerGlitchTicks.remove(uuid);
+        level324SpawnDelays.remove(uuid);
         PlayerShaderState existing = shaderChannel != null ? shaderChannel.stateFor(uuid) : null;
         Float existingTimer = existing != null ? existing.glitchTimer() : null;
         if (glitchOwnership.releaseForReset(uuid, existingTimer)
@@ -546,19 +563,54 @@ public final class SmilerManager implements Listener {
     }
 
     private void tickLevel324Spawner() {
-        World level324 = Bukkit.getWorld(BackroomsLevelId.LEVEL324.bukkitWorldName());
-        if (level324 == null || level324.getPlayers().isEmpty()) {
+        World level324 = resolveLevelWorld(BackroomsLevelId.LEVEL324);
+        if (level324 == null) {
+            level324SpawnDelays.clear();
             return;
         }
-        if (level324SpawnDelay > 0) {
-            level324SpawnDelay--;
-        }
-        if (level324SpawnDelay > 0) {
+        List<Player> players = level324.getPlayers();
+        if (players.isEmpty()) {
+            level324SpawnDelays.clear();
             return;
         }
-        if (tickLevel324(level324)) {
-            level324SpawnDelay = LEVEL324_SPAWN_DELAY_TICKS;
+        Set<UUID> onlineInLevel = new HashSet<>(players.size());
+        for (Player player : players) {
+            UUID uuid = player.getUniqueId();
+            onlineInLevel.add(uuid);
+            if (!isTargetablePlayer(player)) {
+                continue;
+            }
+            int nextDelay = stepLevel324Delay(level324SpawnDelays.getOrDefault(uuid, LEVEL324_SPAWN_DELAY_TICKS));
+            if (nextDelay > 0) {
+                level324SpawnDelays.put(uuid, nextDelay);
+                continue;
+            }
+            Location loc = player.getLocation();
+            if (!isEligibleLevel324SpawnPos(loc.getX(), loc.getY(), loc.getZ())) {
+                level324SpawnDelays.put(uuid, 0);
+                continue;
+            }
+            if (trySpawnNearPlayer(level324, player)) {
+                level324SpawnDelays.put(uuid, LEVEL324_SPAWN_DELAY_TICKS);
+            } else {
+                level324SpawnDelays.put(uuid, 0);
+            }
         }
+        level324SpawnDelays.keySet().retainAll(onlineInLevel);
+    }
+
+    static World resolveLevelWorld(BackroomsLevelId level) {
+        if (level == null) {
+            return null;
+        }
+        NamespacedKey key = NamespacedKey.fromString(level.worldKey());
+        if (key != null) {
+            World byKey = Bukkit.getWorld(key);
+            if (byKey != null) {
+                return byKey;
+            }
+        }
+        return Bukkit.getWorld(level.bukkitWorldName());
     }
 
     private boolean trySpawnNearPlayer(World world, Player player) {

@@ -13,6 +13,7 @@ public final class PlayerShaderState {
     private float cutsceneRollDeg;
     private float glitchTimer;
     private int overlayState;
+    private long overlayGeneration;
     private int lightState;
     private boolean flashlightOn;
     private boolean isCutscene;
@@ -28,6 +29,7 @@ public final class PlayerShaderState {
         this.cutsceneRollDeg = other.cutsceneRollDeg;
         this.glitchTimer = other.glitchTimer;
         this.overlayState = other.overlayState;
+        this.overlayGeneration = other.overlayGeneration;
         this.lightState = other.lightState;
         this.flashlightOn = other.flashlightOn;
         this.isCutscene = other.isCutscene;
@@ -81,7 +83,12 @@ public final class PlayerShaderState {
 
     public PlayerShaderState overlayState(int overlayState) {
         this.overlayState = Math.clamp(overlayState, 0, 7);
+        this.overlayGeneration++;
         return this;
+    }
+
+    public long overlayGeneration() {
+        return overlayGeneration;
     }
 
     public int lightState() {

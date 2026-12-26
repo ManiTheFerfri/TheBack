@@ -120,7 +120,68 @@ function assertBakedTransitionAnimation(model, label) {
   }
 }
 
-test("skin_walker_final.bbmodel: 4 textures, clamped UVs, 37 bones, baked 11.0s transition", () => {
+function assertLoopingIdleAnimation(model, label, expectedBones) {
+  assert.ok(Array.isArray(model.animations), `${label}: animations must be array`);
+  const idle = model.animations.find((a) => a.name === "idle");
+  assert.ok(idle, `${label}: missing looping 'idle' animation required by BetterModel 3.9.0 modifiers`);
+  assert.equal(idle.loop, "loop", `${label}: idle animation loop must be 'loop'`);
+  assert.equal(idle.override, false, `${label}: idle animation override must be false`);
+  assert.ok(
+    idle.length >= 1.0,
+    `${label}: idle animation length must be >= 1.0s multi-step ladder (got ${idle.length}) to avoid 50% loop-wrap skips`
+  );
+  const expectedMinSteps = Math.round(idle.length / 0.05) + 1;
+  const animatorsByName = new Map(
+    Object.values(idle.animators ?? {})
+      .filter((a) => a.type === "bone")
+      .map((a) => [a.name, a])
+  );
+  for (const boneName of expectedBones) {
+    const animator = animatorsByName.get(boneName);
+    assert.ok(animator, `${label}: idle animation missing animator for bone '${boneName}'`);
+    assert.ok(
+      Array.isArray(animator.keyframes) && animator.keyframes.length >= expectedMinSteps,
+      `${label}: idle bone '${boneName}' must have >= ${expectedMinSteps} 1-tick keyframes (got ${animator.keyframes?.length})`
+    );
+    const times = animator.keyframes.map((k) => k.time).sort((a, b) => a - b);
+    assert.equal(times[0], 0, `${label}: idle bone '${boneName}' must start at t=0`);
+    assert.equal(times[times.length - 1], idle.length, `${label}: idle bone '${boneName}' must end at t=${idle.length}`);
+    for (let i = 1; i < times.length; i++) {
+      const dt = times[i] - times[i - 1];
+      assert.ok(
+        dt > 0 && dt <= 0.0501,
+        `${label}: idle bone '${boneName}' keyframe spacing at index ${i} must be <= 0.05s (got ${dt})`
+      );
+    }
+    for (const kf of animator.keyframes) {
+      assert.equal(kf.channel, "rotation");
+      assert.deepEqual(
+        [Number(kf.data_points[0].x), Number(kf.data_points[0].y), Number(kf.data_points[0].z)],
+        [0, 0, 0],
+        `${label}: idle bone '${boneName}' keyframe must be zero no-op rotation`
+      );
+    }
+  }
+}
+
+test("BetterModel rigs use default startTicks=1 (never .start(0)) on IDLE_MODIFIER", () => {
+  const rigPaths = [
+    path.join(REPO_ROOT, "theback-plugin", "src", "main", "java", "com", "theback", "entity", "walker", "WalkerBetterModelRig.java"),
+    path.join(REPO_ROOT, "theback-plugin", "src", "main", "java", "com", "theback", "entity", "skinwalker", "SkinWalkerBetterModelRig.java")
+  ];
+  for (const rigPath of rigPaths) {
+    const src = fs.readFileSync(rigPath, "utf8");
+    const match = src.match(/IDLE_MODIFIER\s*=\s*AnimationModifier\.builder\(\)[\s\S]*?\.build\(\);/);
+    assert.ok(match, `${path.basename(rigPath)}: missing IDLE_MODIFIER builder`);
+    assert.doesNotMatch(
+      match[0],
+      /\.start\(\s*0\s*\)/,
+      `${path.basename(rigPath)}: IDLE_MODIFIER must NOT call .start(0) (BetterModel skips modifiers when interpolationDuration < 1)`
+    );
+  }
+});
+
+test("skin_walker_final.bbmodel: 4 textures, clamped UVs, BoneTags player limbs, looping idle, baked 11.0s transition", () => {
   const filePath = path.join(MODELS_DIR, "skin_walker_final.bbmodel");
   assert.ok(fs.existsSync(filePath), "skin_walker_final.bbmodel must exist");
   const model = readJson(filePath);
@@ -147,17 +208,36 @@ test("skin_walker_final.bbmodel: 4 textures, clamped UVs, 37 bones, baked 11.0s 
     assert.equal(decoded.height, h, `${namePart} decoded PNG height`);
   }
 
-  // Exact bone & cube counts
+  // Exact bone & cube counts: 37 - 5 overlays + 11 p*_* sub-limbs = 43 bones; 28 - 10 + 11 = 29 cubes
   const bones = flattenBones(model.outliner);
-  assert.equal(bones.length, 37, "must have all 37 bones");
-  assert.equal(model.elements.length, 28, "must have all 28 cubes");
+  assert.equal(bones.length, 43, "must have 43 bones (11 BetterModel PlayerLimb sub-bones, 0 duplicate overlays)");
+  assert.equal(model.elements.length, 29, "must have 29 cubes (11 PlayerLimb + 16 spider legs + head + headwear)");
   const boneByName = new Map(bones.map((b) => [b.node.name, b.node]));
   for (const required of ["legs", "body", "head", "headwear", "base_leg1", "base_leg2", "base_leg3", "base_leg4"]) {
     assert.ok(boneByName.has(required), `missing bone ${required}`);
   }
+  for (const overlay of ["jacket", "left_sleeve", "right_sleeve", "left_pants", "right_pants"]) {
+    assert.ok(!boneByName.has(overlay), `duplicate opaque overlay bone '${overlay}' must be removed`);
+  }
+  const finalPlayerLimbBones = [
+    "pc_skin_chest", "pw_skin_waist", "phip_skin_hip",
+    "pra_skin_rarm", "prfa_skin_rforearm",
+    "pla_skin_larm", "plfa_skin_lforearm",
+    "prl_skin_rleg", "prfl_skin_rforeleg",
+    "pll_skin_lleg", "plfl_skin_lforeleg"
+  ];
+  for (const b of finalPlayerLimbBones) {
+    assert.ok(boneByName.has(b), `missing BetterModel PlayerLimb bone ${b}`);
+  }
+  assert.ok(!boneByName.has("ph_skin_head"), "final form must NOT replace custom head with PlayerLimb.HEAD");
+  for (const pivot of ["body", "left_arm", "right_arm", "left_leg", "right_leg"]) {
+    assert.equal(collectElementIds(boneByName.get(pivot)).length, 0, `pivot bone '${pivot}' must have no static placeholder cube`);
+  }
+  const spiderLegBones = [];
   for (let l = 1; l <= 4; l++) {
     for (let s = 1; s <= 4; s++) {
       assert.ok(boneByName.has(`seg${s}_leg${l}`), `missing spider leg bone seg${s}_leg${l}`);
+      spiderLegBones.push(`seg${s}_leg${l}`);
     }
   }
 
@@ -175,16 +255,14 @@ test("skin_walker_final.bbmodel: 4 textures, clamped UVs, 37 bones, baked 11.0s 
     return [...names];
   };
 
-  for (const b of ["body", "jacket", "left_arm", "left_sleeve", "right_arm", "right_sleeve", "left_leg", "left_pants", "right_leg", "right_pants"]) {
+  for (const b of finalPlayerLimbBones) {
     assert.ok(getTexNamesForBone(b).every((n) => n.includes("player_placeholder")), `${b} must use player_placeholder`);
   }
-  for (let l = 1; l <= 4; l++) {
-    for (let s = 1; s <= 4; s++) {
-      assert.ok(
-        getTexNamesForBone(`seg${s}_leg${l}`).every((n) => n.includes("skinwalker_legs_texture")),
-        `seg${s}_leg${l} must use skinwalker_legs_texture`
-      );
-    }
+  for (const b of spiderLegBones) {
+    assert.ok(
+      getTexNamesForBone(b).every((n) => n.includes("skinwalker_legs_texture")),
+      `${b} must use skinwalker_legs_texture`
+    );
   }
   assert.ok(getTexNamesForBone("head").every((n) => n.includes("final_form_head_texture")), "head must use final_form_head_texture");
   assert.ok(getTexNamesForBone("headwear").every((n) => n.includes("skinwalker_eyes")), "headwear must use skinwalker_eyes");
@@ -195,10 +273,11 @@ test("skin_walker_final.bbmodel: 4 textures, clamped UVs, 37 bones, baked 11.0s 
   assert.deepEqual(headwearNode.brightness, [15, 15], "headwear bone must specify brightness [15, 15]");
 
   assertAllFaceUvsInBounds(model, "skin_walker_final");
+  assertLoopingIdleAnimation(model, "skin_walker_final", ["body", "head", ...spiderLegBones]);
   assertBakedTransitionAnimation(model, "skin_walker_final");
 });
 
-test("skin_walker_disguise.bbmodel: v4.10, 13 bones, 12 cubes, baked 11.0s transition", () => {
+test("skin_walker_disguise.bbmodel: v4.10, BoneTags player limbs, looping idle, baked 11.0s transition", () => {
   const filePath = path.join(MODELS_DIR, "skin_walker_disguise.bbmodel");
   assert.ok(fs.existsSync(filePath), "skin_walker_disguise.bbmodel must exist");
   const model = readJson(filePath);
@@ -209,36 +288,42 @@ test("skin_walker_disguise.bbmodel: v4.10, 13 bones, 12 cubes, baked 11.0s trans
   assert.equal(model.textures[0].uv_width, 64);
   assert.equal(model.textures[0].uv_height, 64);
 
+  // 13 - 6 overlays + 12 p*_* sub-limbs = 19 bones; 12 PlayerLimb cubes
   const bones = flattenBones(model.outliner);
-  assert.equal(bones.length, 13, "must have 13 bones");
-  assert.equal(model.elements.length, 12, "must have 12 cubes");
-  const boneNames = new Set(bones.map((b) => b.node.name));
-  for (const required of [
-    "body", "jacket", "left_arm", "left_sleeve", "right_arm", "right_sleeve",
-    "left_leg", "left_pants", "right_leg", "right_pants", "head", "headwear", "default"
-  ]) {
-    assert.ok(boneNames.has(required), `missing bone ${required}`);
+  assert.equal(bones.length, 19, "must have 19 bones (6 pivot + default + 12 BetterModel PlayerLimb sub-bones)");
+  assert.equal(model.elements.length, 12, "must have 12 PlayerLimb cubes (0 duplicate opaque overlays)");
+  const boneByName = new Map(bones.map((b) => [b.node.name, b.node]));
+  for (const required of ["body", "left_arm", "right_arm", "left_leg", "right_leg", "head", "default"]) {
+    assert.ok(boneByName.has(required), `missing bone ${required}`);
+  }
+  for (const overlay of ["jacket", "left_sleeve", "right_sleeve", "left_pants", "right_pants", "headwear"]) {
+    assert.ok(!boneByName.has(overlay), `duplicate opaque overlay bone '${overlay}' must be removed from disguise`);
+  }
+  const disguisePlayerLimbBones = [
+    "pc_skin_chest", "pw_skin_waist", "phip_skin_hip",
+    "pra_skin_rarm", "prfa_skin_rforearm",
+    "pla_skin_larm", "plfa_skin_lforearm",
+    "prl_skin_rleg", "prfl_skin_rforeleg",
+    "pll_skin_lleg", "plfl_skin_lforeleg",
+    "ph_skin_head"
+  ];
+  for (const b of disguisePlayerLimbBones) {
+    assert.ok(boneByName.has(b), `missing BetterModel PlayerLimb bone ${b}`);
+  }
+  for (const pivot of ["body", "left_arm", "right_arm", "left_leg", "right_leg", "head"]) {
+    assert.equal(collectElementIds(boneByName.get(pivot)).length, 0, `pivot bone '${pivot}' must have no static placeholder cube`);
   }
 
   assertAllFaceUvsInBounds(model, "skin_walker_disguise");
+  assertLoopingIdleAnimation(model, "skin_walker_disguise", ["body", "head"]);
   assertBakedTransitionAnimation(model, "skin_walker_disguise");
 
-  // Fix 1: up/down per-face UVs reversed; side faces remain [u1, v1, u2, v2]
-  const bodyEl = model.elements.find((e) => e.name === "body");
-  assert.ok(bodyEl, "missing body element");
-  assert.deepEqual(bodyEl.faces.up.uv, [28, 20, 20, 16], "body.up UV must be reversed");
-  assert.deepEqual(bodyEl.faces.down.uv, [36, 16, 28, 20], "body.down UV must be reversed");
-  assert.deepEqual(bodyEl.faces.north.uv, [20, 20, 28, 32], "body.north UV must remain [u1,v1,u2,v2]");
-  assert.deepEqual(bodyEl.faces.east.uv, [16, 20, 20, 32], "body.east UV must remain [u1,v1,u2,v2]");
-  assert.deepEqual(bodyEl.faces.south.uv, [32, 20, 40, 32], "body.south UV must remain [u1,v1,u2,v2]");
-  assert.deepEqual(bodyEl.faces.west.uv, [28, 20, 32, 32], "body.west UV must remain [u1,v1,u2,v2]");
-
-  // Fix 2: Blockbench native coordinates (negated X for bounds/pivots, negated X & Y for rotations)
-  const leftArmBone = bones.find((b) => b.node.name === "left_arm").node;
-  const leftArmEl = model.elements.find((e) => e.name === "left_arm");
+  // Fix 2: Blockbench native coordinates preserved on parent pivot bones & sub-limb X bounds
+  const leftArmBone = boneByName.get("left_arm");
   assert.equal(leftArmBone.origin[0], -4.6875, "left_arm bone pivot X must be negated");
-  assert.equal(leftArmEl.origin[0], -4.6875, "left_arm cube pivot X must be negated");
-  assert.deepEqual([leftArmEl.from[0], leftArmEl.to[0]], [-7.5, -3.75], "left_arm X bounds must be [-7.5, -3.75]");
+  const leftArmSubEl = model.elements.find((e) => e.name === "pla_skin_larm");
+  assert.ok(leftArmSubEl, "missing pla_skin_larm element");
+  assert.deepEqual([leftArmSubEl.from[0], leftArmSubEl.to[0]], [-7.5, -3.75], "left_arm X bounds must be [-7.5, -3.75]");
 
   const transition = model.animations.find((a) => a.name === "transition");
   const headAnim = Object.values(transition.animators).find((a) => a.type === "bone" && a.name === "head");
@@ -328,6 +413,14 @@ test("walker.bbmodel: 52 bones, 47 cubes, baked axis-aligned legs, fullbright ey
   }
 
   assertAllFaceUvsInBounds(model, "walker");
+  const walkerIdleBones = ["root"];
+  for (let l = 1; l <= 6; l++) {
+    const segCount = l <= 2 ? 5 : 6;
+    for (let s = 1; s <= segCount; s++) {
+      walkerIdleBones.push(`segment${s}_leg${l}`);
+    }
+  }
+  assertLoopingIdleAnimation(model, "walker", walkerIdleBones);
 });
 
 test("TheBack-BetterModel-Sources.zip exists and contains license, credits, and all 3 .bbmodel files", async () => {

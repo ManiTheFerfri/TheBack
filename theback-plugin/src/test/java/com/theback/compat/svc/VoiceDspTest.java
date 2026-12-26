@@ -331,6 +331,60 @@ class VoiceDspTest {
         assertTrue(thirdDelegateMutes.isEmpty());
     }
 
+    @Test
+    void svcBridgeUses4000msSpeakingTimeoutAndForwardsChannelLocationUpdates() {
+        // M-6.1 regression: speaking timeout matches upstream speakingBuffer = 80 ticks (4000ms).
+        assertEquals(4000L, SvcBridge.SPEAKING_TIMEOUT_MS);
+
+        // M-6.3 regression: DelegatingSvcBridge forwards updateChannelLocation cleanly.
+        UUID entityId = UUID.randomUUID();
+        org.bukkit.Location loc = new org.bukkit.Location(null, 12.5, 21.0, -7.25);
+        UUID[] seenEntity = new UUID[1];
+        org.bukkit.Location[] seenLocation = new org.bukkit.Location[1];
+
+        SvcBridge.DelegatingSvcBridge bridge = new SvcBridge.DelegatingSvcBridge();
+        bridge.updateChannelLocation(entityId, loc); // NOOP must not throw
+
+        bridge.setDelegate(new SvcBridge() {
+            @Override
+            public boolean isAvailable() {
+                return true;
+            }
+
+            @Override
+            public double getSpeakingTime(UUID playerId) {
+                return 0.0;
+            }
+
+            @Override
+            public boolean isSpeaking(UUID playerId) {
+                return false;
+            }
+
+            @Override
+            public void setMuted(UUID playerId, boolean muted) {
+            }
+
+            @Override
+            public void playClipAt(UUID capturedPlayer, org.bukkit.Location pos, boolean trueForm) {
+            }
+
+            @Override
+            public void updateChannelLocation(UUID id, org.bukkit.Location pos) {
+                seenEntity[0] = id;
+                seenLocation[0] = pos;
+            }
+
+            @Override
+            public void stopChannel(UUID id) {
+            }
+        });
+
+        bridge.updateChannelLocation(entityId, loc);
+        assertEquals(entityId, seenEntity[0]);
+        assertEquals(loc, seenLocation[0]);
+    }
+
     private static final class RecordingMuteBridge implements SvcBridge {
         private final java.util.Map<UUID, Boolean> mutes;
 
@@ -365,6 +419,87 @@ class VoiceDspTest {
         @Override
         public void stopChannel(UUID entityId) {
         }
+    }
+
+    @Test
+    void delegatingSvcBridgeTracksIndependentMuteReasonsForLegacyAndReasonAwareDelegates() {
+        UUID player = UUID.randomUUID();
+        SvcBridge.DelegatingSvcBridge bridge = new SvcBridge.DelegatingSvcBridge();
+        java.util.Map<UUID, Boolean> legacyMutes = new java.util.HashMap<>();
+        bridge.setDelegate(new RecordingMuteBridge(legacyMutes));
+
+        // Cutscene then SkinWalker capture both mute the player.
+        bridge.setMuted(player, SvcBridge.MuteReason.CUTSCENE, true);
+        bridge.setMuted(player, SvcBridge.MuteReason.SKINWALKER, true);
+        assertEquals(Boolean.TRUE, legacyMutes.get(player));
+
+        // Cutscene finishes while SkinWalker capture is still active -> player stays muted!
+        bridge.setMuted(player, SvcBridge.MuteReason.CUTSCENE, false);
+        assertEquals(Boolean.TRUE, legacyMutes.get(player),
+                "Releasing CUTSCENE mute must not clear active SKINWALKER mute");
+
+        // Reattaching a delegate still replays the mute because SKINWALKER remains active.
+        java.util.Map<UUID, Boolean> reattached = new java.util.HashMap<>();
+        bridge.clearDelegate();
+        bridge.setDelegate(new RecordingMuteBridge(reattached));
+        assertEquals(Boolean.TRUE, reattached.get(player));
+
+        // Releasing SkinWalker while no other reason remains lifts the mute.
+        bridge.setMuted(player, SvcBridge.MuteReason.SKINWALKER, false);
+        assertEquals(Boolean.FALSE, reattached.get(player));
+
+        // Reverse order: SkinWalker releases before cutscene finishes.
+        bridge.setMuted(player, SvcBridge.MuteReason.CUTSCENE, true);
+        bridge.setMuted(player, SvcBridge.MuteReason.SKINWALKER, true);
+        bridge.setMuted(player, SvcBridge.MuteReason.SKINWALKER, false);
+        assertEquals(Boolean.TRUE, reattached.get(player),
+                "Releasing SKINWALKER mute must not clear active CUTSCENE mute");
+        bridge.setMuted(player, SvcBridge.MuteReason.CUTSCENE, false);
+        assertEquals(Boolean.FALSE, reattached.get(player));
+
+        // Reason-aware delegate preserves mute until every owner releases.
+        java.util.Map<UUID, java.util.EnumSet<SvcBridge.MuteReason>> reasonMap = new java.util.HashMap<>();
+        SvcBridge reasonAware = new SvcBridge() {
+            @Override public boolean isAvailable() { return true; }
+            @Override public double getSpeakingTime(UUID playerId) { return 0.0; }
+            @Override public boolean isSpeaking(UUID playerId) { return false; }
+            @Override public boolean supportsMuteReasons() { return true; }
+            @Override public void setMuted(UUID playerId, boolean muted) {
+                setMuted(playerId, MuteReason.LEGACY, muted);
+            }
+            @Override public void setMuted(UUID playerId, MuteReason reason, boolean muted) {
+                if (muted) {
+                    reasonMap.computeIfAbsent(playerId, k -> java.util.EnumSet.noneOf(MuteReason.class)).add(reason);
+                } else {
+                    java.util.EnumSet<MuteReason> set = reasonMap.get(playerId);
+                    if (set != null) {
+                        set.remove(reason);
+                        if (set.isEmpty()) reasonMap.remove(playerId);
+                    }
+                }
+            }
+            @Override public void playClipAt(UUID capturedPlayer, org.bukkit.Location pos, boolean trueForm) {}
+            @Override public void stopChannel(UUID entityId) {}
+        };
+        bridge.setDelegate(reasonAware);
+        bridge.setMuted(player, SvcBridge.MuteReason.CUTSCENE, true);
+        bridge.setMuted(player, SvcBridge.MuteReason.SKINWALKER, true);
+        bridge.setMuted(player, SvcBridge.MuteReason.CUTSCENE, false);
+        assertEquals(java.util.EnumSet.of(SvcBridge.MuteReason.SKINWALKER), reasonMap.get(player),
+                "Reason-aware delegate must keep SKINWALKER mute after CUTSCENE releases");
+        bridge.setMuted(player, SvcBridge.MuteReason.SKINWALKER, false);
+        assertFalse(reasonMap.containsKey(player));
+
+        // Reattaching a reason-aware delegate replays each active reason individually.
+        bridge.setMuted(player, SvcBridge.MuteReason.CUTSCENE, true);
+        bridge.setMuted(player, SvcBridge.MuteReason.SKINWALKER, true);
+        reasonMap.clear();
+        bridge.clearDelegate();
+        bridge.setDelegate(reasonAware);
+        assertEquals(
+                java.util.EnumSet.of(SvcBridge.MuteReason.CUTSCENE, SvcBridge.MuteReason.SKINWALKER),
+                reasonMap.get(player)
+        );
     }
 
     private static final class FixedIndexRng implements RandomGenerator {

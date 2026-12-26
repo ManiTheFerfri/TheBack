@@ -625,6 +625,16 @@ function buildAudio(commonBuffers, commonFiles) {
       "minecraft:block/copper/step6"
     ]
   };
+  rewrittenSounds.vanilla_stone_step = {
+    sounds: [
+      "minecraft:step/stone1",
+      "minecraft:step/stone2",
+      "minecraft:step/stone3",
+      "minecraft:step/stone4",
+      "minecraft:step/stone5",
+      "minecraft:step/stone6"
+    ]
+  };
 
   commonBuffers.set("assets/theback/sounds.json", jsonBuf(rewrittenSounds));
 

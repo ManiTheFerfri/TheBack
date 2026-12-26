@@ -1002,6 +1002,112 @@ class TransitionServiceTest {
         }
     }
 
+    // 24. M-3: theback:lights_on fires exactly 80 ticks after showLightsOut on L0->L1, L1->L2, L1->L324
+    @Test
+    void lightsOutEmitsLightsOnAfter80TicksAndNotOnBlackScreenOrCleanup() {
+        // L0 -> L1
+        FakeTransitionPlayer l0 = new FakeTransitionPlayer(BackroomsLevelId.LEVEL0, 0.0, 10.0, 0.0);
+        assertLightsOutTriggersLightsOnAt80Ticks(l0, makeConfig(300, false, false, false));
+
+        // L1 -> L2
+        FakeTransitionPlayer l1 = new FakeTransitionPlayer(BackroomsLevelId.LEVEL1, 0.0, 11.0, 0.0);
+        assertLightsOutTriggersLightsOnAt80Ticks(l1, makeConfig(300, false, false, false));
+
+        // L1 -> L324
+        FakeTransitionPlayer l1Blue = new FakeTransitionPlayer(BackroomsLevelId.LEVEL1, 10.0, 27.0, 10.0);
+        l1Blue.blockBelow2 = Material.BLUE_WOOL;
+        assertLightsOutTriggersLightsOnAt80Ticks(l1Blue, makeConfig(300, false, true, false));
+
+        // Black-screen-only route (POOLROOMS -> INFGRASS) must NOT emit lights_on
+        FakeTransitionPlayer pool = new FakeTransitionPlayer(BackroomsLevelId.POOLROOMS, 0.0, 55.0, 0.0);
+        pool.skyLight = 0;
+        pool.blockLight = 0;
+        TransitionService poolSvc = new TransitionService(
+                LOGGER, new FakeEnvironment(makeConfig(300, false, false, false), false, List.of(pool)), null);
+        for (int i = 0; i < 70; i++) {
+            poolSvc.tickAll();
+        }
+        assertEquals(1, pool.blackScreenCalls);
+        assertEquals(1, pool.clearOverlayCalls);
+        assertEquals(0, pool.lightsOnCalls, "Non-lights-out black screen MUST NOT emit theback:lights_on");
+
+        // cleanupAll() before tick 80 clears overlay without emitting lights_on
+        FakeTransitionPlayer aborted = new FakeTransitionPlayer(BackroomsLevelId.LEVEL0, 0.0, 10.0, 0.0);
+        TransitionService abortSvc = new TransitionService(
+                LOGGER, new FakeEnvironment(makeConfig(300, false, false, false), false, List.of(aborted)), null);
+        for (int i = 0; i < 40; i++) {
+            abortSvc.tickAll();
+        }
+        assertEquals(1, aborted.lightsOutCalls);
+        assertEquals(0, aborted.lightsOnCalls);
+        abortSvc.cleanupAll();
+        assertEquals(0, aborted.lightsOnCalls, "cleanupAll() MUST NOT emit theback:lights_on");
+        assertTrue(aborted.clearOverlayCalls > 0);
+    }
+
+    private static void assertLightsOutTriggersLightsOnAt80Ticks(FakeTransitionPlayer player, TheBackConfig cfg) {
+        TransitionService service = new TransitionService(
+                LOGGER, new FakeEnvironment(cfg, false, List.of(player)), null);
+        // Tick 1 fires showLightsOut(80) and schedules clear at tickCounter = 81.
+        service.tickAll();
+        assertEquals(1, player.lightsOutCalls);
+        assertEquals(0, player.lightsOnCalls);
+
+        // Ticks 2..80: lights_on must NOT fire early.
+        for (int i = 2; i <= 80; i++) {
+            service.tickAll();
+            assertEquals(0, player.lightsOnCalls, "lights_on must not fire before tick 81 (at tick " + i + ")");
+        }
+
+        // Tick 81: overlay expires and lights_on fires exactly once.
+        service.tickAll();
+        assertEquals(1, player.lightsOnCalls, "lights_on MUST fire when 80t lights-out overlay expires");
+        assertEquals(1, player.clearOverlayCalls);
+
+        // Subsequent ticks must not replay lights_on.
+        for (int i = 0; i < 10; i++) {
+            service.tickAll();
+        }
+        assertEquals(1, player.lightsOnCalls);
+    }
+
+    @Test
+    void escapingToOverworldCancelsPendingLightsOnOverlay() {
+        TheBackConfig cfg = makeConfig(300, false, false, false);
+        FakeTransitionPlayer player = new FakeTransitionPlayer(BackroomsLevelId.LEVEL0, 20.5, 11.0, 35.25);
+        TransitionService service = new TransitionService(
+                LOGGER, new FakeEnvironment(cfg, false, List.of(player)), null);
+
+        // Tick 1: starts L0->L1 transition, emits LIGHTS_OUT(80), schedules clear & lights_on at tick 81.
+        service.tickAll();
+        assertEquals(1, player.lightsOutCalls);
+        assertEquals(0, player.lightsOnCalls);
+
+        // Complete the teleport to LEVEL1 at tick 31 (overlay still pending for 50 more ticks).
+        for (int i = 0; i < 30; i++) {
+            service.tickAll();
+        }
+        assertEquals(BackroomsLevelId.LEVEL1, player.level);
+        assertFalse(service.isTransitioning(player.uniqueId()));
+        assertEquals(0, player.lightsOnCalls);
+
+        // Changing to another Backrooms level keeps pending lights_on intact.
+        service.handleWorldChanged(player.uniqueId(), BackroomsLevelId.LEVEL1, null);
+        assertEquals(0, player.clearOverlayCalls);
+
+        // Player escapes to Overworld before tick 81 -> cancels pending lights_on and clears overlay silently.
+        player.level = BackroomsLevelId.OVERWORLD;
+        service.handleWorldChanged(player.uniqueId(), BackroomsLevelId.OVERWORLD, null);
+        assertEquals(1, player.clearOverlayCalls);
+        assertEquals(0, player.lightsOnCalls);
+
+        // Advancing well past tick 81 must NOT fire theback:lights_on in Overworld.
+        for (int i = 0; i < 100; i++) {
+            service.tickAll();
+        }
+        assertEquals(0, player.lightsOnCalls);
+    }
+
     // ---------- Minimal Test Fakes ----------
 
     private static final class FakeEnvironment implements TransitionEnvironment {
@@ -1060,6 +1166,7 @@ class TransitionServiceTest {
         final List<Boolean> noClipHistory = new ArrayList<>();
         boolean noClip = false;
         int lightsOutCalls = 0;
+        int lightsOnCalls = 0;
         int blackScreenCalls = 0;
         int lastBlackScreenTicks = 0;
         int clearOverlayCalls = 0;
@@ -1148,6 +1255,8 @@ class TransitionServiceTest {
 
         @Override public void clearOverlay() { clearOverlayCalls++; }
 
+        @Override public void playLightsOn() { lightsOnCalls++; }
+
         @Override
         public void updateShader(Consumer<PlayerShaderState> mutator) {
             mutator.accept(shader);
@@ -1158,6 +1267,45 @@ class TransitionServiceTest {
             escapeCalls++;
             return !stuckInTheBackrooms;
         }
+    }
+
+    @Test
+    void evaluateAndClearOverlaySuppressesLightsOnAfterCutsceneTakesOwnership() {
+        PlayerShaderState state = new PlayerShaderState();
+        // L0->L1 lights_out takes overlayState(1) and records owner token.
+        state.overlayState(1);
+        long lightsOutToken = state.overlayGeneration();
+
+        // Uncontested expiry clears overlay/title AND plays lights_on.
+        TransitionService.OverlayClearResult owned = TransitionService.evaluateAndClearOverlay(state, lightsOutToken);
+        assertTrue(owned.clearedOverlay());
+        assertTrue(owned.playLightsOn());
+        assertEquals(0, state.overlayState());
+
+        // Pending lights_out taken over by cutscene writing overlayState(1) again:
+        // existing title-clearing behavior is preserved, but lights_on is suppressed.
+        state.overlayState(1);
+        long firstToken = state.overlayGeneration();
+        state.overlayState(1); // cutscene takes screen ownership
+        assertTrue(state.overlayGeneration() > firstToken);
+        TransitionService.OverlayClearResult hijacked = TransitionService.evaluateAndClearOverlay(state, firstToken);
+        assertTrue(hijacked.clearedOverlay());
+        assertFalse(hijacked.playLightsOn(), "lights_on must not play after another effect takes overlay ownership");
+        assertEquals(0, state.overlayState());
+
+        // No lights_out token (e.g., black screen replacement) clears without lights_on.
+        state.overlayState(1);
+        TransitionService.OverlayClearResult noToken = TransitionService.evaluateAndClearOverlay(state, null);
+        assertTrue(noToken.clearedOverlay());
+        assertFalse(noToken.playLightsOn());
+        assertEquals(0, state.overlayState());
+
+        // Foreign overlayState=2 (death/noescape) is untouched.
+        state.overlayState(2);
+        TransitionService.OverlayClearResult foreign = TransitionService.evaluateAndClearOverlay(state, firstToken);
+        assertFalse(foreign.clearedOverlay());
+        assertFalse(foreign.playLightsOn());
+        assertEquals(2, state.overlayState());
     }
 
     private static final class FakeNoEscapePlayer implements DeathAndVoidListener.NoEscapePlayerBridge {

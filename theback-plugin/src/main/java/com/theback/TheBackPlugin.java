@@ -417,6 +417,7 @@ public final class TheBackPlugin extends JavaPlugin {
 
         PluginManager pm = getServer().getPluginManager();
         this.svcBridge = new SvcBridge.DelegatingSvcBridge();
+        this.cutsceneManager.setSvcBridge(this.svcBridge);
         if (pm.isPluginEnabled("voicechat")) {
             attachSvcBridge();
         }

@@ -33,7 +33,7 @@ void main() {
     vec3 lmColor = texture(lightmap, vLmCoord).rgb;
     float packedLm = (vLightLevels.x * 16.0 + vLightLevels.y) / 255.0;
 
-    fragColortex0 = vec4(tex.rgb, tex.a);
+    fragColortex0 = vec4(tex.rgb * lmColor, tex.a);
     fragColortex1 = vec4(safeNormalize(vNormalVS), 0.0);
     fragColortex2 = vec4(tex.rgb, 4.0 / 255.0);
     fragColortex3 = vec4(0.0, 0.0, 0.0, packedLm);

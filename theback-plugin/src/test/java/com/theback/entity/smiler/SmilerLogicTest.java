@@ -363,4 +363,19 @@ class SmilerLogicTest {
         assertTrue(SmilerInstance.isInKeepAliveRange(0.0, 31.0, 12.0, sx, sy, sz));
         assertFalse(SmilerInstance.isInActiveRange(0.0, 31.0, 12.0, sx, sy, sz));
     }
+
+    @Test
+    void level324SpawnDelayTracksPerPlayerAndNeverUnderflows() {
+        SmilerManager manager = new SmilerManager(null, null, null, null);
+        UUID p1 = UUID.randomUUID();
+        UUID p2 = UUID.randomUUID();
+
+        assertEquals(SmilerManager.LEVEL324_SPAWN_DELAY_TICKS, manager.getLevel324SpawnDelay(p1));
+        assertEquals(SmilerManager.LEVEL324_SPAWN_DELAY_TICKS, manager.getLevel324SpawnDelay(p2));
+        assertEquals(SmilerManager.LEVEL324_SPAWN_DELAY_TICKS, manager.getLevel324SpawnDelay());
+        assertEquals(79, SmilerManager.stepLevel324Delay(80));
+        assertEquals(0, SmilerManager.stepLevel324Delay(1));
+        assertEquals(0, SmilerManager.stepLevel324Delay(0));
+        assertEquals(0, SmilerManager.stepLevel324Delay(-5));
+    }
 }

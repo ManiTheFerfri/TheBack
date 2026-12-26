@@ -266,6 +266,41 @@ class MechanicsContractTest {
     }
 
     @Test
+    void carpetFallImmunityChecksFullPlayerFootprintCornersAndEdgeEps() {
+        double hw = MovementAndHazardListener.DEFAULT_FOOTPRINT_HALF_WIDTH;
+
+        // Player center is over concrete (0, 0), but negative-X edge overhangs carpet (-1, 0).
+        assertTrue(MovementAndHazardListener.isFootprintOnCarpet(
+                0.2 - hw, 0.2 + hw, 0.5 - hw, 0.5 + hw,
+                (bx, bz) -> bx == -1 && bz == 0
+        ), "Overhanging -X edge on carpet must cancel fall damage");
+
+        // Positive-X and positive-Z diagonal corner overhangs carpet (1, 1).
+        assertTrue(MovementAndHazardListener.isFootprintOnCarpet(
+                0.8 - hw, 0.8 + hw, 0.8 - hw, 0.8 + hw,
+                (bx, bz) -> bx == 1 && bz == 1
+        ), "Overhanging (+X, +Z) corner on carpet must cancel fall damage");
+
+        // Negative-Z edge overhangs carpet (0, -1).
+        assertTrue(MovementAndHazardListener.isFootprintOnCarpet(
+                0.5 - hw, 0.5 + hw, 0.1 - hw, 0.1 + hw,
+                (bx, bz) -> bx == 0 && bz == -1
+        ), "Overhanging -Z edge on carpet must cancel fall damage");
+
+        // Grazing exact integer boundary plane x == 1.0 while wholly over concrete x == 0 must NOT trigger carpet (1, 0).
+        assertFalse(MovementAndHazardListener.isFootprintOnCarpet(
+                0.4, 1.0, 0.2, 0.8,
+                (bx, bz) -> bx == 1 && bz == 0
+        ), "Grazing exact plane x=1.0 must not falsely protect from fall damage");
+
+        // Footprint wholly over concrete returns false.
+        assertFalse(MovementAndHazardListener.isFootprintOnCarpet(
+                0.5 - hw, 0.5 + hw, 0.5 - hw, 0.5 + hw,
+                (bx, bz) -> bx == 1 && bz == 0
+        ));
+    }
+
+    @Test
     void seedSprintOnEntrySeedsOnlyWhenEnteringWhileSprintingAndNotTired() {
         PlayerMechanicsState state = new PlayerMechanicsState();
         assertFalse(state.wantsSprint());
