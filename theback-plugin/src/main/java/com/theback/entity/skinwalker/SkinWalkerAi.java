@@ -51,6 +51,7 @@ public final class SkinWalkerAi {
     public static final double ATTACK_DAMAGE = 12.0;
 
     public static final double FINAL_TARGET_RANGE = 100.0;
+    public static final int MAX_TIME_WITHOUT_VISIBILITY_TICKS = 100;
     public static final double DISGUISE_TARGET_RANGE = 1000.0;
     public static final double FOLLOW_RANGE_MAX = 200.0;
     public static final double FOLLOW_MIN_DIST = 5.0;
@@ -82,6 +83,16 @@ public final class SkinWalkerAi {
             {-1.5, 0.0, -2.0}
     };
 
+    // Exact base_leg1..base_leg4 sockets from skin_walker_final.bbmodel rotated by body's -50 deg X
+    // lean around [0, 22.7, -4] and converted via invertXZ() / 16.0 into BetterModel entity-local coords
+    // (+X left, +Y up, +Z forward).
+    private static final double[][] LEG_HIP_OFFSETS = {
+            {0.125, 1.35381, -0.02186},
+            {-0.125, 1.35381, -0.02186},
+            {0.125, 1.15294, -0.26125},
+            {-0.125, 1.15294, -0.26125}
+    };
+
     private static final double ATTACK_RANGE_SQ = 2.6 * 2.6;
     private static final double RAYCAST_EPSILON = 1.0e-6;
 
@@ -96,6 +107,7 @@ public final class SkinWalkerAi {
     private final List<TargetReachingIKChain> chains = new ArrayList<>(LEG_COUNT);
     private final boolean[] limbInitialized = new boolean[LEG_COUNT];
     private final Vector3d lastEntityPos = new Vector3d();
+    private final Vector3d lastTorsoOffset = new Vector3d();
     private int standStillCounter;
     private boolean hasLastPos;
 
@@ -233,8 +245,13 @@ public final class SkinWalkerAi {
             }
         }
 
-        // Smooth body yaw toward entity yaw.
+        // Update live SVC locational channel as the SkinWalker moves/chases.
         Location loc = this.carrier.getLocation();
+        if (this.svcBridge.isAvailable()) {
+            this.svcBridge.updateChannelLocation(this.carrier.getUniqueId(), loc);
+        }
+
+        // Smooth body yaw toward entity yaw.
         float headYaw = loc.getYaw();
         float yawDiff = wrapDegrees(headYaw - this.bodyYawDeg);
         this.bodyYawDeg += yawDiff * 0.3f;
@@ -284,7 +301,8 @@ public final class SkinWalkerAi {
 
         double fwdX = -Math.sin(Math.toRadians(this.bodyYawDeg));
         double fwdZ = Math.cos(Math.toRadians(this.bodyYawDeg));
-        Quaterniond yawRot = new Quaterniond().rotateY(Math.toRadians(180.0 - this.bodyYawDeg));
+        double maxStepDist = maxFootStepDistance(this.standStillCounter);
+        double maxStepDistSq = maxStepDist * maxStepDist;
 
         Vector3d avgFoot = new Vector3d();
         for (int i = 0; i < LEG_COUNT; i++) {
@@ -293,9 +311,8 @@ public final class SkinWalkerAi {
 
             limb.tick(this.limbs, i, IK_SCALE, chain.getMaxLength());
 
-            Vector3d restRotated = yawRot.transform(new Vector3d(limb.getBaseOffset())).mul(IK_SCALE);
-            Vector3d baseWorld = new Vector3d(pos).add(restRotated);
-            Vector3d stepCandidate = new Vector3d(baseWorld);
+            Vector3d restWorld = computeRestOffsetWorld(pos, limb.getBaseOffset(), this.bodyYawDeg, IK_SCALE);
+            Vector3d stepCandidate = new Vector3d(restWorld);
             if (moving && this.standStillCounter < IK_STAND_STILL_COUNTER_MAX) {
                 stepCandidate.add(fwdX * IK_STEP_IN_FRONT, 0.0, fwdZ * IK_STEP_IN_FRONT);
             }
@@ -304,11 +321,18 @@ public final class SkinWalkerAi {
             if (!this.limbInitialized[i]) {
                 limb.set(groundHit);
                 this.limbInitialized[i] = true;
-            } else if (groundHit.distanceSquared(limb.getTarget()) > IK_MAX_DIST * IK_MAX_DIST) {
+            } else if (groundHit.distanceSquared(limb.getTarget()) > maxStepDistSq) {
                 limb.setTarget(groundHit);
             }
 
-            chain.solve(limb.getPos(), baseWorld);
+            Vector3d hipBaseWorld = computeHipBaseWorld(
+                    pos,
+                    getLegHipOffset(i),
+                    this.bodyYawDeg,
+                    IK_SCALE,
+                    this.lastTorsoOffset
+            );
+            chain.solve(limb.getPos(), hipBaseWorld);
             List<Vector3d> joints = chain.getJoints();
             for (int k = 0; k < joints.size() - 1; k++) {
                 BoneTransformMath.BoneTransform tf = BoneTransformMath.computeBoneTransform(
@@ -323,12 +347,70 @@ public final class SkinWalkerAi {
         }
 
         avgFoot.mul(1.0 / LEG_COUNT);
-        Vector3f torsoOffset = new Vector3f(
-                (float) ((avgFoot.x - pos.x) * TORSO_BOB_FACTOR),
-                (float) ((avgFoot.y - pos.y) * TORSO_BOB_FACTOR),
-                (float) ((avgFoot.z - pos.z) * TORSO_BOB_FACTOR)
-        );
+        double bobX = (avgFoot.x - pos.x) * TORSO_BOB_FACTOR;
+        double bobY = (avgFoot.y - pos.y) * TORSO_BOB_FACTOR;
+        double bobZ = (avgFoot.z - pos.z) * TORSO_BOB_FACTOR;
+        this.lastTorsoOffset.set(bobX, bobY, bobZ);
+        Vector3f torsoOffset = new Vector3f((float) bobX, (float) bobY, (float) bobZ);
         this.rig.updateTrueFormTorso(torsoOffset, TRUE_FORM_HEAD_PITCH_OFFSET_DEG);
+    }
+
+    static Vector3d getLegHipOffset(int legIndex0Based) {
+        double[] off = LEG_HIP_OFFSETS[legIndex0Based];
+        return new Vector3d(off[0], off[1], off[2]);
+    }
+
+    /**
+     * Rotates a floor rest offset by {@code -bodyYawDeg} around Y (matching upstream
+     * {@code IKLegComponent.java:162} with NO {@code +180°} flip) and adds {@code entityPos}.
+     */
+    static Vector3d computeRestOffsetWorld(Vector3d entityPos, Vector3d restOffset, float bodyYawDeg, double scale) {
+        Quaterniond yawRot = new Quaterniond().rotateY(Math.toRadians(-bodyYawDeg));
+        Vector3d rotated = yawRot.transform(new Vector3d(restOffset)).mul(scale);
+        return new Vector3d(entityPos).add(rotated);
+    }
+
+    /**
+     * Computes the world-space hip socket attached to the SkinWalker's torso back
+     * ({@code base_leg1..4}) including body yaw and torso bob offset.
+     */
+    static Vector3d computeHipBaseWorld(
+            Vector3d entityPos,
+            Vector3d hipOffset,
+            float bodyYawDeg,
+            double scale,
+            Vector3d torsoBobOffset
+    ) {
+        Quaterniond yawRot = new Quaterniond().rotateY(Math.toRadians(-bodyYawDeg));
+        Vector3d rotated = yawRot.transform(new Vector3d(hipOffset)).mul(scale);
+        Vector3d result = new Vector3d(entityPos).add(rotated);
+        if (torsoBobOffset != null) {
+            result.add(torsoBobOffset);
+        }
+        return result;
+    }
+
+    static double maxFootStepDistance(int standStillCounter) {
+        return standStillCounter >= IK_STAND_STILL_COUNTER_MAX
+                ? IK_MAX_STANDING_STILL_DIST
+                : IK_MAX_DIST;
+    }
+
+    /**
+     * Matches upstream {@code FinalFormActiveTargetGoal} ({@code TrackTargetGoal} with
+     * {@code maxTimeWithoutVisibility = 100} and {@code 100m} tracking cap).
+     */
+    static boolean shouldDropFinalFormTarget(
+            boolean sameWorld,
+            boolean targetable,
+            double distSq,
+            double maxRangeSq,
+            int ticksWithoutVisibility
+    ) {
+        return !sameWorld
+                || !targetable
+                || distSq > maxRangeSq
+                || ticksWithoutVisibility > MAX_TIME_WITHOUT_VISIBILITY_TICKS;
     }
 
     private static Vector3d findGroundHit(World world, Vector3d columnPos) {
@@ -482,10 +564,12 @@ public final class SkinWalkerAi {
         return GoalKey.of(Husk.class, new NamespacedKey("theback", "skinwalker_" + name));
     }
 
-    // ---- Target Selector 1: FinalFormActiveTargetGoal (100m, farthest visible first) ----
+    // ---- Target Selector 1: FinalFormActiveTargetGoal (100m, farthest visible first, 100t LOS drop) ----
     private final class FinalFormActiveTargetGoal implements Goal<Husk> {
+        private static final double MAX_RANGE_SQ = FINAL_TARGET_RANGE * FINAL_TARGET_RANGE;
         private final GoalKey<Husk> key = key("final_target");
         private final EnumSet<GoalType> types = EnumSet.of(GoalType.TARGET);
+        private int timeWithoutVisibility;
 
         @Override
         public boolean shouldActivate() {
@@ -494,14 +578,19 @@ public final class SkinWalkerAi {
             }
             LivingEntity current = carrier.getTarget();
             if (current instanceof Player p && isTargetable(p) && isSameWorld(p)) {
-                lastKnownTargetLocation = p.getLocation().clone();
-                return true;
+                double distSq = carrier.getLocation().distanceSquared(p.getLocation());
+                if (distSq <= MAX_RANGE_SQ) {
+                    lastKnownTargetLocation = p.getLocation().clone();
+                    timeWithoutVisibility = 0;
+                    return true;
+                }
             }
             Location origin = carrier.getLocation();
             List<Player> candidates = getPlayersWithin(FINAL_TARGET_RANGE);
             candidates.sort(Comparator.comparingDouble(p -> -origin.distanceSquared(p.getLocation())));
             for (Player player : candidates) {
                 if (carrier.hasLineOfSight(player)) {
+                    timeWithoutVisibility = 0;
                     beginTargeting(player);
                     return true;
                 }
@@ -510,10 +599,35 @@ public final class SkinWalkerAi {
         }
 
         @Override
+        public void start() {
+            timeWithoutVisibility = 0;
+        }
+
+        @Override
         public boolean shouldStayActive() {
+            if (!state.isTrueForm() || state.isBeginReveal()) {
+                return false;
+            }
             LivingEntity current = carrier.getTarget();
-            return state.isTrueForm() && !state.isBeginReveal()
-                    && current instanceof Player p && isTargetable(p) && isSameWorld(p);
+            if (!(current instanceof Player p)) {
+                return false;
+            }
+            boolean sameWorld = isSameWorld(p);
+            boolean targetable = isTargetable(p);
+            double distSq = sameWorld ? carrier.getLocation().distanceSquared(p.getLocation()) : Double.POSITIVE_INFINITY;
+            if (sameWorld && targetable && distSq <= MAX_RANGE_SQ && carrier.hasLineOfSight(p)) {
+                timeWithoutVisibility = 0;
+            } else {
+                timeWithoutVisibility++;
+            }
+            return !shouldDropFinalFormTarget(sameWorld, targetable, distSq, MAX_RANGE_SQ, timeWithoutVisibility);
+        }
+
+        @Override
+        public void stop() {
+            timeWithoutVisibility = 0;
+            // Clear target so FinalFormAttackGoal moves to lastKnownTargetLocation then hands off to FinalFormIdleGoal.
+            carrier.setTarget(null);
         }
 
         @Override

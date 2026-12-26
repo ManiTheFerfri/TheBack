@@ -13,6 +13,8 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public interface SvcBridge {
     NoopSvcBridge NOOP = new NoopSvcBridge();
+    // Matches upstream PlayerComponent.speakingBuffer = 80 ticks (4000 ms).
+    long SPEAKING_TIMEOUT_MS = 4000L;
 
     boolean isAvailable();
 
@@ -26,6 +28,10 @@ public interface SvcBridge {
 
     default void playClipAt(UUID entityId, UUID capturedPlayer, Location pos, boolean trueForm) {
         playClipAt(capturedPlayer, pos, trueForm);
+    }
+
+    default void updateChannelLocation(UUID entityId, Location pos) {
+        // no-op
     }
 
     void stopChannel(UUID entityId);
@@ -57,6 +63,11 @@ public interface SvcBridge {
 
         @Override
         public void playClipAt(UUID capturedPlayer, Location pos, boolean trueForm) {
+            // no-op
+        }
+
+        @Override
+        public void updateChannelLocation(UUID entityId, Location pos) {
             // no-op
         }
 
@@ -141,6 +152,11 @@ public interface SvcBridge {
         @Override
         public void playClipAt(UUID entityId, UUID capturedPlayer, Location pos, boolean trueForm) {
             this.delegate.get().playClipAt(entityId, capturedPlayer, pos, trueForm);
+        }
+
+        @Override
+        public void updateChannelLocation(UUID entityId, Location pos) {
+            this.delegate.get().updateChannelLocation(entityId, pos);
         }
 
         @Override

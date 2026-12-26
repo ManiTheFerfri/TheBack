@@ -168,23 +168,77 @@ class CrateLootAndFootstepTest {
             );
         }
 
-        for (String silentOrOther : List.of("pipe", "bricks")) {
-            assertTrue(footstepManager.selectFootstep(silentOrOther, false).isEmpty(),
-                    "Expected no custom step override for " + silentOrOther);
-            assertTrue(footstepManager.selectFootstep(silentOrOther, true).isEmpty(),
-                    "Expected no custom step override for " + silentOrOther);
+        // M-1: All 14 previously silent NOTE_BLOCK/WAXED_COPPER stone/glass/shroomlight blocks replay upstream events
+        List<String> stoneCarriers = List.of(
+                "bricks", "concrete1", "concrete2", "concrete5", "concrete7",
+                "concrete9", "concrete10", "concrete11", "concrete12", "void_block", "concrete9slab"
+        );
+        for (String stoneBlock : stoneCarriers) {
+            assertEquals(
+                    Optional.of(new FootstepSound(FootstepManager.VANILLA_STONE_STEP, FootstepManager.WALK_VOLUME, FootstepManager.DEFAULT_PITCH)),
+                    footstepManager.selectFootstep(stoneBlock, false),
+                    "Expected stone step replay for muted carrier " + stoneBlock + " walking"
+            );
+            assertEquals(
+                    Optional.of(new FootstepSound(FootstepManager.VANILLA_STONE_STEP, FootstepManager.WALK_VOLUME, FootstepManager.DEFAULT_PITCH)),
+                    footstepManager.selectFootstep(stoneBlock, true),
+                    "Expected stone step replay for muted carrier " + stoneBlock + " sprinting"
+            );
+        }
+
+        assertEquals(
+                Optional.of(new FootstepSound(FootstepManager.VANILLA_GLASS_STEP, FootstepManager.WALK_VOLUME, FootstepManager.DEFAULT_PITCH)),
+                footstepManager.selectFootstep("fluorescent_light", false)
+        );
+        for (String shroomlightBlock : List.of("plastic", "none_reflective_plastic")) {
+            assertEquals(
+                    Optional.of(new FootstepSound(FootstepManager.VANILLA_SHROOMLIGHT_STEP, FootstepManager.WALK_VOLUME, FootstepManager.DEFAULT_PITCH)),
+                    footstepManager.selectFootstep(shroomlightBlock, false),
+                    "Expected shroomlight step replay for " + shroomlightBlock
+            );
+        }
+
+        assertEquals(
+                Optional.of(new FootstepSound(FootstepManager.REPLAY_WOOD_STEP, FootstepManager.WALK_VOLUME, FootstepManager.DEFAULT_PITCH)),
+                footstepManager.selectFootstep("one_sided_shelf", false)
+        );
+
+        for (String silentPipe : List.of("pipe", "pipe_middle", "pipe_corner", "big_pipe", "big_pipe_middle")) {
+            assertTrue(footstepManager.selectFootstep(silentPipe, false).isEmpty(),
+                    "Expected no step sound for silent block " + silentPipe);
+            assertTrue(footstepManager.selectFootstep(silentPipe, true).isEmpty(),
+                    "Expected no step sound for silent block " + silentPipe);
         }
     }
 
     @Test
-    void barrierResolverMapsDoubleSidedShelfToConcreteFootstep() {
+    void barrierResolverMapsPropsWithoutDoublePlayingStoneOrLeakingSilentPipes() {
         Location shelfLoc = new Location(null, 4, 20, 8);
+        Location woodShelfLoc = new Location(null, 5, 20, 8);
+        Location poolWallLoc = new Location(null, 6, 20, 8);
+        Location pipeLoc = new Location(null, 7, 20, 8);
+        Location poleLoc = new Location(null, 8, 20, 8);
+        Location windowLoc = new Location(null, 9, 20, 8);
+        Location pillarLoc = new Location(null, 10, 20, 8);
+        Location fenceLoc = new Location(null, 11, 20, 8);
+        Map<Location, String> props = Map.of(
+                shelfLoc, "spb-revamped:double_sided_shelf",
+                woodShelfLoc, "spb-revamped:one_sided_shelf",
+                poolWallLoc, "spb-revamped:pool_tile_wall",
+                pipeLoc, "spb-revamped:pipe",
+                poleLoc, "spb-revamped:power_pole",
+                windowLoc, "spb-revamped:window",
+                pillarLoc, "spb-revamped:pillar",
+                fenceLoc, "spb-revamped:chain_fence"
+        );
         FootstepManager withResolver = new FootstepManager(
                 carrierRegistry,
                 footstepManager.stepSoundMuteMap(),
                 new Random(1L),
-                loc -> shelfLoc.equals(loc) ? "spb-revamped:double_sided_shelf" : null
+                props::get
         );
+
+        // Non-stone props play their upstream sound and request stopping leaked BARRIER stone step.
         assertEquals(
                 Optional.of(new FootstepSound("theback:concrete_walk", 0.15f, 1.0f)),
                 withResolver.selectBackroomsFootstep(true, shelfLoc, null, false)
@@ -193,7 +247,57 @@ class CrateLootAndFootstepTest {
                 Optional.of(new FootstepSound("theback:concrete_run", 1.0f, 1.0f)),
                 withResolver.selectBackroomsFootstep(true, shelfLoc, null, true)
         );
-        assertTrue(withResolver.selectBackroomsFootstep(true, new Location(null, 9, 20, 9), null, false).isEmpty());
+        assertTrue(withResolver.shouldStopBarrierStoneStep(true, "spb-revamped:double_sided_shelf"));
+
+        assertEquals(
+                Optional.of(new FootstepSound(FootstepManager.REPLAY_WOOD_STEP, 0.15f, 1.0f)),
+                withResolver.selectBackroomsFootstep(true, woodShelfLoc, null, false)
+        );
+        assertTrue(withResolver.shouldStopBarrierStoneStep(true, "spb-revamped:one_sided_shelf"));
+
+        assertEquals(
+                Optional.of(new FootstepSound(FootstepManager.REPLAY_WOOD_STEP, 0.15f, 1.0f)),
+                withResolver.selectBackroomsFootstep(true, poleLoc, null, false)
+        );
+        assertTrue(withResolver.shouldStopBarrierStoneStep(true, "spb-revamped:power_pole"));
+
+        assertEquals(
+                Optional.of(new FootstepSound(FootstepManager.VANILLA_GLASS_STEP, 0.15f, 1.0f)),
+                withResolver.selectBackroomsFootstep(true, windowLoc, null, false)
+        );
+        assertTrue(withResolver.shouldStopBarrierStoneStep(true, "spb-revamped:window"));
+
+        assertEquals(
+                Optional.of(new FootstepSound(FootstepManager.VANILLA_SHROOMLIGHT_STEP, 0.15f, 1.0f)),
+                withResolver.selectBackroomsFootstep(true, pillarLoc, null, false)
+        );
+        assertTrue(withResolver.shouldStopBarrierStoneStep(true, "spb-revamped:pillar"));
+
+        assertEquals(
+                Optional.of(new FootstepSound(FootstepManager.VANILLA_METAL_STEP, 0.15f, 1.0f)),
+                withResolver.selectBackroomsFootstep(true, fenceLoc, null, false)
+        );
+        assertTrue(withResolver.shouldStopBarrierStoneStep(true, "spb-revamped:chain_fence"));
+
+        // BARRIER stone prop (pool_tile_wall) relies on client-side stone step: NO server replay and NO stop!
+        assertTrue(withResolver.selectBackroomsFootstep(true, poolWallLoc, null, false).isEmpty());
+        assertFalse(withResolver.shouldStopBarrierStoneStep(true, "spb-revamped:pool_tile_wall"));
+
+        // Silent pipe prop plays nothing AND suppresses leaked BARRIER stone step.
+        assertTrue(withResolver.selectBackroomsFootstep(true, pipeLoc, null, false).isEmpty());
+        assertTrue(withResolver.shouldStopBarrierStoneStep(true, "spb-revamped:pipe"));
+
+        // NOTE_BLOCK stone carrier MUST replay stone step and MUST NOT stop it!
+        assertEquals(
+                Optional.of(new FootstepSound(FootstepManager.VANILLA_STONE_STEP, 0.15f, 1.0f)),
+                withResolver.selectBackroomsFootstep(false, poolWallLoc, "spb-revamped:bricks", false)
+        );
+        assertFalse(withResolver.shouldStopBarrierStoneStep(false, "spb-revamped:bricks"));
+
+        // Unresolved barrier returns empty and does not blindly stop stone step.
+        assertTrue(withResolver.selectBackroomsFootstep(true, new Location(null, 99, 20, 99), null, false).isEmpty());
+        assertFalse(withResolver.shouldStopBarrierStoneStep(true, null));
+
         assertEquals(
                 Optional.of(new FootstepSound("theback:carpet_walk", 0.15f, 1.0f)),
                 withResolver.selectBackroomsFootstep(false, shelfLoc, "spb-revamped:carpet_block", false)

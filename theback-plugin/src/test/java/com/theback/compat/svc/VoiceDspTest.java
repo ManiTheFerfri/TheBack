@@ -331,6 +331,60 @@ class VoiceDspTest {
         assertTrue(thirdDelegateMutes.isEmpty());
     }
 
+    @Test
+    void svcBridgeUses4000msSpeakingTimeoutAndForwardsChannelLocationUpdates() {
+        // M-6.1 regression: speaking timeout matches upstream speakingBuffer = 80 ticks (4000ms).
+        assertEquals(4000L, SvcBridge.SPEAKING_TIMEOUT_MS);
+
+        // M-6.3 regression: DelegatingSvcBridge forwards updateChannelLocation cleanly.
+        UUID entityId = UUID.randomUUID();
+        org.bukkit.Location loc = new org.bukkit.Location(null, 12.5, 21.0, -7.25);
+        UUID[] seenEntity = new UUID[1];
+        org.bukkit.Location[] seenLocation = new org.bukkit.Location[1];
+
+        SvcBridge.DelegatingSvcBridge bridge = new SvcBridge.DelegatingSvcBridge();
+        bridge.updateChannelLocation(entityId, loc); // NOOP must not throw
+
+        bridge.setDelegate(new SvcBridge() {
+            @Override
+            public boolean isAvailable() {
+                return true;
+            }
+
+            @Override
+            public double getSpeakingTime(UUID playerId) {
+                return 0.0;
+            }
+
+            @Override
+            public boolean isSpeaking(UUID playerId) {
+                return false;
+            }
+
+            @Override
+            public void setMuted(UUID playerId, boolean muted) {
+            }
+
+            @Override
+            public void playClipAt(UUID capturedPlayer, org.bukkit.Location pos, boolean trueForm) {
+            }
+
+            @Override
+            public void updateChannelLocation(UUID id, org.bukkit.Location pos) {
+                seenEntity[0] = id;
+                seenLocation[0] = pos;
+            }
+
+            @Override
+            public void stopChannel(UUID id) {
+            }
+        });
+
+        bridge.updateChannelLocation(entityId, loc);
+        assertEquals(entityId, seenEntity[0]);
+        assertEquals(loc, seenLocation[0]);
+    }
+
     private static final class RecordingMuteBridge implements SvcBridge {
         private final java.util.Map<UUID, Boolean> mutes;
 

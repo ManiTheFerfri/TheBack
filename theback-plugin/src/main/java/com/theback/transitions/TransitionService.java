@@ -57,6 +57,7 @@ import java.util.logging.Logger;
  */
 public final class TransitionService implements Listener {
     public static final Key LIGHTS_OUT_SOUND_KEY = Key.key("theback", "lights_out");
+    public static final Key LIGHTS_ON_SOUND_KEY = Key.key("theback", "lights_on");
     public static final Key OVERLAY_FONT_KEY = CutsceneManager.OVERLAY_FONT_KEY;
     public static final Component BLACK_SCREEN_COMPONENT = Component.text("\uE000").font(OVERLAY_FONT_KEY);
     public static final int DEFAULT_COOLDOWN_TICKS = 20;
@@ -111,6 +112,21 @@ public final class TransitionService implements Listener {
         void showBlackScreen(int stayTicks);
 
         void clearOverlay();
+
+        /**
+         * Plays {@code theback:lights_on} when an {@code 80t} lights-out overlay expires.
+         */
+        default void playLightsOn() {
+        }
+
+        /**
+         * Clears a lights-out overlay and plays {@code theback:lights_on} if the overlay was owned
+         * and cleared.
+         */
+        default void clearLightsOutOverlay() {
+            clearOverlay();
+            playLightsOn();
+        }
 
         void updateShader(Consumer<PlayerShaderState> mutator);
 
@@ -183,6 +199,7 @@ public final class TransitionService implements Listener {
     private final Map<UUID, Long> cooldownUntilTick = new ConcurrentHashMap<>();
     private final Map<UUID, Integer> greenWoolGlitchTicks = new ConcurrentHashMap<>();
     private final Map<UUID, Long> overlayClearAtTick = new ConcurrentHashMap<>();
+    private final Set<UUID> overlayLightsOnPending = ConcurrentHashMap.newKeySet();
     private final Map<UUID, TransitionPlayerBridge> activeBridges = new ConcurrentHashMap<>();
     private final Map<UUID, SavedNoClipState> noClipSnapshots = new ConcurrentHashMap<>();
 
@@ -655,6 +672,7 @@ public final class TransitionService implements Listener {
         cooldownUntilTick.clear();
         greenWoolGlitchTicks.clear();
         overlayClearAtTick.clear();
+        overlayLightsOnPending.clear();
         activeBridges.clear();
         noClipSnapshots.clear();
     }
@@ -726,9 +744,14 @@ public final class TransitionService implements Listener {
             if (tickCounter >= entry.getValue()) {
                 UUID uuid = entry.getKey();
                 if (overlayClearAtTick.remove(uuid, entry.getValue())) {
+                    boolean playLightsOn = overlayLightsOnPending.remove(uuid);
                     TransitionPlayerBridge bridge = activeBridges.get(uuid);
                     if (bridge != null && bridge.isOnline()) {
-                        bridge.clearOverlay();
+                        if (playLightsOn) {
+                            bridge.clearLightsOutOverlay();
+                        } else {
+                            bridge.clearOverlay();
+                        }
                     }
                     if (!activeTransitions.containsKey(uuid) && !overlayClearAtTick.containsKey(uuid)) {
                         activeBridges.remove(uuid);
@@ -930,10 +953,12 @@ public final class TransitionService implements Listener {
         if (effects.emitLightsOut()) {
             bridge.showLightsOut(effects.lightsOutTicks());
             overlayClearAtTick.put(uuid, tickCounter + effects.lightsOutTicks());
+            overlayLightsOnPending.add(uuid);
         }
         if (effects.emitBlackScreen()) {
             bridge.showBlackScreen(effects.blackScreenTicks());
             overlayClearAtTick.put(uuid, tickCounter + effects.blackScreenTicks());
+            overlayLightsOnPending.remove(uuid);
         }
         if (effects.noClipState() != null) {
             bridge.setNoClip(effects.noClipState());
@@ -1019,6 +1044,7 @@ public final class TransitionService implements Listener {
         cooldownUntilTick.remove(uuid);
         boolean hadWoolGlitch = greenWoolGlitchTicks.remove(uuid) != null;
         boolean hadOverlay = overlayClearAtTick.remove(uuid) != null;
+        overlayLightsOnPending.remove(uuid);
         TransitionPlayerBridge removedBridge = activeBridges.remove(uuid);
         TransitionPlayerBridge target = bridge != null ? bridge : removedBridge;
         if (target != null) {
@@ -1297,8 +1323,7 @@ public final class TransitionService implements Listener {
             ));
         }
 
-        @Override
-        public void clearOverlay() {
+        private boolean clearOverlayIfOwned() {
             boolean[] cleared = {false};
             shaderChannel.update(player, s -> {
                 if (s.overlayState() == 1) {
@@ -1308,6 +1333,24 @@ public final class TransitionService implements Listener {
             });
             if (cleared[0]) {
                 player.clearTitle();
+            }
+            return cleared[0];
+        }
+
+        @Override
+        public void clearOverlay() {
+            clearOverlayIfOwned();
+        }
+
+        @Override
+        public void playLightsOn() {
+            player.playSound(Sound.sound(LIGHTS_ON_SOUND_KEY, Sound.Source.AMBIENT, 1.0f, 1.0f));
+        }
+
+        @Override
+        public void clearLightsOutOverlay() {
+            if (clearOverlayIfOwned()) {
+                playLightsOn();
             }
         }
 

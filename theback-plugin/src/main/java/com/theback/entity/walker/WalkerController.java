@@ -49,9 +49,10 @@ public final class WalkerController implements Listener {
     public static final String FOOTSTEP_SOUND = "theback:walker_footstep";
     public static final float FOOTSTEP_VOLUME = 10.0f;
     public static final float FOOTSTEP_PITCH = 1.0f;
+    public static final float ANCHOR_YAW = 0.0f;
+    public static final float ANCHOR_PITCH = 0.0f;
 
     private static final double FOLLOW_DISTANCE_SQ = WalkerPhysics.FOLLOW_DISTANCE * WalkerPhysics.FOLLOW_DISTANCE;
-    private static final double MAX_STEP_DISTANCE_SQ = WalkerPhysics.MAX_STEP_DISTANCE * WalkerPhysics.MAX_STEP_DISTANCE;
     private static final double RAYCAST_EPSILON = 1.0e-6;
     private static final double SCALE = 1.0;
 
@@ -68,6 +69,9 @@ public final class WalkerController implements Listener {
         final List<ServerLimb> limbs;
         final List<BendReachingIKChain> chains;
         final boolean[] limbInitialized;
+        final Vector3d lastEntityPos = new Vector3d();
+        boolean hasLastPos;
+        int standStillCounter;
         boolean walking;
 
         ActiveWalker(UUID id, ArmorStand anchor, WalkerPhysics physics, WalkerRig rig) {
@@ -161,7 +165,8 @@ public final class WalkerController implements Listener {
             return null;
         }
 
-        ArmorStand anchor = world.spawn(location, ArmorStand.class, stand -> {
+        Location spawnLoc = new Location(world, location.getX(), location.getY(), location.getZ(), ANCHOR_YAW, ANCHOR_PITCH);
+        ArmorStand anchor = world.spawn(spawnLoc, ArmorStand.class, stand -> {
             stand.setGravity(false);
             stand.setMarker(true);
             stand.setCollidable(false);
@@ -220,9 +225,9 @@ public final class WalkerController implements Listener {
                 int nextBlockX = (int) Math.floor(pos.x);
                 int nextBlockZ = (int) Math.floor(pos.z);
                 if (world.isChunkLoaded(nextBlockX >> 4, nextBlockZ >> 4)) {
-                    float yaw = sanitizeFloat((float) walker.physics.getYawDeg());
-                    float pitch = sanitizeFloat((float) walker.physics.getPitchDeg());
-                    Location nextLoc = new Location(world, pos.x, pos.y, pos.z, yaw, pitch);
+                    // Keep anchor locked at yaw=0, pitch=0 so root and leg1..6 share a single
+                    // unrotated entity frame with zero double-rotation or EntityBodyRotator lag.
+                    Location nextLoc = new Location(world, pos.x, pos.y, pos.z, ANCHOR_YAW, ANCHOR_PITCH);
                     if (!walker.anchor.teleport(nextLoc)) {
                         pos.set(loc.getX(), loc.getY(), loc.getZ());
                     }
@@ -233,6 +238,23 @@ public final class WalkerController implements Listener {
                 pos.set(loc.getX(), loc.getY(), loc.getZ());
             }
         }
+
+        boolean moved = false;
+        if (walker.hasLastPos) {
+            double dx = pos.x - walker.lastEntityPos.x;
+            double dz = pos.z - walker.lastEntityPos.z;
+            moved = Math.hypot(dx, dz) > WalkerPhysics.MAX_STANDING_STILL_DISTANCE;
+        } else {
+            walker.hasLastPos = true;
+        }
+        walker.lastEntityPos.set(pos);
+        if (moved || walker.walking) {
+            walker.standStillCounter = 0;
+        } else if (walker.standStillCounter < WalkerPhysics.STAND_STILL_COUNTER) {
+            walker.standStillCounter++;
+        }
+        double maxStepDist = maxStepDistance(walker.standStillCounter);
+        double maxStepDistSq = maxStepDist * maxStepDist;
 
         Vector3d upDir = walker.physics.getUpDirection();
         float yawDeg = sanitizeFloat((float) walker.physics.getYawDeg());
@@ -256,7 +278,7 @@ public final class WalkerController implements Listener {
             if (!walker.limbInitialized[i]) {
                 limb.set(bestHit);
                 walker.limbInitialized[i] = true;
-            } else if (bestHit.distanceSquared(limb.getTarget()) > MAX_STEP_DISTANCE_SQ) {
+            } else if (bestHit.distanceSquared(limb.getTarget()) > maxStepDistSq) {
                 limb.setTarget(bestHit);
             }
 
@@ -270,11 +292,31 @@ public final class WalkerController implements Listener {
                         joints.get(k),
                         joints.get(k + 1),
                         pos,
-                        yawDeg
+                        legTransformYawDeg()
                 );
                 walker.rig.updateLegSegment(i + 1, k + 1, transform.localPos(), transform.localRot());
             }
         }
+    }
+
+    /**
+     * Returns the yaw passed to {@link BoneTransformMath#computeBoneTransform} for Walker leg
+     * segments. Locked to {@link #ANCHOR_YAW} ({@code 0.0f}) because {@code EntityBodyRotator} is
+     * locked at {@code 0.0f} and {@code root} carries the full 3D orientation quaternion.
+     */
+    static float legTransformYawDeg() {
+        return ANCHOR_YAW;
+    }
+
+    /**
+     * Returns the allowed foot-to-target drift before stepping: {@link WalkerPhysics#MAX_STEP_DISTANCE}
+     * ({@code 2.0}) while moving, tightening to {@link WalkerPhysics#MAX_STANDING_STILL_DISTANCE}
+     * ({@code 0.2}) once {@code standStillCounter >= WalkerPhysics.STAND_STILL_COUNTER} ({@code 20}).
+     */
+    static double maxStepDistance(int standStillCounter) {
+        return standStillCounter >= WalkerPhysics.STAND_STILL_COUNTER
+                ? WalkerPhysics.MAX_STANDING_STILL_DISTANCE
+                : WalkerPhysics.MAX_STEP_DISTANCE;
     }
 
     private Player findClosestBoneHolder(World world, Location origin) {

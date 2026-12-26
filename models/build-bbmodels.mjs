@@ -22,6 +22,239 @@ const SPIDER_LEG_BONES = new Set(
   ).flat()
 );
 
+const WALKER_IDLE_BONES = [
+  "root",
+  ...Array.from({ length: 2 }, (_, l) =>
+    Array.from({ length: 5 }, (_, s) => `segment${s + 1}_leg${l + 1}`)
+  ).flat(),
+  ...Array.from({ length: 4 }, (_, l) =>
+    Array.from({ length: 6 }, (_, s) => `segment${s + 1}_leg${l + 3}`)
+  ).flat()
+];
+
+const SKINWALKER_DISGUISE_IDLE_BONES = ["body", "head"];
+const SKINWALKER_FINAL_IDLE_BONES = ["body", "head", ...SPIDER_LEG_BONES];
+
+const DISGUISE_OVERLAY_BONES = new Set([
+  "jacket",
+  "left_sleeve",
+  "right_sleeve",
+  "left_pants",
+  "right_pants",
+  "headwear"
+]);
+
+const FINAL_OVERLAY_BONES = new Set([
+  "jacket",
+  "left_sleeve",
+  "right_sleeve",
+  "left_pants",
+  "right_pants"
+]);
+
+/**
+ * Exact BetterModel 3.9.0 BoneTags-prefixed player limb sub-bones derived from steve.bbmodel
+ * inside BetterModel.jar so all 12/11 PlayerLimb segments render full geometry with live skins
+ * and zero opaque player_placeholder.png overlay shells.
+ *
+ * Non-colliding stripped names (e.g., pc_skin_chest) guarantee zero collision with parent pivot
+ * bones ("body", "head", "right_arm", "left_arm", "right_leg", "left_leg").
+ */
+const PLAYER_LIMB_SPLITS = {
+  body: [
+    { name: "pc_skin_chest", origin: [0, 18.75, 0], from: [-3.75, 18.75, -1.875], to: [3.75, 22.5, 1.875], uv: [20, 20, 28, 24] },
+    { name: "pw_skin_waist", origin: [0, 15.0, 0], from: [-3.75, 15.0, -1.875], to: [3.75, 18.75, 1.875], uv: [20, 24, 28, 28] },
+    { name: "phip_skin_hip", origin: [0, 11.25, 0], from: [-3.75, 11.25, -1.875], to: [3.75, 15.0, 1.875], uv: [20, 28, 28, 32] }
+  ],
+  right_arm: [
+    { name: "pra_skin_rarm", origin: [5, 22, 0], from: [3.75, 16.875, -1.875], to: [7.5, 22.5, 1.875], uv: [44, 20, 48, 26] },
+    { name: "prfa_skin_rforearm", origin: [5, 16.5, 0], from: [3.75, 11.25, -1.875], to: [7.5, 16.875, 1.875], uv: [44, 26, 48, 32] }
+  ],
+  left_arm: [
+    { name: "pla_skin_larm", origin: [-5, 22, 0], from: [-7.5, 16.875, -1.875], to: [-3.75, 22.5, 1.875], uv: [36, 52, 40, 58] },
+    { name: "plfa_skin_lforearm", origin: [-5, 16.5, 0], from: [-7.5, 11.25, -1.875], to: [-3.75, 16.875, 1.875], uv: [36, 58, 40, 64] }
+  ],
+  right_leg: [
+    { name: "prl_skin_rleg", origin: [1.875, 11.25, 0], from: [0, 5.625, -1.875], to: [3.75, 11.25, 1.875], uv: [4, 20, 8, 26] },
+    { name: "prfl_skin_rforeleg", origin: [1.875, 5.625, 0], from: [0, 0, -1.875], to: [3.75, 5.625, 1.875], uv: [4, 26, 8, 32] }
+  ],
+  left_leg: [
+    { name: "pll_skin_lleg", origin: [-1.875, 11.25, 0], from: [-3.75, 5.625, -1.875], to: [0, 11.25, 1.875], uv: [20, 52, 24, 58] },
+    { name: "plfl_skin_lforeleg", origin: [-1.875, 5.625, 0], from: [-3.75, 0, -1.875], to: [0, 5.625, 1.875], uv: [20, 58, 24, 64] }
+  ],
+  head: [
+    { name: "ph_skin_head", origin: [0, 22.5, 0], from: [-3.75, 22.5, -3.75], to: [3.75, 30, 3.75], uv: [8, 8, 16, 16] }
+  ]
+};
+
+/**
+ * Multi-step looping "idle" animation (0.00s..2.00s in 0.05s = 1-tick increments, 41 keyframes).
+ *
+ * BetterModel 3.9.0 AnimationGenerator.generateTicks always forces tick 0 into the tick list and
+ * AnimationKeyframe.buildTicks computes delta ticks, so delayTicks[0] is unavoidably 0 on each
+ * loop wrap (causing that single frame to skip modifiers). A 40-step 1-tick ladder keeps
+ * frameTicks == 1 on 40/41 ticks (97.6% effective 20 TPS update rate) instead of 1/2 ticks (50%).
+ */
+function buildIdleAnimation(modelName, boneNames) {
+  const STEP_SEC = 0.05;
+  const STEP_COUNT = 40; // 2.00s total (41 keyframes: 0.00, 0.05, ..., 2.00)
+  const LENGTH_SEC = roundNum(STEP_COUNT * STEP_SEC, 4);
+  return (boneUuidByName) => {
+    const animators = {};
+    for (const boneName of boneNames) {
+      const boneUuid = boneUuidByName.get(boneName);
+      if (!boneUuid) continue;
+      const keyframes = [];
+      for (let i = 0; i <= STEP_COUNT; i++) {
+        keyframes.push(
+          makeKeyframe(`${modelName}:idle:${boneName}`, "rotation", roundNum(i * STEP_SEC, 4), [0, 0, 0])
+        );
+      }
+      animators[boneUuid] = {
+        name: boneName,
+        type: "bone",
+        keyframes
+      };
+    }
+    return {
+      uuid: deterministicUuid(`${modelName}:anim:idle`),
+      name: "idle",
+      loop: "loop",
+      override: false,
+      length: LENGTH_SEC,
+      snapping: 20,
+      selected: false,
+      anim_time_update: "",
+      blend_weight: "",
+      start_delay: "",
+      loop_delay: "",
+      animators
+    };
+  };
+}
+
+function makePlaceholderFaces(uv) {
+  const [u1, v1, u2, v2] = uv;
+  return {
+    north: { uv: [u1, v1, u2, v2], texture: 0 },
+    east: { uv: [u1, v1, u2, v2], texture: 0 },
+    south: { uv: [u1, v1, u2, v2], texture: 0 },
+    west: { uv: [u1, v1, u2, v2], texture: 0 },
+    up: { uv: [u2, v2, u1, v1], texture: 0 },
+    down: { uv: [u2, v2, u1, v1], texture: 0 }
+  };
+}
+
+/**
+ * Restructures SkinWalker player-skin bones into BetterModel 3.9.0 BoneTags-prefixed sub-bones
+ * under invisible pivot parent groups ("body", "left_arm", "right_arm", "left_leg", "right_leg",
+ * and "head" on disguise), stripping duplicate opaque overlay bones and cubes.
+ */
+function applyPlayerLimbSplit(model, { modelName, includeHead, overlayBones, yOffset, zOffset }) {
+  const removedElementUuids = new Set();
+  const pivotParents = new Set(includeHead ? Object.keys(PLAYER_LIMB_SPLITS) : Object.keys(PLAYER_LIMB_SPLITS).filter((k) => k !== "head"));
+  const addedElements = [];
+  let addedBoneCount = 0;
+  let removedBoneCount = 0;
+
+  function transformNodes(nodes) {
+    const out = [];
+    for (const entry of nodes) {
+      if (typeof entry === "string") {
+        out.push(entry);
+        continue;
+      }
+      if (overlayBones.has(entry.name)) {
+        for (const child of entry.children ?? []) {
+          if (typeof child === "string") {
+            removedElementUuids.add(child);
+          }
+        }
+        removedBoneCount++;
+        continue;
+      }
+
+      const nextChildren = transformNodes(entry.children ?? []);
+      if (pivotParents.has(entry.name)) {
+        // Drop the static placeholder cube from the parent pivot container; child p*_* bones carry PlayerLimb items.
+        const filteredChildren = [];
+        for (const child of nextChildren) {
+          if (typeof child === "string") {
+            removedElementUuids.add(child);
+          } else {
+            filteredChildren.push(child);
+          }
+        }
+        for (const spec of PLAYER_LIMB_SPLITS[entry.name]) {
+          const boneUuid = deterministicUuid(`${modelName}:bone:${spec.name}`);
+          const cubeUuid = deterministicUuid(`${modelName}:cube:${spec.name}:0`);
+          const origin = [
+            roundNum(normZero(spec.origin[0])),
+            roundNum(normZero(spec.origin[1] + yOffset)),
+            roundNum(normZero(spec.origin[2] + zOffset))
+          ];
+          const from = [
+            roundNum(normZero(spec.from[0])),
+            roundNum(normZero(spec.from[1] + yOffset)),
+            roundNum(normZero(spec.from[2] + zOffset))
+          ];
+          const to = [
+            roundNum(normZero(spec.to[0])),
+            roundNum(normZero(spec.to[1] + yOffset)),
+            roundNum(normZero(spec.to[2] + zOffset))
+          ];
+          addedElements.push({
+            name: spec.name,
+            box_uv: false,
+            rescale: false,
+            locked: false,
+            light_emission: 0,
+            render_order: "default",
+            allow_mirror_modeling: true,
+            from,
+            to,
+            autouv: 0,
+            color: 0,
+            inflate: 0,
+            origin,
+            rotation: [0, 0, 0],
+            faces: makePlaceholderFaces(spec.uv),
+            type: "cube",
+            uuid: cubeUuid
+          });
+          filteredChildren.push({
+            name: spec.name,
+            origin,
+            rotation: [0, 0, 0],
+            color: 0,
+            uuid: boneUuid,
+            export: true,
+            mirror_uv: false,
+            isOpen: true,
+            locked: false,
+            visibility: true,
+            autouv: 0,
+            children: [cubeUuid]
+          });
+          addedBoneCount++;
+        }
+        entry.children = filteredChildren;
+      } else {
+        entry.children = nextChildren;
+      }
+      out.push(entry);
+    }
+    return out;
+  }
+
+  model.outliner = transformNodes(model.outliner);
+  model.elements = [
+    ...model.elements.filter((el) => !removedElementUuids.has(el.uuid)),
+    ...addedElements
+  ];
+  model.boneCount = model.boneCount - removedBoneCount + addedBoneCount;
+}
+
 function deterministicUuid(seed) {
   const hex = crypto.createHash("sha256").update(seed).digest("hex");
   const variant = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
@@ -687,15 +920,25 @@ export function buildAllBbmodels() {
       return 0;
     },
     emissiveBones: new Set(["headwear"]),
-    animations: [bakeTransitionAnimation("skin_walker_final", animPath)],
+    animations: [
+      buildIdleAnimation("skin_walker_final", SKINWALKER_FINAL_IDLE_BONES),
+      bakeTransitionAnimation("skin_walker_final", animPath)
+    ],
     metaExtra: {
-      theback_notes: "4-texture split-UV SkinWalker final form. headwear renders fullbright Brightness(15,15) with skinwalker_eyes.png; head uses final_form_head_texture.png (B=254 distortion sentinel)."
+      theback_notes: "4-texture split-UV SkinWalker final form with BetterModel 3.9.0 BoneTags player limbs (no opaque overlays) and looping idle animation for 20 TPS procedural modifiers. headwear renders fullbright Brightness(15,15) with skinwalker_eyes.png; head uses final_form_head_texture.png (B=254 distortion sentinel)."
     }
+  });
+  applyPlayerLimbSplit(finalModel, {
+    modelName: "skin_walker_final",
+    includeHead: false,
+    overlayBones: FINAL_OVERLAY_BONES,
+    yOffset: 0.2,
+    zOffset: -4.0
   });
   const finalBoneCount = finalModel.boneCount;
   delete finalModel.boneCount;
 
-  // 2. skin_walker_disguise.bbmodel (1 texture, 13 bones, 12 cubes, baked transition)
+  // 2. skin_walker_disguise.bbmodel (1 texture, 19 bones, 12 cubes, PlayerLimb split + baked idle & transition)
   const disguiseTextures = [
     makeTextureEntry({
       id: 0,
@@ -711,15 +954,25 @@ export function buildAllBbmodels() {
     geoPath: path.join(GEO_DIR, "skin_walker_default.geo.json"),
     textures: disguiseTextures,
     selectTextureForBone: () => 0,
-    animations: [bakeTransitionAnimation("skin_walker_disguise", animPath)],
+    animations: [
+      buildIdleAnimation("skin_walker_disguise", SKINWALKER_DISGUISE_IDLE_BONES),
+      bakeTransitionAnimation("skin_walker_disguise", animPath)
+    ],
     metaExtra: {
-      theback_notes: "SkinWalker disguised player rig with baked 11.0s (220-tick) transition reveal animation."
+      theback_notes: "SkinWalker disguised player rig with BetterModel 3.9.0 BoneTags player limbs (no opaque overlays), looping idle animation, and baked 11.0s (220-tick) transition reveal animation."
     }
+  });
+  applyPlayerLimbSplit(disguiseModel, {
+    modelName: "skin_walker_disguise",
+    includeHead: true,
+    overlayBones: DISGUISE_OVERLAY_BONES,
+    yOffset: 0.0,
+    zOffset: 0.0
   });
   const disguiseBoneCount = disguiseModel.boneCount;
   delete disguiseModel.boneCount;
 
-  // 3. walker.bbmodel (single walker.png 256x256, 52 bones, 47 cubes, ±90° legs, fullbright eyes)
+  // 3. walker.bbmodel (single walker.png 256x256, 52 bones, 47 cubes, ±90° legs, fullbright eyes, looping idle)
   const walkerTextures = [
     makeTextureEntry({
       id: 0,
@@ -736,9 +989,10 @@ export function buildAllBbmodels() {
     textures: walkerTextures,
     selectTextureForBone: () => 0,
     emissiveBones: new Set(["eyes"]),
+    animations: [buildIdleAnimation("walker", WALKER_IDLE_BONES)],
     bakeQuarterTurnsY: true,
     metaExtra: {
-      theback_notes: "52-bone Walker IK rig. ±90° leg rotations baked into axis-aligned [0,0,0] cubes (mirror_uv=true preserved on odd legs) for universal MC 1.21.0–26.x compatibility. eyes bone uses walker.png UVs with fullbright Brightness(15,15)."
+      theback_notes: "52-bone Walker IK rig with looping idle animation so BetterModel 3.9.0 invokes root & 34 leg modifiers at 20 TPS. ±90° leg rotations baked into axis-aligned [0,0,0] cubes (mirror_uv=true preserved on odd legs) for universal MC 1.21.0–26.x compatibility. eyes bone uses walker.png UVs with fullbright Brightness(15,15)."
     }
   });
   const walkerBoneCount = walkerModel.boneCount;

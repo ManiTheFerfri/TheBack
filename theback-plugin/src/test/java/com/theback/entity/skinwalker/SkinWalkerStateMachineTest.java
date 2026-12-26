@@ -1,5 +1,6 @@
 package com.theback.entity.skinwalker;
 
+import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -425,5 +426,55 @@ class SkinWalkerStateMachineTest {
         assertFalse(state.isCurrentlyActingNatural());
         assertFalse(state.isSneaking());
         assertEquals(SkinWalkerState.LOOK_DELAY_TICKS, state.getLookDelay(viewer));
+    }
+
+    @Test
+    void trueFormIkUsesTorsoHipSocketsAndNonFlippedRestYaw() {
+        // C-3 regression: floor rest offset rotates by -bodyYawDeg (NO +180 deg flip).
+        Vector3d origin = new Vector3d(10.0, 20.0, 30.0);
+        Vector3d frontLeftRest = new Vector3d(1.5, 0.0, 2.0);
+        Vector3d yaw0 = SkinWalkerAi.computeRestOffsetWorld(origin, frontLeftRest, 0.0f, 1.0);
+        assertEquals(11.5, yaw0.x, 1.0e-6);
+        assertEquals(20.0, yaw0.y, 1.0e-6);
+        assertEquals(32.0, yaw0.z, 1.0e-6);
+
+        // At Minecraft yaw=90 (facing -X), forward (+Z) rotates to -X and left (+X) rotates to +Z.
+        Vector3d yaw90 = SkinWalkerAi.computeRestOffsetWorld(origin, frontLeftRest, 90.0f, 1.0);
+        assertEquals(8.0, yaw90.x, 1.0e-6);
+        assertEquals(20.0, yaw90.y, 1.0e-6);
+        assertEquals(31.5, yaw90.z, 1.0e-6);
+
+        // Hip sockets must sit up on the SkinWalker torso back, strictly distinct from floor rest offsets.
+        Vector3d bob = new Vector3d(0.0, 0.15, 0.0);
+        for (int i = 0; i < SkinWalkerAi.LEG_COUNT; i++) {
+            Vector3d hipOffset = SkinWalkerAi.getLegHipOffset(i);
+            assertTrue(hipOffset.y > 1.0 && hipOffset.y < 1.5, "hip socket y must be on torso back: " + hipOffset);
+            assertTrue(Math.abs(hipOffset.x) < 0.25, "hip socket x must be attached near spine: " + hipOffset);
+            assertTrue(hipOffset.z < 0.0, "hip socket z must be on back of leaning torso: " + hipOffset);
+
+            Vector3d hipWorld = SkinWalkerAi.computeHipBaseWorld(origin, hipOffset, 0.0f, 1.0, bob);
+            assertEquals(origin.y + hipOffset.y + bob.y, hipWorld.y, 1.0e-6);
+            assertTrue(hipWorld.distance(yaw0) > 1.0, "hip socket must be distinct from floor target");
+        }
+
+        // Minor #1 regression: foot-step threshold tightens from 1.5 to 0.1 after 20 ticks standing still.
+        assertEquals(SkinWalkerAi.IK_MAX_DIST, SkinWalkerAi.maxFootStepDistance(0), 1.0e-6);
+        assertEquals(SkinWalkerAi.IK_MAX_DIST, SkinWalkerAi.maxFootStepDistance(SkinWalkerAi.IK_STAND_STILL_COUNTER_MAX - 1), 1.0e-6);
+        assertEquals(SkinWalkerAi.IK_MAX_STANDING_STILL_DIST, SkinWalkerAi.maxFootStepDistance(SkinWalkerAi.IK_STAND_STILL_COUNTER_MAX), 1.0e-6);
+    }
+
+    @Test
+    void finalFormTargetDropsAfter100TicksWithoutLosAndReleaseBlackScreenConstantIs1() {
+        // M-5.1 regression: release blackScreen matches shader overlayState == 1.
+        assertEquals(1, SkinWalkerState.OVERLAY_BLACK_SCREEN);
+
+        // M-5.3 regression: FinalFormActiveTargetGoal enforces 100-tick LOS timeout and 100m cap.
+        double maxRangeSq = SkinWalkerAi.FINAL_TARGET_RANGE * SkinWalkerAi.FINAL_TARGET_RANGE;
+        assertFalse(SkinWalkerAi.shouldDropFinalFormTarget(true, true, 50.0 * 50.0, maxRangeSq, 0));
+        assertFalse(SkinWalkerAi.shouldDropFinalFormTarget(true, true, 50.0 * 50.0, maxRangeSq, 100));
+        assertTrue(SkinWalkerAi.shouldDropFinalFormTarget(true, true, 50.0 * 50.0, maxRangeSq, 101));
+        assertTrue(SkinWalkerAi.shouldDropFinalFormTarget(true, true, 100.1 * 100.1, maxRangeSq, 0));
+        assertTrue(SkinWalkerAi.shouldDropFinalFormTarget(false, true, 10.0 * 10.0, maxRangeSq, 0));
+        assertTrue(SkinWalkerAi.shouldDropFinalFormTarget(true, false, 10.0 * 10.0, maxRangeSq, 0));
     }
 }

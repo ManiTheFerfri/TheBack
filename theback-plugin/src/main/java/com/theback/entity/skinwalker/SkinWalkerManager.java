@@ -101,10 +101,11 @@ public final class SkinWalkerManager implements Listener {
     private GameMode prevGameMode = GameMode.SURVIVAL;
     private Husk activeEntity;
     private SkinWalkerAi activeAi;
+    private UUID prevRevealTargetUuid;
     private boolean done;
     private boolean releaseDispatched;
     private boolean restoringCamera;
-    private boolean alteredLevel0Lights;
+    private BackroomsLevelId alteredLightLevel;
     private int lastPushedOverlay = SkinWalkerState.OVERLAY_NONE;
 
     private BukkitTask tickTask;
@@ -162,17 +163,15 @@ public final class SkinWalkerManager implements Listener {
         UUID captured = this.capturedPlayerUuid;
         if (captured != null) {
             Player player = Bukkit.getPlayer(captured);
-            restoreCapturedPlayer(player, captured, false);
+            restoreCapturedPlayer(player, captured, false, false);
         }
         discardActiveEntity();
-        if (this.alteredLevel0Lights && this.flickerEngine != null) {
-            this.flickerEngine.setLightState(BackroomsLevelId.LEVEL0, LightState.ON);
-            this.alteredLevel0Lights = false;
-        }
+        restoreAlteredLights();
         synchronized (this.capturedState) {
             this.capturedState.clear();
         }
         this.capturedPlayerUuid = null;
+        this.prevRevealTargetUuid = null;
         this.releaseDispatched = false;
         this.lastPushedOverlay = SkinWalkerState.OVERLAY_NONE;
         this.state.reset();
@@ -214,10 +213,8 @@ public final class SkinWalkerManager implements Listener {
             if (this.activeEntity != null) {
                 discardActiveEntity();
             }
-            if (this.alteredLevel0Lights && this.flickerEngine != null) {
-                this.flickerEngine.setLightState(BackroomsLevelId.LEVEL0, LightState.ON);
-                this.alteredLevel0Lights = false;
-            }
+            restoreAlteredLights();
+            this.prevRevealTargetUuid = null;
             return false;
         }
 
@@ -232,17 +229,17 @@ public final class SkinWalkerManager implements Listener {
             shouldRestore = this.capturedState.hasBeenCaptured() && !this.releaseDispatched;
         }
         if (shouldRestore) {
-            restoreCapturedPlayer(resolved, targetUuid, playReleaseSound);
+            restoreCapturedPlayer(resolved, targetUuid, playReleaseSound, false);
+        } else if (resolved != null && resolved.isOnline()) {
+            pushOverlay(resolved, SkinWalkerState.OVERLAY_NONE);
         }
         discardActiveEntity();
-        if (this.alteredLevel0Lights && this.flickerEngine != null) {
-            this.flickerEngine.setLightState(BackroomsLevelId.LEVEL0, LightState.ON);
-            this.alteredLevel0Lights = false;
-        }
+        restoreAlteredLights();
         synchronized (this.capturedState) {
             this.capturedState.clear();
         }
         this.capturedPlayerUuid = null;
+        this.prevRevealTargetUuid = null;
         this.releaseDispatched = false;
         this.lastPushedOverlay = SkinWalkerState.OVERLAY_NONE;
         this.state.reset();
@@ -368,7 +365,7 @@ public final class SkinWalkerManager implements Listener {
         if (this.done) {
             return;
         }
-        World level0 = Bukkit.getWorld(BackroomsLevelId.LEVEL0.bukkitWorldName());
+        World level0 = resolveLevelWorld(BackroomsLevelId.LEVEL0);
         if (level0 == null) {
             return;
         }
@@ -450,6 +447,7 @@ public final class SkinWalkerManager implements Listener {
         this.activeEntity = husk;
         this.activeAi = new SkinWalkerAi(husk, this.state, rig, this.visibilityTracker, this.svcBridge, this.random);
         this.capturedPlayerUuid = targetUuid;
+        this.prevRevealTargetUuid = null;
         this.prevGameMode = target.getGameMode();
         this.releaseDispatched = false;
         if (markDone) {
@@ -478,7 +476,7 @@ public final class SkinWalkerManager implements Listener {
 
         if (js.playJumpscareSound()) {
             player.stopAllSounds();
-            player.playSound(player.getLocation(), SkinWalkerState.SOUND_JUMPSCARE, SoundCategory.HOSTILE, 1.0f, 1.0f);
+            player.playSound(player.getLocation(), SkinWalkerState.SOUND_JUMPSCARE, SoundCategory.MASTER, 1.0f, 1.0f);
         }
         if (js.overlayState() != this.lastPushedOverlay) {
             pushOverlay(player, js.overlayState());
@@ -534,6 +532,9 @@ public final class SkinWalkerManager implements Listener {
     }
 
     private boolean tickReveal(Husk entity) {
+        if (this.prevRevealTargetUuid == null && entity.getTarget() instanceof Player prevTarget) {
+            this.prevRevealTargetUuid = prevTarget.getUniqueId();
+        }
         SkinWalkerState.RevealStep step = this.state.stepReveal();
         if (this.activeAi != null) {
             this.activeAi.stopNavigation();
@@ -552,14 +553,17 @@ public final class SkinWalkerManager implements Listener {
                     step.soundPitch()
             );
         }
-        applyLightDirective(step.lightDirective());
+        applyLightDirective(entity.getWorld(), step.lightDirective());
         if (step.turnOffFlashlights()) {
             turnOffAllFlashlights(entity.getWorld());
         }
         if (step.completeReveal()) {
             if (this.activeAi != null) {
                 this.activeAi.getRig().switchToTrueForm(entity);
-                Player chaseTarget = findFarthestVisibleChaseTarget(entity);
+                Player chaseTarget = resolvePrevRevealTarget(entity);
+                if (chaseTarget == null) {
+                    chaseTarget = findFarthestVisibleChaseTarget(entity);
+                }
                 if (chaseTarget != null) {
                     this.activeAi.beginTargeting(chaseTarget);
                 }
@@ -569,9 +573,30 @@ public final class SkinWalkerManager implements Listener {
         return false;
     }
 
+    private Player resolvePrevRevealTarget(Husk entity) {
+        UUID saved = this.prevRevealTargetUuid;
+        this.prevRevealTargetUuid = null;
+        if (saved == null || saved.equals(this.capturedPlayerUuid)) {
+            return null;
+        }
+        Player prev = Bukkit.getPlayer(saved);
+        if (prev == null || !prev.isOnline() || prev.isDead()) {
+            return null;
+        }
+        GameMode mode = prev.getGameMode();
+        if (mode == GameMode.CREATIVE || mode == GameMode.SPECTATOR) {
+            return null;
+        }
+        if (!entity.getWorld().equals(prev.getWorld())) {
+            return null;
+        }
+        return prev;
+    }
+
     private void tickRelease(Husk entity, Player capturedPlayer, UUID capturedUuid) {
         SkinWalkerState.ReleaseStep step = this.state.stepRelease();
-        applyLightDirective(step.lightDirective());
+        World entityWorld = entity != null ? entity.getWorld() : null;
+        applyLightDirective(entityWorld, step.lightDirective());
 
         if (step.executeRelease() && !this.releaseDispatched) {
             this.releaseDispatched = true;
@@ -579,9 +604,10 @@ public final class SkinWalkerManager implements Listener {
                 this.capturedState.markBeingReleased(true);
             }
             if (capturedUuid != null) {
-                restoreCapturedPlayer(capturedPlayer, capturedUuid, true);
+                // Keep blackScreen overlay (overlayState=1) active through t=80..104 matching upstream WorldEvents.
+                restoreCapturedPlayer(capturedPlayer, capturedUuid, true, true);
             }
-            World world = entity != null ? entity.getWorld() : Bukkit.getWorld(BackroomsLevelId.LEVEL0.bukkitWorldName());
+            World world = entityWorld != null ? entityWorld : resolveLevelWorld(BackroomsLevelId.LEVEL0);
             if (world != null) {
                 turnOffAllFlashlights(world);
             }
@@ -589,36 +615,76 @@ public final class SkinWalkerManager implements Listener {
         }
 
         if (step.completeRelease()) {
+            if (capturedPlayer != null && capturedPlayer.isOnline()) {
+                pushOverlay(capturedPlayer, SkinWalkerState.OVERLAY_NONE);
+            }
+            restoreAlteredLights();
             synchronized (this.capturedState) {
                 this.capturedState.clear();
             }
             this.capturedPlayerUuid = null;
+            this.prevRevealTargetUuid = null;
             this.releaseDispatched = false;
             this.lastPushedOverlay = SkinWalkerState.OVERLAY_NONE;
-            this.alteredLevel0Lights = false;
         }
     }
 
-    private void applyLightDirective(SkinWalkerState.LightDirective directive) {
+    private void applyLightDirective(World entityWorld, SkinWalkerState.LightDirective directive) {
         if (this.flickerEngine == null || directive == SkinWalkerState.LightDirective.NONE) {
+            return;
+        }
+        if (directive == SkinWalkerState.LightDirective.ON) {
+            restoreAlteredLights();
+            BackroomsLevelId level = BackroomsLevelId.byWorld(entityWorld).orElse(null);
+            if (isLitBackroomsLevel(level)) {
+                this.flickerEngine.setLightState(level, LightState.ON);
+            }
+            return;
+        }
+        BackroomsLevelId level = this.alteredLightLevel != null
+                ? this.alteredLightLevel
+                : BackroomsLevelId.byWorld(entityWorld).orElse(null);
+        if (!isLitBackroomsLevel(level)) {
             return;
         }
         switch (directive) {
             case FLICKER -> {
-                this.flickerEngine.setLightState(BackroomsLevelId.LEVEL0, LightState.FLICKER);
-                this.alteredLevel0Lights = true;
+                this.flickerEngine.setLightState(level, LightState.FLICKER);
+                this.alteredLightLevel = level;
             }
             case OFF -> {
-                this.flickerEngine.setLightState(BackroomsLevelId.LEVEL0, LightState.OFF);
-                this.alteredLevel0Lights = true;
+                this.flickerEngine.setLightState(level, LightState.OFF);
+                this.alteredLightLevel = level;
             }
-            case ON -> {
-                this.flickerEngine.setLightState(BackroomsLevelId.LEVEL0, LightState.ON);
-                this.alteredLevel0Lights = false;
-            }
-            case NONE -> {
+            default -> {
             }
         }
+    }
+
+    private void restoreAlteredLights() {
+        BackroomsLevelId level = this.alteredLightLevel;
+        if (level != null && this.flickerEngine != null) {
+            this.flickerEngine.setLightState(level, LightState.ON);
+        }
+        this.alteredLightLevel = null;
+    }
+
+    private static boolean isLitBackroomsLevel(BackroomsLevelId level) {
+        return level != null && level.isBackrooms() && !level.hasVanillaLighting();
+    }
+
+    static World resolveLevelWorld(BackroomsLevelId level) {
+        if (level == null) {
+            return null;
+        }
+        NamespacedKey key = NamespacedKey.fromString(level.worldKey());
+        if (key != null) {
+            World byKey = Bukkit.getWorld(key);
+            if (byKey != null) {
+                return byKey;
+            }
+        }
+        return Bukkit.getWorld(level.bukkitWorldName());
     }
 
     private void turnOffAllFlashlights(World world) {
@@ -627,12 +693,12 @@ public final class SkinWalkerManager implements Listener {
         }
     }
 
-    private void restoreCapturedPlayer(Player player, UUID uuid, boolean playReleaseSound) {
+    private void restoreCapturedPlayer(Player player, UUID uuid, boolean playReleaseSound, boolean keepBlackScreen) {
         this.svcBridge.setMuted(uuid, false);
         if (player == null || !player.isOnline()) {
             return;
         }
-        pushOverlay(player, SkinWalkerState.OVERLAY_NONE);
+        pushOverlay(player, keepBlackScreen ? SkinWalkerState.OVERLAY_BLACK_SCREEN : SkinWalkerState.OVERLAY_NONE);
         if (player.getSpectatorTarget() != null) {
             this.restoringCamera = true;
             try {
@@ -645,7 +711,7 @@ public final class SkinWalkerManager implements Listener {
         player.getPersistentDataContainer().remove(PREV_GAMEMODE_KEY);
         player.setGameMode(restoreMode);
         if (playReleaseSound) {
-            player.playSound(player.getLocation(), SkinWalkerState.SOUND_RELEASE, SoundCategory.HOSTILE, 1.0f, 1.0f);
+            player.playSound(player.getLocation(), SkinWalkerState.SOUND_RELEASE, SoundCategory.MASTER, 1.0f, 1.0f);
         }
     }
 
@@ -678,7 +744,7 @@ public final class SkinWalkerManager implements Listener {
             this.shaderChannel.update(player, s -> s.overlayState(overlayState));
         }
         switch (overlayState) {
-            case SkinWalkerState.OVERLAY_JUMPSCARE_BLACK -> player.showTitle(
+            case SkinWalkerState.OVERLAY_BLACK_SCREEN, SkinWalkerState.OVERLAY_JUMPSCARE_BLACK -> player.showTitle(
                     Title.title(JUMPSCARE_BLACK_TITLE, Component.empty(), JUMPSCARE_TITLE_TIMES));
             case SkinWalkerState.OVERLAY_CREEPY_FACE_1 -> player.showTitle(
                     Title.title(CREEPY_FACE_1_TITLE, Component.empty(), JUMPSCARE_TITLE_TIMES));

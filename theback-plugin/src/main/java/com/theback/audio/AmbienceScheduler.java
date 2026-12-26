@@ -72,6 +72,8 @@ public final class AmbienceScheduler implements Listener {
     public static final float GAS_PIPE_VOLUME = 0.1f;
     public static final float CREAKING_BASE_VOLUME = 0.9f;
     public static final float CREAKING_FADE_PER_TICK = 0.01f;
+    public static final float SMILER_GLITCH_VOLUME_STEP = 0.25f;
+    public static final float CREAKING_FADE_VOLUME_STEP = 0.25f;
     public static final float POOLROOMS_AMBIENCE_VOLUME = 0.5f;
     public static final float SMILER_LAUGH_VOLUME = 0.5f;
     public static final float INFINITE_GRASS_VOLUME = 0.85f;
@@ -270,6 +272,7 @@ public final class AmbienceScheduler implements Listener {
         private double y;
         private double z;
         private float volume;
+        private float playingVolume;
         private boolean playerRelative;
         private boolean fadingOut;
         private int remainingTicks;
@@ -277,6 +280,7 @@ public final class AmbienceScheduler implements Listener {
         ActiveLoop(LoopSpec spec, int durationTicks) {
             this.track = spec.track();
             this.remainingTicks = durationTicks;
+            this.playingVolume = spec.volume();
             updateFrom(spec);
         }
 
@@ -312,6 +316,10 @@ public final class AmbienceScheduler implements Listener {
 
         public float volume() {
             return volume;
+        }
+
+        public float playingVolume() {
+            return playingVolume;
         }
 
         public boolean playerRelative() {
@@ -721,13 +729,16 @@ public final class AmbienceScheduler implements Listener {
                             && (existing.x() != spec.x()
                                     || existing.y() != spec.y()
                                     || existing.z() != spec.z());
+                    boolean volumeStepped = shouldRetriggerForVolumeChange(spec, existing.playingVolume());
                     existing.updateFrom(spec);
-                    if (fixtureMoved) {
+                    if (fixtureMoved || volumeStepped) {
                         commands.add(LoopCommand.stop(spec.track()));
                         existing.remainingTicks = catalog.durationTicks(spec.track());
+                        existing.playingVolume = spec.volume();
                         commands.add(LoopCommand.play(spec));
                     } else if (existing.remainingTicks <= RETRIGGER_LEAD_TICKS) {
                         existing.remainingTicks = catalog.durationTicks(spec.track());
+                        existing.playingVolume = spec.volume();
                         commands.add(LoopCommand.play(spec));
                     }
                 }
@@ -743,6 +754,35 @@ public final class AmbienceScheduler implements Listener {
         return TRACK_FLUORESCENT_LIGHT.equals(track)
                 || TRACK_FLUORESCENT_LIGHT2.equals(track)
                 || TRACK_EMERGENCY_ALARM.equals(track);
+    }
+
+    static boolean shouldRetriggerForVolumeChange(LoopSpec spec, float playingVolume) {
+        String track = spec.track();
+        if (TRACK_SMILER_GLITCH.equals(track)) {
+            return Math.abs(spec.volume() - playingVolume) >= SMILER_GLITCH_VOLUME_STEP;
+        }
+        if (TRACK_LEVEL2_WARP_CREAKING.equals(track) && spec.fadingOut()) {
+            return Math.abs(spec.volume() - playingVolume) >= CREAKING_FADE_VOLUME_STEP;
+        }
+        return false;
+    }
+
+    static boolean shouldQueryFluorescent2(BackroomsLevelId level) {
+        return level != null && level.isBackrooms();
+    }
+
+    static Vec3 resolveFluorescent2Center(
+            AmbienceContext context,
+            BackroomsLevelId level,
+            double px,
+            double py,
+            double pz,
+            LightState lightState
+    ) {
+        if (lightState == LightState.BLACKOUT || !shouldQueryFluorescent2(level)) {
+            return null;
+        }
+        return context.nearestFluorescent2Center(level, px, py, pz, FLUORESCENT2_MAX_DIST);
     }
 
     public void start(Plugin plugin) {
@@ -806,11 +846,7 @@ public final class AmbienceScheduler implements Listener {
                     fluor = context.nearestFluorescentCenter(level, px, py, pz, FLUORESCENT_MAX_DIST);
                     alarm = context.nearestEmergencyAlarmCenter(level, px, py, pz, EMERGENCY_ALARM_MAX_DIST);
                 }
-                if (level == BackroomsLevelId.LEVEL0
-                        || level == BackroomsLevelId.LEVEL1
-                        || level == BackroomsLevelId.LEVEL324) {
-                    fluor2 = context.nearestFluorescent2Center(level, px, py, pz, FLUORESCENT2_MAX_DIST);
-                }
+                fluor2 = resolveFluorescent2Center(context, level, px, py, pz, lightState);
             }
             if (level == BackroomsLevelId.LEVEL0) {
                 swPos = context.activeSkinwalkerChasePos(level, px, py, pz);

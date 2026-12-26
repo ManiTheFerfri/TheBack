@@ -41,7 +41,7 @@ import java.util.logging.Level;
 public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
     public static final String PLUGIN_ID = "theback";
     private static final double SPEAKING_TIME_INCREMENT = 0.0001;
-    private static final long SPEAKING_TIMEOUT_MS = 500L;
+    public static final long SPEAKING_TIMEOUT_MS = SvcBridge.SPEAKING_TIMEOUT_MS;
     private static final float TRUE_FORM_PITCH_RATIO = 0.8f;
     private static final long FLAG_REFRESH_PERIOD_TICKS = 5L;
 
@@ -208,7 +208,7 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
             return;
         }
 
-        if (!allowCaptureFlags.containsKey(uuid) && !mutedFlags.containsKey(uuid)) {
+        if (!allowCaptureFlags.getOrDefault(uuid, Boolean.FALSE)) {
             return;
         }
 
@@ -365,6 +365,13 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
         }
         Position vcPosition = api.createPosition(pos.getX(), pos.getY(), pos.getZ());
 
+        // Match upstream SpeakGoal.java:120: do not truncate an active clip mid-sentence.
+        ActivePlayback existing = activePlaybacks.get(entityId);
+        if (existing != null && !existing.stopped && existing.audioPlayer.isPlaying()) {
+            existing.updateLocation(vcPosition);
+            return;
+        }
+
         stopChannel(entityId);
 
         LocationalAudioChannel channel = api.createLocationalAudioChannel(entityId, serverLevel, vcPosition);
@@ -390,7 +397,7 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
             return;
         }
 
-        ActivePlayback playback = new ActivePlayback(encoder, audioPlayer);
+        ActivePlayback playback = new ActivePlayback(channel, encoder, audioPlayer);
         activePlaybacks.put(entityId, playback);
         try {
             audioPlayer.setOnStopped(() -> {
@@ -417,6 +424,19 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
         if (encoder != null && !encoder.isClosed()) {
             encoder.close();
         }
+    }
+
+    @Override
+    public void updateChannelLocation(UUID entityId, Location pos) {
+        VoicechatServerApi api = this.serverApi;
+        if (shuttingDown || api == null || entityId == null || pos == null) {
+            return;
+        }
+        ActivePlayback playback = activePlaybacks.get(entityId);
+        if (playback == null || playback.stopped) {
+            return;
+        }
+        playback.updateLocation(api.createPosition(pos.getX(), pos.getY(), pos.getZ()));
     }
 
     @Override
@@ -502,14 +522,23 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
     }
 
     private static final class ActivePlayback {
+        private final LocationalAudioChannel channel;
         private final OpusEncoder encoder;
         private final AudioPlayer audioPlayer;
         private final AtomicBoolean encoderClosed = new AtomicBoolean(false);
-        private boolean stopped;
+        private volatile boolean stopped;
 
-        ActivePlayback(OpusEncoder encoder, AudioPlayer audioPlayer) {
+        ActivePlayback(LocationalAudioChannel channel, OpusEncoder encoder, AudioPlayer audioPlayer) {
+            this.channel = channel;
             this.encoder = encoder;
             this.audioPlayer = audioPlayer;
+        }
+
+        void updateLocation(Position position) {
+            if (stopped || channel == null || position == null) {
+                return;
+            }
+            channel.updateLocation(position);
         }
 
         void stop() {

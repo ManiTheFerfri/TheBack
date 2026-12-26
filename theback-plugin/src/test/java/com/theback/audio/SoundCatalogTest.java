@@ -210,7 +210,8 @@ class SoundCatalogTest {
         boolean stopped = false;
         for (int i = 0; i < 95; i++) {
             List<LoopCommand> cmds = scheduler.stepPlayer(unwinding);
-            if (hasCommand(cmds, Action.STOP, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING)) {
+            if (hasCommand(cmds, Action.STOP, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING)
+                    && !hasCommand(cmds, Action.PLAY, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING)) {
                 stopped = true;
                 break;
             }
@@ -246,7 +247,8 @@ class SoundCatalogTest {
         boolean stoppedAgain = false;
         for (int i = 0; i < 95; i++) {
             List<LoopCommand> cmds = scheduler.stepPlayer(unwinding);
-            if (hasCommand(cmds, Action.STOP, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING)) {
+            if (hasCommand(cmds, Action.STOP, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING)
+                    && !hasCommand(cmds, Action.PLAY, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING)) {
                 stoppedAgain = true;
                 break;
             }
@@ -265,7 +267,8 @@ class SoundCatalogTest {
         boolean stoppedThird = false;
         for (int i = 0; i < 95; i++) {
             List<LoopCommand> cmds = scheduler.stepPlayer(unwinding);
-            if (hasCommand(cmds, Action.STOP, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING)) {
+            if (hasCommand(cmds, Action.STOP, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING)
+                    && !hasCommand(cmds, Action.PLAY, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING)) {
                 stoppedThird = true;
                 break;
             }
@@ -609,6 +612,127 @@ class SoundCatalogTest {
         List<LoopCommand> retrigger = scheduler.stepPlayer(snap);
         assertTrue(hasCommand(retrigger, Action.PLAY, AmbienceScheduler.TRACK_GAS_PIPE));
         assertEquals(gasTicks, scheduler.activeLoopsFor(id).get(AmbienceScheduler.TRACK_GAS_PIPE).remainingTicks());
+    }
+
+    @Test
+    void fluorescent2QueriedInLevel2AndPoolroomsAndSkippedOnBlackoutOrOverworld() {
+        for (BackroomsLevelId level : List.of(
+                BackroomsLevelId.LEVEL0,
+                BackroomsLevelId.LEVEL1,
+                BackroomsLevelId.LEVEL2,
+                BackroomsLevelId.POOLROOMS,
+                BackroomsLevelId.LEVEL324,
+                BackroomsLevelId.INFINITE_FIELD
+        )) {
+            assertTrue(AmbienceScheduler.shouldQueryFluorescent2(level),
+                    "Expected fluorescent_light2 query enabled for " + level);
+        }
+        assertFalse(AmbienceScheduler.shouldQueryFluorescent2(BackroomsLevelId.OVERWORLD));
+        assertFalse(AmbienceScheduler.shouldQueryFluorescent2(null));
+
+        Vec3 marker = new Vec3(4.5, 22.5, 6.5);
+        int[] queryCalls = {0};
+        AmbienceContext ctx = new AmbienceContext() {
+            @Override
+            public Vec3 nearestFluorescent2Center(
+                    BackroomsLevelId level, double px, double py, double pz, double maxDist) {
+                queryCalls[0]++;
+                assertEquals(AmbienceScheduler.FLUORESCENT2_MAX_DIST, maxDist, DEPS);
+                return (level == BackroomsLevelId.LEVEL2 || level == BackroomsLevelId.POOLROOMS) ? marker : null;
+            }
+        };
+
+        assertEquals(marker, AmbienceScheduler.resolveFluorescent2Center(
+                ctx, BackroomsLevelId.LEVEL2, 0, 20, 0, LightState.ON));
+        assertEquals(marker, AmbienceScheduler.resolveFluorescent2Center(
+                ctx, BackroomsLevelId.POOLROOMS, 0, 106, 0, LightState.ON));
+        assertEquals(2, queryCalls[0]);
+
+        // Blackout and Overworld must short-circuit without querying.
+        assertEquals(null, AmbienceScheduler.resolveFluorescent2Center(
+                ctx, BackroomsLevelId.LEVEL2, 0, 20, 0, LightState.BLACKOUT));
+        assertEquals(null, AmbienceScheduler.resolveFluorescent2Center(
+                ctx, BackroomsLevelId.OVERWORLD, 0, 70, 0, LightState.ON));
+        assertEquals(2, queryCalls[0]);
+    }
+
+    @Test
+    void smilerGlitchAndCreakingFadeRetriggerOnSteppedVolumeChanges() {
+        SoundCatalog catalog = SoundCatalog.loadBundled();
+        AmbienceScheduler scheduler = new AmbienceScheduler(catalog, AmbienceContext.EMPTY);
+        UUID id = UUID.randomUUID();
+
+        // Drive smiler_glitch from tick 1 (1/80 = 0.0125 -> vol 0.1125) to tick 80 (1.0 -> vol 1.1).
+        List<Float> glitchPlayVolumes = new java.util.ArrayList<>();
+        for (int t = 1; t <= 80; t++) {
+            float glitch = t / 80.0f;
+            List<LoopCommand> cmds = scheduler.stepPlayer(new PlayerSnapshot(
+                    id, BackroomsLevelId.LEVEL0, 0, 21, 0,
+                    false, 0, LightState.ON, false, 0.0f, true, glitch,
+                    null, null, null, null));
+            int stopIdx = -1;
+            int playIdx = -1;
+            for (int i = 0; i < cmds.size(); i++) {
+                LoopCommand cmd = cmds.get(i);
+                if (!AmbienceScheduler.TRACK_SMILER_GLITCH.equals(cmd.track())) {
+                    continue;
+                }
+                if (cmd.action() == Action.STOP) {
+                    stopIdx = i;
+                } else if (cmd.action() == Action.PLAY) {
+                    playIdx = i;
+                    glitchPlayVolumes.add(cmd.volume());
+                }
+            }
+            if (t > 1 && playIdx >= 0) {
+                assertTrue(stopIdx >= 0 && stopIdx < playIdx,
+                        "Expected STOP before stepped PLAY re-trigger at t=" + t);
+            }
+        }
+        // Must NOT stay stuck at initial 0.1125f across the 14.5s loop.
+        assertTrue(glitchPlayVolumes.size() >= 4,
+                "Expected stepped re-triggers during 80t smiler_glitch ramp, got " + glitchPlayVolumes);
+        assertEquals(0.1125f, glitchPlayVolumes.get(0), EPS);
+        assertTrue(glitchPlayVolumes.get(glitchPlayVolumes.size() - 1) >= 0.85f,
+                "Expected smiler_glitch playing volume to crescendo >= 0.85f, got " + glitchPlayVolumes);
+        assertEquals(glitchPlayVolumes.get(glitchPlayVolumes.size() - 1),
+                scheduler.activeLoopsFor(id).get(AmbienceScheduler.TRACK_SMILER_GLITCH).playingVolume(), EPS);
+
+        // Drive level2_warp_creaking_loop unwind (0.9 -> 0.3 over 60t) and verify stepped fade re-triggers.
+        UUID id2 = UUID.randomUUID();
+        scheduler.stepPlayer(new PlayerSnapshot(
+                id2, BackroomsLevelId.LEVEL2, 0, 20, 0,
+                false, 0, LightState.ON, true, 0.02f, true, 0.0f,
+                null, null, null, null));
+        List<Float> creakFadePlays = new java.util.ArrayList<>();
+        for (int t = 1; t <= 60; t++) {
+            List<LoopCommand> cmds = scheduler.stepPlayer(new PlayerSnapshot(
+                    id2, BackroomsLevelId.LEVEL2, 0, 20, 0,
+                    false, 0, LightState.ON, false, 0.01f, true, 0.0f,
+                    null, null, null, null));
+            int stopIdx = -1;
+            int playIdx = -1;
+            for (int i = 0; i < cmds.size(); i++) {
+                LoopCommand cmd = cmds.get(i);
+                if (!AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING.equals(cmd.track())) {
+                    continue;
+                }
+                if (cmd.action() == Action.STOP) {
+                    stopIdx = i;
+                } else if (cmd.action() == Action.PLAY) {
+                    playIdx = i;
+                    creakFadePlays.add(cmd.volume());
+                }
+            }
+            if (playIdx >= 0) {
+                assertTrue(stopIdx >= 0 && stopIdx < playIdx,
+                        "Expected STOP before stepped fade PLAY at unwind tick " + t);
+            }
+        }
+        assertEquals(2, creakFadePlays.size(),
+                "Expected 2 stepped fade PLAY updates (~0.64f, ~0.38f) over 60t unwind, got " + creakFadePlays);
+        assertEquals(0.64f, creakFadePlays.get(0), 1e-3f);
+        assertEquals(0.38f, creakFadePlays.get(1), 1e-3f);
     }
 
     private static PlayerSnapshot snapshot(UUID id, BackroomsLevelId level, double x, double y, double z) {

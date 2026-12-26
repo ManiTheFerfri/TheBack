@@ -35,11 +35,13 @@ import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.ScoreboardManager;
 import org.bukkit.scoreboard.Team;
+import org.bukkit.util.BoundingBox;
 
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiPredicate;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
 
@@ -205,6 +207,41 @@ public final class MovementAndHazardListener implements Listener {
         }
     }
 
+    public static final double DEFAULT_FOOTPRINT_HALF_WIDTH = 0.3;
+    private static final double FOOTPRINT_EDGE_EPS = 1.0E-6;
+
+    /**
+     * Returns {@code true} if any block overlapped by the horizontal footprint
+     * {@code [minX, maxX] x [minZ, maxZ]} satisfies {@code isCarpetXZ}.
+     * Slightly insets non-degenerate bounds so grazing an exact block boundary plane does not
+     * count as standing on the adjacent block.
+     */
+    static boolean isFootprintOnCarpet(
+            double minX,
+            double maxX,
+            double minZ,
+            double maxZ,
+            BiPredicate<Integer, Integer> isCarpetXZ
+    ) {
+        double qMinX = (maxX - minX > 2.0 * FOOTPRINT_EDGE_EPS) ? minX + FOOTPRINT_EDGE_EPS : minX;
+        double qMaxX = (maxX - minX > 2.0 * FOOTPRINT_EDGE_EPS) ? maxX - FOOTPRINT_EDGE_EPS : maxX;
+        double qMinZ = (maxZ - minZ > 2.0 * FOOTPRINT_EDGE_EPS) ? minZ + FOOTPRINT_EDGE_EPS : minZ;
+        double qMaxZ = (maxZ - minZ > 2.0 * FOOTPRINT_EDGE_EPS) ? maxZ - FOOTPRINT_EDGE_EPS : maxZ;
+
+        int x0 = Location.locToBlock(qMinX);
+        int x1 = Location.locToBlock(qMaxX);
+        int z0 = Location.locToBlock(qMinZ);
+        int z1 = Location.locToBlock(qMaxZ);
+        for (int bx = x0; bx <= x1; bx++) {
+            for (int bz = z0; bz <= z1; bz++) {
+                if (isCarpetXZ.test(bx, bz)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onEntityDamage(EntityDamageEvent event) {
         if (event.getCause() != EntityDamageEvent.DamageCause.FALL) {
@@ -216,13 +253,17 @@ public final class MovementAndHazardListener implements Listener {
         if (world == null || !BackroomsLevelId.isBackroomsWorld(world)) {
             return;
         }
-        Block blockBelow = world.getBlockAt(
-                Location.locToBlock(loc.getX()),
-                Location.locToBlock(loc.getY() - 0.05),
-                Location.locToBlock(loc.getZ())
-        );
-        CarrierDefinition.CarrierState state = carrierRegistry.byBlockData(blockBelow.getBlockData());
-        if (state != null && CARPET_BLOCK_ID.equals(state.upstreamBlockId())) {
+        BoundingBox box = entity.getBoundingBox();
+        double minX = box != null ? box.getMinX() : loc.getX() - DEFAULT_FOOTPRINT_HALF_WIDTH;
+        double maxX = box != null ? box.getMaxX() : loc.getX() + DEFAULT_FOOTPRINT_HALF_WIDTH;
+        double minZ = box != null ? box.getMinZ() : loc.getZ() - DEFAULT_FOOTPRINT_HALF_WIDTH;
+        double maxZ = box != null ? box.getMaxZ() : loc.getZ() + DEFAULT_FOOTPRINT_HALF_WIDTH;
+        int sampleY = Location.locToBlock(loc.getY() - 0.05);
+        if (isFootprintOnCarpet(minX, maxX, minZ, maxZ, (bx, bz) -> {
+            Block blockBelow = world.getBlockAt(bx, sampleY, bz);
+            CarrierDefinition.CarrierState state = carrierRegistry.byBlockData(blockBelow.getBlockData());
+            return state != null && CARPET_BLOCK_ID.equals(state.upstreamBlockId());
+        })) {
             event.setCancelled(true);
         }
     }

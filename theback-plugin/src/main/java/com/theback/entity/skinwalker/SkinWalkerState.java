@@ -57,8 +57,9 @@ public final class SkinWalkerState {
     public static final int RELEASE_EXECUTE_TICK = 80;
     public static final int RELEASE_COMPLETE_TICK = 105;
 
-    // Jumpscare overlay timeline (milliseconds 0..14000).
+    // Jumpscare & release overlay timeline (milliseconds 0..14000).
     public static final int OVERLAY_NONE = 0;
+    public static final int OVERLAY_BLACK_SCREEN = 1;
     public static final int OVERLAY_JUMPSCARE_BLACK = 3;
     public static final int OVERLAY_CREEPY_FACE_1 = 4;
     public static final int OVERLAY_CREEPY_FACE_2 = 5;
