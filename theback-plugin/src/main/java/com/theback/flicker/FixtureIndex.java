@@ -77,6 +77,7 @@ public final class FixtureIndex {
         public final int litStateId;
         public final int unlitStateId;
         public final int litLeaseLevel;
+        public final int unlitLeaseLevel;
         public final BlockKey leaseKey;
         public final String leaseOwner;
 
@@ -113,6 +114,26 @@ public final class FixtureIndex {
                 int randInt,
                 int litLeaseLevel
         ) {
+            this(worldKey, x, y, z, type, baseStateId, litStateId, unlitStateId,
+                    initialOn, initialBlackout, randInt, litLeaseLevel,
+                    type == FixtureType.EMERGENCY_LIGHT ? EMERGENCY_WHITE_LEASE_LEVEL : 0);
+        }
+
+        FixtureRecord(
+                String worldKey,
+                int x,
+                int y,
+                int z,
+                FixtureType type,
+                int baseStateId,
+                int litStateId,
+                int unlitStateId,
+                boolean initialOn,
+                boolean initialBlackout,
+                int randInt,
+                int litLeaseLevel,
+                int unlitLeaseLevel
+        ) {
             this.worldKey = worldKey;
             this.chunkKey = packChunkKey(x >> 4, z >> 4);
             this.x = x;
@@ -123,6 +144,7 @@ public final class FixtureIndex {
             this.litStateId = litStateId;
             this.unlitStateId = unlitStateId;
             this.litLeaseLevel = litLeaseLevel;
+            this.unlitLeaseLevel = unlitLeaseLevel;
             int leaseY = (type == FixtureType.FLUORESCENT) ? (y - 1) : y;
             this.leaseKey = new BlockKey(worldKey, x, leaseY, z);
             this.leaseOwner = "fixture:" + worldKey + ":" + x + ":" + y + ":" + z;
@@ -145,7 +167,7 @@ public final class FixtureIndex {
             return switch (type) {
                 case FLUORESCENT, THIN_FLUORESCENT -> (!copy && on && !blackout) ? litLeaseLevel : 0;
                 case TINY_FLUORESCENT, CEILING_LIGHT -> on ? litLeaseLevel : 0;
-                case EMERGENCY_LIGHT -> on ? litLeaseLevel : EMERGENCY_WHITE_LEASE_LEVEL;
+                case EMERGENCY_LIGHT -> on ? litLeaseLevel : unlitLeaseLevel;
             };
         }
     }
@@ -212,7 +234,8 @@ public final class FixtureIndex {
      * is currently {@code null}.
      */
     public static int resolveLitLeaseLevel(FixtureType type, CarrierState state) {
-        if (state != null && state.lightLeaseLevel() != null && state.lightLeaseLevel() > 0) {
+        if (state != null && state.lightLeaseLevel() != null && state.lightLeaseLevel() > 0
+                && (type != FixtureType.EMERGENCY_LIGHT || !"false".equals(state.when().get("red_light")))) {
             return state.lightLeaseLevel();
         }
         if (type == null) {
@@ -225,6 +248,16 @@ public final class FixtureIndex {
             case CEILING_LIGHT -> CEILING_LIGHT_LEASE_LEVEL;
             case EMERGENCY_LIGHT -> resolveEmergencyRedLeaseLevel(state != null ? state.when() : Map.of());
         };
+    }
+
+    public static int resolveUnlitLeaseLevel(FixtureType type, CarrierState state) {
+        if (type != FixtureType.EMERGENCY_LIGHT) {
+            return 0;
+        }
+        if (state != null && state.lightLeaseLevel() != null && state.lightLeaseLevel() > 0) {
+            return state.lightLeaseLevel();
+        }
+        return EMERGENCY_WHITE_LEASE_LEVEL;
     }
 
     public static int resolveEmergencyRedLeaseLevel(Map<String, String> whenProps) {
@@ -312,9 +345,16 @@ public final class FixtureIndex {
             }
         }
 
+        CarrierState litState = (litStateId == baseStateId)
+                ? state
+                : (registry != null && litStateId > 0 ? safeByStateId(litStateId) : null);
+        CarrierState unlitState = (unlitStateId == baseStateId)
+                ? state
+                : (registry != null && unlitStateId > 0 ? safeByStateId(unlitStateId) : null);
         int litLeaseLevel = explicitLitLeaseLevel > 0
                 ? explicitLitLeaseLevel
-                : resolveLitLeaseLevel(type, state);
+                : resolveLitLeaseLevel(type, litState != null ? litState : state);
+        int unlitLeaseLevel = resolveUnlitLeaseLevel(type, unlitState);
         int randInt = rollRandInt(type);
 
         return insertRecord(
@@ -330,6 +370,7 @@ public final class FixtureIndex {
                 initialBlackout,
                 randInt,
                 litLeaseLevel,
+                unlitLeaseLevel,
                 recomputeChains
         );
     }
@@ -363,6 +404,7 @@ public final class FixtureIndex {
                 false,
                 rollRandInt(type),
                 litLeaseLevel > 0 ? litLeaseLevel : resolveLitLeaseLevel(type, null),
+                resolveUnlitLeaseLevel(type, null),
                 false
         );
     }
@@ -380,6 +422,7 @@ public final class FixtureIndex {
             boolean initialBlackout,
             int randInt,
             int litLeaseLevel,
+            int unlitLeaseLevel,
             boolean recomputeChains
     ) {
         WorldFixtures wf = worlds.computeIfAbsent(worldKey, k -> new WorldFixtures());
@@ -395,7 +438,7 @@ public final class FixtureIndex {
         FixtureRecord rec = new FixtureRecord(
                 worldKey, x, y, z, type,
                 baseStateId, litStateId, unlitStateId,
-                initialOn, initialBlackout, randInt, litLeaseLevel
+                initialOn, initialBlackout, randInt, litLeaseLevel, unlitLeaseLevel
         );
         wf.byPos.put(posKey, rec);
         wf.byChunk.computeIfAbsent(rec.chunkKey, k -> new ArrayList<>()).add(rec);

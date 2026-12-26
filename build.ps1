@@ -57,6 +57,8 @@ try {
 
     Write-Host "==> [5/12] models/export-bettermodel-pack"
     Invoke-Checked "models/export-bettermodel-pack" { & pwsh -NoProfile -File (Join-Path $RepoRoot "models\export-bettermodel-pack.ps1") }
+    $postExportTests = @(Get-TestFiles (Join-Path $RepoRoot "models\test\post-export"))
+    Invoke-Checked "models/test/post-export" { & node --test @postExportTests }
 
     Write-Host "==> [6/12] BetterModel legacy overlay ($bmLegacyMode)"
     if ($bmLegacyMode -eq "GENERATED_LEGACY_OVERLAY") {

@@ -45,8 +45,7 @@ class DatapackSchemaTest {
         "data/theback/worldgen/biome/infinite_field_biome.json",
         "data/theback/worldgen/biome/level324_biome.json",
         "data/theback/damage_type/acid_water.json",
-        "data/theback/damage_type/smiler.json",
-        "data/minecraft/tags/damage_type/bypasses_cooldown.json"
+        "data/theback/damage_type/smiler.json"
     );
 
     private static final List<String> LEGACY_DIM_TYPE_KEYS = List.of(
@@ -104,7 +103,7 @@ class DatapackSchemaTest {
     }
 
     @Test
-    void allTwentyDatapackFilesExistAndParseStrictly() throws IOException {
+    void allNineteenDatapackFilesExistAndParseStrictly() throws IOException {
         Path root = datapackRoot();
         Set<String> actual = new TreeSet<>();
         try (Stream<Path> walk = Files.walk(root)) {
@@ -115,7 +114,7 @@ class DatapackSchemaTest {
             }
         }
         assertEquals(new TreeSet<>(EXPECTED_FILES), actual);
-        assertEquals(20, actual.size());
+        assertEquals(19, actual.size());
 
         for (String rel : actual) {
             readJsonObject(root.resolve(rel));
@@ -286,9 +285,8 @@ class DatapackSchemaTest {
         assertEquals("never", smiler.get("scaling"));
         assertEquals(0, BigDecimal.ZERO.compareTo((BigDecimal) smiler.get("exhaustion")));
 
-        Map<String, Object> bypassesCooldown = readJsonObject(
-            datapackRoot().resolve("data/minecraft/tags/damage_type/bypasses_cooldown.json"));
-        assertEquals(List.of("theback:smiler"), bypassesCooldown.get("values"));
+        assertFalse(Files.exists(datapackRoot().resolve("data/minecraft/tags/damage_type/bypasses_cooldown.json")),
+            "theback:smiler must not be added to #minecraft:bypasses_cooldown (matches upstream 10-tick i-frames / 2.0 HP/s)");
     }
 
     @Test
@@ -303,10 +301,10 @@ class DatapackSchemaTest {
         String initialSha = Files.readString(marker, StandardCharsets.UTF_8).trim();
         assertEquals(64, initialSha.length());
 
-        // Count all 20 JSON files plus marker.
+        // Count all 19 JSON files plus marker.
         try (Stream<Path> walk = Files.walk(installed)) {
             long count = walk.filter(Files::isRegularFile).count();
-            assertEquals(21, count);
+            assertEquals(20, count);
         }
 
         FileTime markerTime = Files.getLastModifiedTime(marker);

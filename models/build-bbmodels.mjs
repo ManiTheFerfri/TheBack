@@ -178,6 +178,76 @@ function convertBoxUvs(uvOrigin, size, mirror, texIndex, texW, texH) {
   return faces;
 }
 
+/**
+ * Bake exact ±90° Y-axis cube rotations into mathematically identical axis-aligned cubes
+ * with rotation [0, 0, 0] so BetterModel exports universally valid JSON for MC 1.21.0–26.x.
+ */
+function bakeExactQuarterTurnY(element) {
+  const [rx, ry, rz] = element.rotation;
+  if (rx !== 0 || rz !== 0 || (ry !== 90 && ry !== -90)) {
+    return element;
+  }
+  const [ox, , oz] = element.origin;
+  const sin = ry === 90 ? 1 : -1;
+  // Blockbench/Minecraft right-handed Y-axis rotation: x' = dx*cos + dz*sin, z' = -dx*sin + dz*cos
+  const rotateXZ = (x, z) => {
+    const dx = x - ox;
+    const dz = z - oz;
+    return [ox + dz * sin, oz - dx * sin];
+  };
+  const corners = [
+    rotateXZ(element.from[0], element.from[2]),
+    rotateXZ(element.from[0], element.to[2]),
+    rotateXZ(element.to[0], element.from[2]),
+    rotateXZ(element.to[0], element.to[2])
+  ];
+  const xs = corners.map((c) => c[0]);
+  const zs = corners.map((c) => c[1]);
+  const newFrom = [roundNum(normZero(Math.min(...xs))), element.from[1], roundNum(normZero(Math.min(...zs)))];
+  const newTo = [roundNum(normZero(Math.max(...xs))), element.to[1], roundNum(normZero(Math.max(...zs)))];
+
+  const oldFaces = element.faces;
+  const cloneFace = (f, rotDelta = 0) => {
+    const next = { uv: [...f.uv], texture: f.texture };
+    const baseRot = f.rotation ?? 0;
+    const finalRot = (baseRot + rotDelta + 360) % 360;
+    if (finalRot !== 0) next.rotation = finalRot;
+    return next;
+  };
+  // rotY = +90°: (x,z) -> (z,-x) maps east->north, south->east, west->south, north->west
+  //              up rotates 270° CW (90° CCW), down rotates 90° CW
+  // rotY = -90°: inverse permutation and opposite up/down UV rotations
+  const newFaces =
+    ry === 90
+      ? {
+          north: cloneFace(oldFaces.east),
+          east: cloneFace(oldFaces.south),
+          south: cloneFace(oldFaces.west),
+          west: cloneFace(oldFaces.north),
+          up: cloneFace(oldFaces.up, 270),
+          down: cloneFace(oldFaces.down, 90)
+        }
+      : {
+          north: cloneFace(oldFaces.west),
+          east: cloneFace(oldFaces.north),
+          south: cloneFace(oldFaces.east),
+          west: cloneFace(oldFaces.south),
+          up: cloneFace(oldFaces.up, 90),
+          down: cloneFace(oldFaces.down, 270)
+        };
+
+  const baked = {
+    ...element,
+    box_uv: false,
+    from: newFrom,
+    to: newTo,
+    rotation: [0, 0, 0],
+    faces: newFaces
+  };
+  delete baked.uv_offset;
+  return baked;
+}
+
 function buildFromGeo({
   modelName,
   geoPath,
@@ -185,6 +255,7 @@ function buildFromGeo({
   selectTextureForBone,
   emissiveBones = new Set(),
   animations = [],
+  bakeQuarterTurnsY = false,
   metaExtra = {}
 }) {
   const geoJson = JSON.parse(fs.readFileSync(geoPath, "utf8"));
@@ -257,7 +328,7 @@ function buildFromGeo({
         type: "cube",
         uuid: elUuid
       };
-      elements.push(element);
+      elements.push(bakeQuarterTurnsY ? bakeExactQuarterTurnY(element) : element);
       node.children.push(elUuid);
     });
   }
@@ -665,8 +736,9 @@ export function buildAllBbmodels() {
     textures: walkerTextures,
     selectTextureForBone: () => 0,
     emissiveBones: new Set(["eyes"]),
+    bakeQuarterTurnsY: true,
     metaExtra: {
-      theback_notes: "52-bone Walker IK rig. Even legs (leg2/4/6) [0,-90,0], odd legs (leg1/3/5) [0,90,0] mirror_uv=true with exact bone-vs-cube pivot offsets (Blockbench native coords). eyes bone uses walker.png UVs with fullbright Brightness(15,15)."
+      theback_notes: "52-bone Walker IK rig. ±90° leg rotations baked into axis-aligned [0,0,0] cubes (mirror_uv=true preserved on odd legs) for universal MC 1.21.0–26.x compatibility. eyes bone uses walker.png UVs with fullbright Brightness(15,15)."
     }
   });
   const walkerBoneCount = walkerModel.boneCount;

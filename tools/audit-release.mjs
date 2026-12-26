@@ -490,6 +490,19 @@ function main() {
         if (!jarLic.includes("Version 3")) {
           errors.push(`[GPL] ${pluginJarName}:LICENSE missing "Version 3"`);
         }
+        if (jarLic.includes("TheBack Copyright")) {
+          errors.push(`[GPL] ${pluginJarName}:LICENSE must be verbatim GPL-3.0 (move attribution to NOTICE)`);
+        }
+      }
+      if (!entries.has("NOTICE")) {
+        errors.push(`[GPL] ${pluginJarName}: missing NOTICE`);
+      } else {
+        checkAttribution(
+          `${pluginJarName}:NOTICE`,
+          entries.get("NOTICE")().toString("utf8"),
+          errors,
+          { requireGpl30: false }
+        );
       }
       if (!entries.has("paper-plugin.yml")) {
         errors.push(`[GPL] ${pluginJarName}: missing paper-plugin.yml`);
@@ -619,7 +632,17 @@ function main() {
     if (!lic.includes("Version 3")) {
       errors.push('[GPL] LICENSE missing "Version 3"');
     }
-    checkAttribution("LICENSE", lic, errors, { requireGpl30: false });
+    if (lic.includes("TheBack Copyright")) {
+      errors.push('[GPL] LICENSE must be verbatim GPL-3.0 (move attribution to NOTICE)');
+    }
+  }
+
+  const noticePath = path.join(REPO_ROOT, "NOTICE");
+  if (!fs.existsSync(noticePath)) {
+    errors.push("[GPL] Missing NOTICE");
+  } else {
+    const notice = fs.readFileSync(noticePath, "utf8");
+    checkAttribution("NOTICE", notice, errors, { requireGpl30: false });
   }
 
   const paperPluginYml = path.join(REPO_ROOT, "theback-plugin", "src", "main", "resources", "paper-plugin.yml");

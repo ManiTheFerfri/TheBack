@@ -98,48 +98,89 @@ export function readZipEntries(zipPath) {
   return entries;
 }
 
-function findFirstModelString(node) {
-  if (!node || typeof node !== "object") return null;
-  if (typeof node.model === "string") return node.model;
-  if (node.on_true) {
-    const found = findFirstModelString(node.on_true);
-    if (found) return found;
+function collectModelStrings(node, out = new Set()) {
+  if (!node || typeof node !== "object") return out;
+  if (Array.isArray(node)) {
+    for (const item of node) collectModelStrings(item, out);
+    return out;
   }
-  if (Array.isArray(node.models)) {
-    for (const entry of node.models) {
-      const found = findFirstModelString(entry);
-      if (found) return found;
+  if (typeof node.model === "string") {
+    out.add(node.model);
+  }
+  for (const val of Object.values(node)) {
+    if (val && typeof val === "object") {
+      collectModelStrings(val, out);
     }
   }
-  return null;
+  return out;
 }
 
-function extractModelRef(itemJson, entryPath) {
-  if (typeof itemJson?.model?.model === "string") {
-    return itemJson.model.model;
+function stripLightEmission(buf) {
+  const parsed = JSON.parse(buf.toString("utf8"));
+  let changed = false;
+  if (Array.isArray(parsed.elements)) {
+    for (const el of parsed.elements) {
+      if (el && Object.prototype.hasOwnProperty.call(el, "light_emission")) {
+        delete el.light_emission;
+        changed = true;
+      }
+    }
   }
-  // BetterModel 3.9.0 player_limb definitions wrap composite models inside condition nodes.
+  return changed ? Buffer.from(JSON.stringify(parsed), "utf8") : buf;
+}
+
+// BetterModel rotation-mode: LEGACY splits bones whose cubes have distinct display.fixed.rotation
+// angles into composite item definitions. Allowlist only known upstream flat-leaf composites so
+// every sub-model (including walker_head's ±12.5° mandibles) keeps an exact legacy CMD entry while
+// unexpected composites still fail closed.
+const LEGACY_SPLIT_COMPOSITES = new Set([
+  "assets/theback_models/items/model/walker_head.json"
+]);
+
+function extractLegacyModelRefs(itemJson, entryPath) {
+  if (typeof itemJson?.model?.model === "string") {
+    return [{ key: null, model: itemJson.model.model, compositeParent: null }];
+  }
+  // BetterModel 3.9.0 player_limb definitions are multi-hundred-model composite/condition trees
+  // that cannot be represented faithfully as a single legacy custom_model_data override.
   if (/^assets\/[^/]+\/items\/player_limb\//.test(entryPath)) {
-    const found = findFirstModelString(itemJson?.model);
-    if (found) return found;
-    // Armor-overlay-only composite entry with no direct base model string
-    return null;
+    const refs = collectModelStrings(itemJson?.model);
+    if (refs.size === 1) {
+      return [{ key: null, model: [...refs][0], compositeParent: null }];
+    }
+    return [];
   }
   if (Array.isArray(itemJson?.model?.models)) {
     if (itemJson.model.models.length > 1) {
+      if (LEGACY_SPLIT_COMPOSITES.has(entryPath)) {
+        const parentKey = entryPath
+          .replace(/^assets\/theback_models\/items\//, "")
+          .replace(/\.json$/, "");
+        return itemJson.model.models.map((child, idx) => {
+          if (typeof child?.model !== "string") {
+            throw new Error(
+              `Expected flat model leaf at index ${idx} in allowlisted composite ${entryPath}`
+            );
+          }
+          const subKey = child.model.replace(/^theback_models:/, "");
+          return { key: subKey, model: child.model, compositeParent: parentKey };
+        });
+      }
       throw new Error(
         `Unsupported composite BetterModel item definition with multiple models: ${entryPath}`
       );
     }
     if (itemJson.model.models.length === 1) {
       const only = itemJson.model.models[0];
-      if (typeof only?.model === "string") return only.model;
+      if (typeof only?.model === "string") {
+        return [{ key: null, model: only.model, compositeParent: null }];
+      }
     }
   }
   // Fallback: assets/<ns>/items/<subpath>.json -> <ns>:<subpath>
   const match = entryPath.match(/^assets\/([^/]+)\/items\/(.+)\.json$/);
   if (match) {
-    return `${match[1]}:${match[2]}`;
+    return [{ key: null, model: `${match[1]}:${match[2]}`, compositeParent: null }];
   }
   throw new Error(`Cannot determine model reference from item definition: ${entryPath}`);
 }
@@ -160,25 +201,43 @@ export async function buildBetterModelLegacy({
 
   const overrides = [];
   const cmdMap = {};
+  let skippedPlayerLimbCount = 0;
+  let splitCompositeCount = 0;
   for (const entryPath of itemPaths) {
     const itemDef = JSON.parse(entries.get(entryPath).toString("utf8"));
-    const modelRef = extractModelRef(itemDef, entryPath);
-    if (modelRef === null) {
+    const refs = extractLegacyModelRefs(itemDef, entryPath);
+    if (refs.length === 0) {
+      if (/^assets\/[^/]+\/items\/player_limb\//.test(entryPath)) {
+        skippedPlayerLimbCount++;
+      }
       continue;
     }
-    const cmd = BASE_CMD + overrides.length;
-    overrides.push({
-      predicate: { custom_model_data: cmd },
-      model: modelRef
-    });
-    const relKey = entryPath
+    if (refs.length > 1) {
+      splitCompositeCount++;
+    }
+    const defaultRelKey = entryPath
       .replace(/^assets\/theback_models\/items\//, "")
       .replace(/\.json$/, "");
-    cmdMap[relKey] = {
-      custom_model_data: cmd,
-      model: modelRef,
-      source: entryPath
-    };
+    for (const ref of refs) {
+      const cmd = BASE_CMD + overrides.length;
+      overrides.push({
+        predicate: { custom_model_data: cmd },
+        model: ref.model
+      });
+      const relKey = ref.key ?? defaultRelKey;
+      if (Object.prototype.hasOwnProperty.call(cmdMap, relKey)) {
+        throw new Error(`Duplicate legacy CMD map key '${relKey}' from ${entryPath}`);
+      }
+      const mapEntry = {
+        custom_model_data: cmd,
+        model: ref.model,
+        source: entryPath
+      };
+      if (ref.compositeParent) {
+        mapEntry.compositeParent = ref.compositeParent;
+      }
+      cmdMap[relKey] = mapEntry;
+    }
   }
 
   // Sort overrides strictly ascending by custom_model_data
@@ -234,7 +293,12 @@ export async function buildBetterModelLegacy({
     zip.append(cmdMapJson, { name: "models-cmd-map.json" });
 
     for (const entryPath of copiedPaths) {
-      zip.append(entries.get(entryPath), { name: entryPath });
+      let data = entries.get(entryPath);
+      // MC 1.21.0-1.21.1 (pack_format 34) does not support element.light_emission (added in 1.21.2 / format 42)
+      if (/^assets\/theback_models\/models\/.+\.json$/.test(entryPath)) {
+        data = stripLightEmission(data);
+      }
+      zip.append(data, { name: entryPath });
     }
     zip.finalize();
   });
@@ -248,6 +312,8 @@ export async function buildBetterModelLegacy({
     inputZip,
     outputZip,
     overrideCount: overrides.length,
+    skippedPlayerLimbCount,
+    splitCompositeCount,
     copiedAssetCount: copiedPaths.length,
     cmdMap
   };
@@ -277,6 +343,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const result = await buildBetterModelLegacy(opts);
   console.log(
     `Built legacy overlay ${result.outputZip}: ${result.overrideCount} overrides (CMD ${BASE_CMD}..${BASE_CMD + Math.max(0, result.overrideCount - 1)}), ` +
+      `${result.splitCompositeCount} allowlisted composite(s) split, ` +
+      `${result.skippedPlayerLimbCount} unrepresentable player_limb composites skipped, ` +
       `${result.copiedAssetCount} copied model/texture assets.`
   );
 }

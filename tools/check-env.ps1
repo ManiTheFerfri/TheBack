@@ -1,6 +1,6 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
-$PSNativeCommandUseErrorActionPreference = $true
+$PSNativeCommandUseErrorActionPreference = $false
 
 $javaLines = @(& java -version 2>&1)
 $javaExit = $LASTEXITCODE
@@ -11,7 +11,11 @@ $nodeVer = (& node -v)
 if ($LASTEXITCODE -ne 0 -or $nodeVer -notmatch '^v24\.') { throw "Expected Node v24.x (exit=$LASTEXITCODE), got: $nodeVer" }
 
 $glslang = Join-Path $PSScriptRoot "..\.tools\glslangValidator.exe"
-if (-not (Test-Path -PathType Leaf $glslang)) { throw "Missing $glslang" }
+if (-not (Test-Path -PathType Leaf $glslang)) {
+    $cmd = Get-Command glslangValidator -CommandType Application -ErrorAction SilentlyContinue
+    if ($null -eq $cmd) { throw "Missing $glslang (and glslangValidator not found on PATH)" }
+    $glslang = $cmd.Source
+}
 $glslLines = & $glslang --version 2>&1
 $glslExit = $LASTEXITCODE
 $glslVer = "$($glslLines | Select-Object -First 1)".Trim()

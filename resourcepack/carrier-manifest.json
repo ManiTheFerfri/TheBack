@@ -823,7 +823,8 @@
           "legacyCmd": 1206,
           "mcEntity": 0,
           "yRot": 0,
-          "xRot": 0
+          "xRot": 0,
+          "lightLeaseLevel": 10
         }
       ],
       "voxelShape": "non-opaque ceiling light (light lease override)"
@@ -1704,7 +1705,8 @@
           "legacyCmd": 1215,
           "mcEntity": 0,
           "yRot": 270,
-          "xRot": 180
+          "xRot": 180,
+          "lightLeaseLevel": 9
         },
         {
           "stateId": 85,
@@ -1720,7 +1722,8 @@
           "legacyCmd": 1215,
           "mcEntity": 0,
           "yRot": 180,
-          "xRot": 180
+          "xRot": 180,
+          "lightLeaseLevel": 9
         },
         {
           "stateId": 86,
@@ -1736,7 +1739,8 @@
           "legacyCmd": 1215,
           "mcEntity": 0,
           "yRot": 0,
-          "xRot": 180
+          "xRot": 180,
+          "lightLeaseLevel": 9
         },
         {
           "stateId": 87,
@@ -1752,7 +1756,8 @@
           "legacyCmd": 1215,
           "mcEntity": 0,
           "yRot": 90,
-          "xRot": 180
+          "xRot": 180,
+          "lightLeaseLevel": 9
         },
         {
           "stateId": 88,
@@ -1768,7 +1773,8 @@
           "legacyCmd": 1215,
           "mcEntity": 0,
           "yRot": 90,
-          "xRot": 0
+          "xRot": 0,
+          "lightLeaseLevel": 9
         },
         {
           "stateId": 89,
@@ -1784,7 +1790,8 @@
           "legacyCmd": 1215,
           "mcEntity": 0,
           "yRot": 0,
-          "xRot": 0
+          "xRot": 0,
+          "lightLeaseLevel": 9
         },
         {
           "stateId": 90,
@@ -1800,7 +1807,8 @@
           "legacyCmd": 1215,
           "mcEntity": 0,
           "yRot": 180,
-          "xRot": 0
+          "xRot": 0,
+          "lightLeaseLevel": 9
         },
         {
           "stateId": 91,
@@ -1816,7 +1824,8 @@
           "legacyCmd": 1215,
           "mcEntity": 0,
           "yRot": 270,
-          "xRot": 0
+          "xRot": 0,
+          "lightLeaseLevel": 9
         },
         {
           "stateId": 92,
@@ -1832,7 +1841,8 @@
           "legacyCmd": 1215,
           "mcEntity": 0,
           "yRot": 90,
-          "xRot": 90
+          "xRot": 90,
+          "lightLeaseLevel": 9
         },
         {
           "stateId": 93,
@@ -1848,7 +1858,8 @@
           "legacyCmd": 1215,
           "mcEntity": 0,
           "yRot": 0,
-          "xRot": 90
+          "xRot": 90,
+          "lightLeaseLevel": 9
         },
         {
           "stateId": 94,
@@ -1864,7 +1875,8 @@
           "legacyCmd": 1215,
           "mcEntity": 0,
           "yRot": 180,
-          "xRot": 90
+          "xRot": 90,
+          "lightLeaseLevel": 9
         },
         {
           "stateId": 95,
@@ -1880,7 +1892,8 @@
           "legacyCmd": 1215,
           "mcEntity": 0,
           "yRot": 270,
-          "xRot": 90
+          "xRot": 90,
+          "lightLeaseLevel": 9
         },
         {
           "stateId": 96,
@@ -1896,7 +1909,8 @@
           "legacyCmd": 1214,
           "mcEntity": 0,
           "yRot": 270,
-          "xRot": 180
+          "xRot": 180,
+          "lightLeaseLevel": 8
         },
         {
           "stateId": 97,
@@ -1912,7 +1926,8 @@
           "legacyCmd": 1214,
           "mcEntity": 0,
           "yRot": 180,
-          "xRot": 180
+          "xRot": 180,
+          "lightLeaseLevel": 8
         },
         {
           "stateId": 98,
@@ -1928,7 +1943,8 @@
           "legacyCmd": 1214,
           "mcEntity": 0,
           "yRot": 0,
-          "xRot": 180
+          "xRot": 180,
+          "lightLeaseLevel": 8
         },
         {
           "stateId": 99,
@@ -1944,7 +1960,8 @@
           "legacyCmd": 1214,
           "mcEntity": 0,
           "yRot": 90,
-          "xRot": 180
+          "xRot": 180,
+          "lightLeaseLevel": 8
         },
         {
           "stateId": 100,
@@ -1960,7 +1977,8 @@
           "legacyCmd": 1214,
           "mcEntity": 0,
           "yRot": 90,
-          "xRot": 0
+          "xRot": 0,
+          "lightLeaseLevel": 7
         },
         {
           "stateId": 101,
@@ -1976,7 +1994,8 @@
           "legacyCmd": 1214,
           "mcEntity": 0,
           "yRot": 0,
-          "xRot": 0
+          "xRot": 0,
+          "lightLeaseLevel": 7
         },
         {
           "stateId": 102,
@@ -1992,7 +2011,8 @@
           "legacyCmd": 1214,
           "mcEntity": 0,
           "yRot": 180,
-          "xRot": 0
+          "xRot": 0,
+          "lightLeaseLevel": 7
         },
         {
           "stateId": 103,
@@ -2008,7 +2028,8 @@
           "legacyCmd": 1214,
           "mcEntity": 0,
           "yRot": 270,
-          "xRot": 0
+          "xRot": 0,
+          "lightLeaseLevel": 7
         },
         {
           "stateId": 104,
@@ -2024,7 +2045,8 @@
           "legacyCmd": 1214,
           "mcEntity": 0,
           "yRot": 90,
-          "xRot": 90
+          "xRot": 90,
+          "lightLeaseLevel": 3
         },
         {
           "stateId": 105,
@@ -2040,7 +2062,8 @@
           "legacyCmd": 1214,
           "mcEntity": 0,
           "yRot": 0,
-          "xRot": 90
+          "xRot": 90,
+          "lightLeaseLevel": 5
         },
         {
           "stateId": 106,
@@ -2056,7 +2079,8 @@
           "legacyCmd": 1214,
           "mcEntity": 0,
           "yRot": 180,
-          "xRot": 90
+          "xRot": 90,
+          "lightLeaseLevel": 6
         },
         {
           "stateId": 107,
@@ -2072,7 +2096,8 @@
           "legacyCmd": 1214,
           "mcEntity": 0,
           "yRot": 270,
-          "xRot": 90
+          "xRot": 90,
+          "lightLeaseLevel": 4
         }
       ],
       "shaderNote": "lens_boost (_s.b=253/255, matId=19)",
@@ -3372,7 +3397,7 @@
           "when": {},
           "carrierBlock": "minecraft:tinted_glass",
           "carrierProps": {},
-          "model": "theback:block/fluorescent_light",
+          "model": "theback:block/pool_sky",
           "itemModel": null,
           "legacyCmd": null,
           "mcEntity": 15,

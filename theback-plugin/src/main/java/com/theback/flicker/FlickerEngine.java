@@ -704,7 +704,7 @@ public final class FlickerEngine implements Listener {
                 adapter.setDisplayModelState(rec.worldKey, rec.x, rec.y, rec.z, targetStateId);
             }
         }
-        int desiredLease = isRed ? rec.litLeaseLevel : FixtureIndex.EMERGENCY_WHITE_LEASE_LEVEL;
+        int desiredLease = isRed ? rec.litLeaseLevel : rec.unlitLeaseLevel;
         if (!rec.initialized || desiredLease != rec.lastAppliedLeaseLevel) {
             updateLease(rec, desiredLease);
         }

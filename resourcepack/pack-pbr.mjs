@@ -405,11 +405,33 @@ export function packPbr({
       let maxH = 0;
 
       for (let i = 0; i < width * height * 4; i += 4) {
-        const nx = normalPng.data[i];
-        const ny = flipGreen ? 255 - normalPng.data[i + 1] : normalPng.data[i + 1];
         const heightVal = Math.max(1, heightPng.data[i]);
         if (heightVal < minH) minH = heightVal;
         if (heightVal > maxH) maxH = heightVal;
+
+        let nx;
+        let ny;
+        if (colorPng.data[i + 3] === 0) {
+          // Neutral normal on transparent texels (e.g. chain_fence holes) to prevent dark (-1,-1) edge bleed
+          nx = 128;
+          ny = 128;
+        } else {
+          const rawNx = normalPng.data[i];
+          const rawNy = flipGreen ? 255 - normalPng.data[i + 1] : normalPng.data[i + 1];
+          const rawNz = normalPng.data[i + 2];
+          const fx = (rawNx - 127.5) / 127.5;
+          const fy = (rawNy - 127.5) / 127.5;
+          const fz = (rawNz - 127.5) / 127.5;
+          const len = Math.hypot(fx, fy, fz);
+          if (len > 1e-4 && len < 0.98) {
+            // LabPBR 1.3 discards _n.b and reconstructs Z=sqrt(1-x^2-y^2), so unit-renormalize short vectors (e.g. pavement)
+            nx = Math.max(0, Math.min(255, Math.round((fx / len) * 127.5 + 127.5)));
+            ny = Math.max(0, Math.min(255, Math.round((fy / len) * 127.5 + 127.5)));
+          } else {
+            nx = rawNx;
+            ny = rawNy;
+          }
+        }
 
         outN[i] = nx;
         outN[i + 1] = ny;

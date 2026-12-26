@@ -50,6 +50,7 @@ node --test models/test/*.test.mjs
 
 echo "==> [5/12] models/export-bettermodel-pack"
 "$REPO_ROOT/models/export-bettermodel-pack.sh"
+node --test models/test/post-export/*.test.mjs
 
 echo "==> [6/12] BetterModel legacy overlay ($BM_LEGACY_MODE)"
 if [[ "$BM_LEGACY_MODE" == "GENERATED_LEGACY_OVERLAY" ]]; then

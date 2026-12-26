@@ -3,7 +3,7 @@
     "format_version": "4.10",
     "model_format": "free",
     "box_uv": false,
-    "theback_notes": "52-bone Walker IK rig. Even legs (leg2/4/6) [0,-90,0], odd legs (leg1/3/5) [0,90,0] mirror_uv=true with exact bone-vs-cube pivot offsets (Blockbench native coords). eyes bone uses walker.png UVs with fullbright Brightness(15,15)."
+    "theback_notes": "52-bone Walker IK rig. ±90° leg rotations baked into axis-aligned [0,0,0] cubes (mirror_uv=true preserved on odd legs) for universal MC 1.21.0–26.x compatibility. eyes bone uses walker.png UVs with fullbright Brightness(15,15)."
   },
   "name": "walker",
   "model_identifier": "walker",
@@ -23,21 +23,21 @@
   "elements": [
     {
       "name": "segment1_leg6",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        0,
+        -0.5,
         5.5,
-        3.5
+        4
       ],
       "to": [
-        12,
+        2.5,
         8.5,
-        6.5
+        16
       ],
       "autouv": 0,
       "color": 0,
@@ -49,15 +49,20 @@
       ],
       "rotation": [
         0,
-        -90,
-        0
-      ],
-      "uv_offset": [
         0,
-        102
+        0
       ],
       "faces": {
         "north": {
+          "uv": [
+            15,
+            105,
+            18,
+            108
+          ],
+          "texture": 0
+        },
+        "east": {
           "uv": [
             3,
             105,
@@ -66,7 +71,7 @@
           ],
           "texture": 0
         },
-        "east": {
+        "south": {
           "uv": [
             0,
             105,
@@ -75,20 +80,11 @@
           ],
           "texture": 0
         },
-        "south": {
+        "west": {
           "uv": [
             18,
             105,
             30,
-            108
-          ],
-          "texture": 0
-        },
-        "west": {
-          "uv": [
-            15,
-            105,
-            18,
             108
           ],
           "texture": 0
@@ -100,7 +96,8 @@
             3,
             102
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         },
         "down": {
           "uv": [
@@ -109,7 +106,8 @@
             15,
             105
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         }
       },
       "type": "cube",
@@ -117,21 +115,21 @@
     },
     {
       "name": "segment2_leg6",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        10,
+        9,
         5,
-        3
+        4
       ],
       "to": [
-        32,
+        13,
         9,
-        7
+        26
       ],
       "autouv": 0,
       "color": 0,
@@ -143,15 +141,20 @@
       ],
       "rotation": [
         0,
-        -90,
+        0,
         0
-      ],
-      "uv_offset": [
-        78,
-        44
       ],
       "faces": {
         "north": {
+          "uv": [
+            104,
+            48,
+            108,
+            52
+          ],
+          "texture": 0
+        },
+        "east": {
           "uv": [
             82,
             48,
@@ -160,7 +163,7 @@
           ],
           "texture": 0
         },
-        "east": {
+        "south": {
           "uv": [
             78,
             48,
@@ -169,20 +172,11 @@
           ],
           "texture": 0
         },
-        "south": {
+        "west": {
           "uv": [
             108,
             48,
             130,
-            52
-          ],
-          "texture": 0
-        },
-        "west": {
-          "uv": [
-            104,
-            48,
-            108,
             52
           ],
           "texture": 0
@@ -194,7 +188,8 @@
             82,
             44
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         },
         "down": {
           "uv": [
@@ -203,7 +198,8 @@
             104,
             48
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         }
       },
       "type": "cube",
@@ -211,21 +207,21 @@
     },
     {
       "name": "segment3_leg6",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        29,
+        27.5,
         6.25,
-        2.5
+        4
       ],
       "to": [
-        63,
+        32.5,
         11.25,
-        7.5
+        38
       ],
       "autouv": 0,
       "color": 0,
@@ -237,15 +233,20 @@
       ],
       "rotation": [
         0,
-        -90,
-        0
-      ],
-      "uv_offset": [
         0,
-        32
+        0
       ],
       "faces": {
         "north": {
+          "uv": [
+            39,
+            37,
+            44,
+            42
+          ],
+          "texture": 0
+        },
+        "east": {
           "uv": [
             5,
             37,
@@ -254,7 +255,7 @@
           ],
           "texture": 0
         },
-        "east": {
+        "south": {
           "uv": [
             0,
             37,
@@ -263,20 +264,11 @@
           ],
           "texture": 0
         },
-        "south": {
+        "west": {
           "uv": [
             44,
             37,
             78,
-            42
-          ],
-          "texture": 0
-        },
-        "west": {
-          "uv": [
-            39,
-            37,
-            44,
             42
           ],
           "texture": 0
@@ -288,7 +280,8 @@
             5,
             32
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         },
         "down": {
           "uv": [
@@ -297,7 +290,8 @@
             39,
             37
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         }
       },
       "type": "cube",
@@ -305,21 +299,21 @@
     },
     {
       "name": "segment4_leg6",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        62,
+        61,
         6.75,
-        3
+        4
       ],
       "to": [
-        97,
+        65,
         10.75,
-        7
+        39
       ],
       "autouv": 0,
       "color": 0,
@@ -331,15 +325,20 @@
       ],
       "rotation": [
         0,
-        -90,
-        0
-      ],
-      "uv_offset": [
         0,
-        52
+        0
       ],
       "faces": {
         "north": {
+          "uv": [
+            39,
+            56,
+            43,
+            60
+          ],
+          "texture": 0
+        },
+        "east": {
           "uv": [
             4,
             56,
@@ -348,7 +347,7 @@
           ],
           "texture": 0
         },
-        "east": {
+        "south": {
           "uv": [
             0,
             56,
@@ -357,20 +356,11 @@
           ],
           "texture": 0
         },
-        "south": {
+        "west": {
           "uv": [
             43,
             56,
             78,
-            60
-          ],
-          "texture": 0
-        },
-        "west": {
-          "uv": [
-            39,
-            56,
-            43,
             60
           ],
           "texture": 0
@@ -382,7 +372,8 @@
             4,
             52
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         },
         "down": {
           "uv": [
@@ -391,7 +382,8 @@
             39,
             56
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         }
       },
       "type": "cube",
@@ -399,21 +391,21 @@
     },
     {
       "name": "segment5_leg6",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        96,
+        95.5,
         7.25,
-        3.5
+        4
       ],
       "to": [
-        128,
+        98.5,
         10.25,
-        6.5
+        36
       ],
       "autouv": 0,
       "color": 0,
@@ -425,15 +417,20 @@
       ],
       "rotation": [
         0,
-        -90,
-        0
-      ],
-      "uv_offset": [
         0,
-        78
+        0
       ],
       "faces": {
         "north": {
+          "uv": [
+            35,
+            81,
+            38,
+            84
+          ],
+          "texture": 0
+        },
+        "east": {
           "uv": [
             3,
             81,
@@ -442,7 +439,7 @@
           ],
           "texture": 0
         },
-        "east": {
+        "south": {
           "uv": [
             0,
             81,
@@ -451,20 +448,11 @@
           ],
           "texture": 0
         },
-        "south": {
+        "west": {
           "uv": [
             38,
             81,
             70,
-            84
-          ],
-          "texture": 0
-        },
-        "west": {
-          "uv": [
-            35,
-            81,
-            38,
             84
           ],
           "texture": 0
@@ -476,7 +464,8 @@
             3,
             78
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         },
         "down": {
           "uv": [
@@ -485,7 +474,8 @@
             35,
             81
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         }
       },
       "type": "cube",
@@ -493,7 +483,7 @@
     },
     {
       "name": "segment6_leg6",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
@@ -505,9 +495,9 @@
         4
       ],
       "to": [
-        164,
+        129,
         9.75,
-        6
+        41
       ],
       "autouv": 0,
       "color": 0,
@@ -519,15 +509,20 @@
       ],
       "rotation": [
         0,
-        -90,
+        0,
         0
-      ],
-      "uv_offset": [
-        70,
-        10
       ],
       "faces": {
         "north": {
+          "uv": [
+            109,
+            12,
+            111,
+            14
+          ],
+          "texture": 0
+        },
+        "east": {
           "uv": [
             72,
             12,
@@ -536,7 +531,7 @@
           ],
           "texture": 0
         },
-        "east": {
+        "south": {
           "uv": [
             70,
             12,
@@ -545,20 +540,11 @@
           ],
           "texture": 0
         },
-        "south": {
+        "west": {
           "uv": [
             111,
             12,
             148,
-            14
-          ],
-          "texture": 0
-        },
-        "west": {
-          "uv": [
-            109,
-            12,
-            111,
             14
           ],
           "texture": 0
@@ -570,7 +556,8 @@
             72,
             10
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         },
         "down": {
           "uv": [
@@ -579,7 +566,8 @@
             109,
             12
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         }
       },
       "type": "cube",
@@ -587,21 +575,21 @@
     },
     {
       "name": "segment1_leg5",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -12,
+        -2.5,
         5.5,
-        3.5
+        4
       ],
       "to": [
-        0,
+        0.5,
         8.5,
-        6.5
+        16
       ],
       "autouv": 0,
       "color": 0,
@@ -613,25 +601,12 @@
       ],
       "rotation": [
         0,
-        90,
-        0
-      ],
-      "uv_offset": [
         0,
-        102
+        0
       ],
       "mirror_uv": true,
       "faces": {
         "north": {
-          "uv": [
-            15,
-            105,
-            3,
-            108
-          ],
-          "texture": 0
-        },
-        "east": {
           "uv": [
             18,
             105,
@@ -640,7 +615,7 @@
           ],
           "texture": 0
         },
-        "south": {
+        "east": {
           "uv": [
             30,
             105,
@@ -649,11 +624,20 @@
           ],
           "texture": 0
         },
-        "west": {
+        "south": {
           "uv": [
             3,
             105,
             0,
+            108
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            15,
+            105,
+            3,
             108
           ],
           "texture": 0
@@ -665,7 +649,8 @@
             15,
             102
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         },
         "down": {
           "uv": [
@@ -674,7 +659,8 @@
             27,
             105
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         }
       },
       "type": "cube",
@@ -682,21 +668,21 @@
     },
     {
       "name": "segment2_leg5",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -32,
+        -13,
         5,
-        3
+        4
       ],
       "to": [
-        -10,
+        -9,
         9,
-        7
+        26
       ],
       "autouv": 0,
       "color": 0,
@@ -708,25 +694,12 @@
       ],
       "rotation": [
         0,
-        90,
+        0,
         0
-      ],
-      "uv_offset": [
-        78,
-        44
       ],
       "mirror_uv": true,
       "faces": {
         "north": {
-          "uv": [
-            104,
-            48,
-            82,
-            52
-          ],
-          "texture": 0
-        },
-        "east": {
           "uv": [
             108,
             48,
@@ -735,7 +708,7 @@
           ],
           "texture": 0
         },
-        "south": {
+        "east": {
           "uv": [
             130,
             48,
@@ -744,11 +717,20 @@
           ],
           "texture": 0
         },
-        "west": {
+        "south": {
           "uv": [
             82,
             48,
             78,
+            52
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            104,
+            48,
+            82,
             52
           ],
           "texture": 0
@@ -760,7 +742,8 @@
             104,
             44
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         },
         "down": {
           "uv": [
@@ -769,7 +752,8 @@
             126,
             48
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         }
       },
       "type": "cube",
@@ -777,21 +761,21 @@
     },
     {
       "name": "segment3_leg5",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -63,
+        -32.5,
         6.25,
-        2.5
+        4
       ],
       "to": [
-        -29,
+        -27.5,
         11.25,
-        7.5
+        38
       ],
       "autouv": 0,
       "color": 0,
@@ -803,25 +787,12 @@
       ],
       "rotation": [
         0,
-        90,
-        0
-      ],
-      "uv_offset": [
         0,
-        32
+        0
       ],
       "mirror_uv": true,
       "faces": {
         "north": {
-          "uv": [
-            39,
-            37,
-            5,
-            42
-          ],
-          "texture": 0
-        },
-        "east": {
           "uv": [
             44,
             37,
@@ -830,7 +801,7 @@
           ],
           "texture": 0
         },
-        "south": {
+        "east": {
           "uv": [
             78,
             37,
@@ -839,11 +810,20 @@
           ],
           "texture": 0
         },
-        "west": {
+        "south": {
           "uv": [
             5,
             37,
             0,
+            42
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            39,
+            37,
+            5,
             42
           ],
           "texture": 0
@@ -855,7 +835,8 @@
             39,
             32
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         },
         "down": {
           "uv": [
@@ -864,7 +845,8 @@
             73,
             37
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         }
       },
       "type": "cube",
@@ -872,21 +854,21 @@
     },
     {
       "name": "segment4_leg5",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -97,
+        -65,
         6.75,
-        3
+        4
       ],
       "to": [
-        -62,
+        -61,
         10.75,
-        7
+        39
       ],
       "autouv": 0,
       "color": 0,
@@ -898,25 +880,12 @@
       ],
       "rotation": [
         0,
-        90,
-        0
-      ],
-      "uv_offset": [
         0,
-        52
+        0
       ],
       "mirror_uv": true,
       "faces": {
         "north": {
-          "uv": [
-            39,
-            56,
-            4,
-            60
-          ],
-          "texture": 0
-        },
-        "east": {
           "uv": [
             43,
             56,
@@ -925,7 +894,7 @@
           ],
           "texture": 0
         },
-        "south": {
+        "east": {
           "uv": [
             78,
             56,
@@ -934,11 +903,20 @@
           ],
           "texture": 0
         },
-        "west": {
+        "south": {
           "uv": [
             4,
             56,
             0,
+            60
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            39,
+            56,
+            4,
             60
           ],
           "texture": 0
@@ -950,7 +928,8 @@
             39,
             52
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         },
         "down": {
           "uv": [
@@ -959,7 +938,8 @@
             74,
             56
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         }
       },
       "type": "cube",
@@ -967,21 +947,21 @@
     },
     {
       "name": "segment5_leg5",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -128,
+        -98.5,
         7.25,
-        3.5
+        4
       ],
       "to": [
-        -96,
+        -95.5,
         10.25,
-        6.5
+        36
       ],
       "autouv": 0,
       "color": 0,
@@ -993,25 +973,12 @@
       ],
       "rotation": [
         0,
-        90,
-        0
-      ],
-      "uv_offset": [
         0,
-        78
+        0
       ],
       "mirror_uv": true,
       "faces": {
         "north": {
-          "uv": [
-            35,
-            81,
-            3,
-            84
-          ],
-          "texture": 0
-        },
-        "east": {
           "uv": [
             38,
             81,
@@ -1020,7 +987,7 @@
           ],
           "texture": 0
         },
-        "south": {
+        "east": {
           "uv": [
             70,
             81,
@@ -1029,11 +996,20 @@
           ],
           "texture": 0
         },
-        "west": {
+        "south": {
           "uv": [
             3,
             81,
             0,
+            84
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            35,
+            81,
+            3,
             84
           ],
           "texture": 0
@@ -1045,7 +1021,8 @@
             35,
             78
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         },
         "down": {
           "uv": [
@@ -1054,7 +1031,8 @@
             67,
             81
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         }
       },
       "type": "cube",
@@ -1062,21 +1040,21 @@
     },
     {
       "name": "segment6_leg5",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -164,
+        -129,
         7.75,
         4
       ],
       "to": [
         -127,
         9.75,
-        6
+        41
       ],
       "autouv": 0,
       "color": 0,
@@ -1088,25 +1066,12 @@
       ],
       "rotation": [
         0,
-        90,
+        0,
         0
-      ],
-      "uv_offset": [
-        70,
-        10
       ],
       "mirror_uv": true,
       "faces": {
         "north": {
-          "uv": [
-            109,
-            12,
-            72,
-            14
-          ],
-          "texture": 0
-        },
-        "east": {
           "uv": [
             111,
             12,
@@ -1115,7 +1080,7 @@
           ],
           "texture": 0
         },
-        "south": {
+        "east": {
           "uv": [
             148,
             12,
@@ -1124,11 +1089,20 @@
           ],
           "texture": 0
         },
-        "west": {
+        "south": {
           "uv": [
             72,
             12,
             70,
+            14
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            109,
+            12,
+            72,
             14
           ],
           "texture": 0
@@ -1140,7 +1114,8 @@
             109,
             10
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         },
         "down": {
           "uv": [
@@ -1149,7 +1124,8 @@
             146,
             12
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         }
       },
       "type": "cube",
@@ -1157,21 +1133,21 @@
     },
     {
       "name": "segment1_leg4",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        0,
+        -0.5,
         5.5,
-        -1.5
+        -1
       ],
       "to": [
-        12,
+        2.5,
         8.5,
-        1.5
+        11
       ],
       "autouv": 0,
       "color": 0,
@@ -1183,15 +1159,20 @@
       ],
       "rotation": [
         0,
-        -90,
-        0
-      ],
-      "uv_offset": [
         0,
-        102
+        0
       ],
       "faces": {
         "north": {
+          "uv": [
+            15,
+            105,
+            18,
+            108
+          ],
+          "texture": 0
+        },
+        "east": {
           "uv": [
             3,
             105,
@@ -1200,7 +1181,7 @@
           ],
           "texture": 0
         },
-        "east": {
+        "south": {
           "uv": [
             0,
             105,
@@ -1209,20 +1190,11 @@
           ],
           "texture": 0
         },
-        "south": {
+        "west": {
           "uv": [
             18,
             105,
             30,
-            108
-          ],
-          "texture": 0
-        },
-        "west": {
-          "uv": [
-            15,
-            105,
-            18,
             108
           ],
           "texture": 0
@@ -1234,7 +1206,8 @@
             3,
             102
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         },
         "down": {
           "uv": [
@@ -1243,7 +1216,8 @@
             15,
             105
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         }
       },
       "type": "cube",
@@ -1251,21 +1225,21 @@
     },
     {
       "name": "segment2_leg4",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        10,
+        9,
         5,
-        -2
+        -1
       ],
       "to": [
-        32,
+        13,
         9,
-        2
+        21
       ],
       "autouv": 0,
       "color": 0,
@@ -1277,15 +1251,20 @@
       ],
       "rotation": [
         0,
-        -90,
+        0,
         0
-      ],
-      "uv_offset": [
-        78,
-        44
       ],
       "faces": {
         "north": {
+          "uv": [
+            104,
+            48,
+            108,
+            52
+          ],
+          "texture": 0
+        },
+        "east": {
           "uv": [
             82,
             48,
@@ -1294,7 +1273,7 @@
           ],
           "texture": 0
         },
-        "east": {
+        "south": {
           "uv": [
             78,
             48,
@@ -1303,20 +1282,11 @@
           ],
           "texture": 0
         },
-        "south": {
+        "west": {
           "uv": [
             108,
             48,
             130,
-            52
-          ],
-          "texture": 0
-        },
-        "west": {
-          "uv": [
-            104,
-            48,
-            108,
             52
           ],
           "texture": 0
@@ -1328,7 +1298,8 @@
             82,
             44
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         },
         "down": {
           "uv": [
@@ -1337,7 +1308,8 @@
             104,
             48
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         }
       },
       "type": "cube",
@@ -1345,21 +1317,21 @@
     },
     {
       "name": "segment3_leg4",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        29,
+        27.5,
         6.25,
-        -2.5
+        -1
       ],
       "to": [
-        63,
+        32.5,
         11.25,
-        2.5
+        33
       ],
       "autouv": 0,
       "color": 0,
@@ -1371,15 +1343,20 @@
       ],
       "rotation": [
         0,
-        -90,
-        0
-      ],
-      "uv_offset": [
         0,
-        32
+        0
       ],
       "faces": {
         "north": {
+          "uv": [
+            39,
+            37,
+            44,
+            42
+          ],
+          "texture": 0
+        },
+        "east": {
           "uv": [
             5,
             37,
@@ -1388,7 +1365,7 @@
           ],
           "texture": 0
         },
-        "east": {
+        "south": {
           "uv": [
             0,
             37,
@@ -1397,20 +1374,11 @@
           ],
           "texture": 0
         },
-        "south": {
+        "west": {
           "uv": [
             44,
             37,
             78,
-            42
-          ],
-          "texture": 0
-        },
-        "west": {
-          "uv": [
-            39,
-            37,
-            44,
             42
           ],
           "texture": 0
@@ -1422,7 +1390,8 @@
             5,
             32
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         },
         "down": {
           "uv": [
@@ -1431,7 +1400,8 @@
             39,
             37
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         }
       },
       "type": "cube",
@@ -1439,21 +1409,21 @@
     },
     {
       "name": "segment4_leg4",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        62,
+        61,
         6.75,
-        -2
+        -1
       ],
       "to": [
-        97,
+        65,
         10.75,
-        2
+        34
       ],
       "autouv": 0,
       "color": 0,
@@ -1465,15 +1435,20 @@
       ],
       "rotation": [
         0,
-        -90,
-        0
-      ],
-      "uv_offset": [
         0,
-        52
+        0
       ],
       "faces": {
         "north": {
+          "uv": [
+            39,
+            56,
+            43,
+            60
+          ],
+          "texture": 0
+        },
+        "east": {
           "uv": [
             4,
             56,
@@ -1482,7 +1457,7 @@
           ],
           "texture": 0
         },
-        "east": {
+        "south": {
           "uv": [
             0,
             56,
@@ -1491,20 +1466,11 @@
           ],
           "texture": 0
         },
-        "south": {
+        "west": {
           "uv": [
             43,
             56,
             78,
-            60
-          ],
-          "texture": 0
-        },
-        "west": {
-          "uv": [
-            39,
-            56,
-            43,
             60
           ],
           "texture": 0
@@ -1516,7 +1482,8 @@
             4,
             52
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         },
         "down": {
           "uv": [
@@ -1525,7 +1492,8 @@
             39,
             56
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         }
       },
       "type": "cube",
@@ -1533,21 +1501,21 @@
     },
     {
       "name": "segment5_leg4",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        96,
+        95.5,
         7.25,
-        -1.5
+        -1
       ],
       "to": [
-        128,
+        98.5,
         10.25,
-        1.5
+        31
       ],
       "autouv": 0,
       "color": 0,
@@ -1559,15 +1527,20 @@
       ],
       "rotation": [
         0,
-        -90,
-        0
-      ],
-      "uv_offset": [
         0,
-        78
+        0
       ],
       "faces": {
         "north": {
+          "uv": [
+            35,
+            81,
+            38,
+            84
+          ],
+          "texture": 0
+        },
+        "east": {
           "uv": [
             3,
             81,
@@ -1576,7 +1549,7 @@
           ],
           "texture": 0
         },
-        "east": {
+        "south": {
           "uv": [
             0,
             81,
@@ -1585,20 +1558,11 @@
           ],
           "texture": 0
         },
-        "south": {
+        "west": {
           "uv": [
             38,
             81,
             70,
-            84
-          ],
-          "texture": 0
-        },
-        "west": {
-          "uv": [
-            35,
-            81,
-            38,
             84
           ],
           "texture": 0
@@ -1610,7 +1574,8 @@
             3,
             78
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         },
         "down": {
           "uv": [
@@ -1619,7 +1584,8 @@
             35,
             81
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         }
       },
       "type": "cube",
@@ -1627,7 +1593,7 @@
     },
     {
       "name": "segment6_leg4",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
@@ -1639,9 +1605,9 @@
         -1
       ],
       "to": [
-        164,
+        129,
         9.75,
-        1
+        36
       ],
       "autouv": 0,
       "color": 0,
@@ -1653,15 +1619,20 @@
       ],
       "rotation": [
         0,
-        -90,
+        0,
         0
-      ],
-      "uv_offset": [
-        70,
-        10
       ],
       "faces": {
         "north": {
+          "uv": [
+            109,
+            12,
+            111,
+            14
+          ],
+          "texture": 0
+        },
+        "east": {
           "uv": [
             72,
             12,
@@ -1670,7 +1641,7 @@
           ],
           "texture": 0
         },
-        "east": {
+        "south": {
           "uv": [
             70,
             12,
@@ -1679,20 +1650,11 @@
           ],
           "texture": 0
         },
-        "south": {
+        "west": {
           "uv": [
             111,
             12,
             148,
-            14
-          ],
-          "texture": 0
-        },
-        "west": {
-          "uv": [
-            109,
-            12,
-            111,
             14
           ],
           "texture": 0
@@ -1704,7 +1666,8 @@
             72,
             10
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         },
         "down": {
           "uv": [
@@ -1713,7 +1676,8 @@
             109,
             12
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         }
       },
       "type": "cube",
@@ -1721,21 +1685,21 @@
     },
     {
       "name": "segment1_leg3",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -12,
+        -2.5,
         5.5,
-        -1.5
+        -1
       ],
       "to": [
-        0,
+        0.5,
         8.5,
-        1.5
+        11
       ],
       "autouv": 0,
       "color": 0,
@@ -1747,25 +1711,12 @@
       ],
       "rotation": [
         0,
-        90,
-        0
-      ],
-      "uv_offset": [
         0,
-        102
+        0
       ],
       "mirror_uv": true,
       "faces": {
         "north": {
-          "uv": [
-            15,
-            105,
-            3,
-            108
-          ],
-          "texture": 0
-        },
-        "east": {
           "uv": [
             18,
             105,
@@ -1774,7 +1725,7 @@
           ],
           "texture": 0
         },
-        "south": {
+        "east": {
           "uv": [
             30,
             105,
@@ -1783,11 +1734,20 @@
           ],
           "texture": 0
         },
-        "west": {
+        "south": {
           "uv": [
             3,
             105,
             0,
+            108
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            15,
+            105,
+            3,
             108
           ],
           "texture": 0
@@ -1799,7 +1759,8 @@
             15,
             102
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         },
         "down": {
           "uv": [
@@ -1808,7 +1769,8 @@
             27,
             105
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         }
       },
       "type": "cube",
@@ -1816,21 +1778,21 @@
     },
     {
       "name": "segment2_leg3",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -32,
+        -13,
         5,
-        -2
+        -1
       ],
       "to": [
-        -10,
+        -9,
         9,
-        2
+        21
       ],
       "autouv": 0,
       "color": 0,
@@ -1842,25 +1804,12 @@
       ],
       "rotation": [
         0,
-        90,
+        0,
         0
-      ],
-      "uv_offset": [
-        78,
-        44
       ],
       "mirror_uv": true,
       "faces": {
         "north": {
-          "uv": [
-            104,
-            48,
-            82,
-            52
-          ],
-          "texture": 0
-        },
-        "east": {
           "uv": [
             108,
             48,
@@ -1869,7 +1818,7 @@
           ],
           "texture": 0
         },
-        "south": {
+        "east": {
           "uv": [
             130,
             48,
@@ -1878,11 +1827,20 @@
           ],
           "texture": 0
         },
-        "west": {
+        "south": {
           "uv": [
             82,
             48,
             78,
+            52
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            104,
+            48,
+            82,
             52
           ],
           "texture": 0
@@ -1894,7 +1852,8 @@
             104,
             44
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         },
         "down": {
           "uv": [
@@ -1903,7 +1862,8 @@
             126,
             48
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         }
       },
       "type": "cube",
@@ -1911,21 +1871,21 @@
     },
     {
       "name": "segment3_leg3",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -63,
+        -32.5,
         6.25,
-        -2.5
+        -1
       ],
       "to": [
-        -29,
+        -27.5,
         11.25,
-        2.5
+        33
       ],
       "autouv": 0,
       "color": 0,
@@ -1937,25 +1897,12 @@
       ],
       "rotation": [
         0,
-        90,
-        0
-      ],
-      "uv_offset": [
         0,
-        32
+        0
       ],
       "mirror_uv": true,
       "faces": {
         "north": {
-          "uv": [
-            39,
-            37,
-            5,
-            42
-          ],
-          "texture": 0
-        },
-        "east": {
           "uv": [
             44,
             37,
@@ -1964,7 +1911,7 @@
           ],
           "texture": 0
         },
-        "south": {
+        "east": {
           "uv": [
             78,
             37,
@@ -1973,11 +1920,20 @@
           ],
           "texture": 0
         },
-        "west": {
+        "south": {
           "uv": [
             5,
             37,
             0,
+            42
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            39,
+            37,
+            5,
             42
           ],
           "texture": 0
@@ -1989,7 +1945,8 @@
             39,
             32
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         },
         "down": {
           "uv": [
@@ -1998,7 +1955,8 @@
             73,
             37
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         }
       },
       "type": "cube",
@@ -2006,21 +1964,21 @@
     },
     {
       "name": "segment4_leg3",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -97,
+        -65,
         6.75,
-        -2
+        -1
       ],
       "to": [
-        -62,
+        -61,
         10.75,
-        2
+        34
       ],
       "autouv": 0,
       "color": 0,
@@ -2032,25 +1990,12 @@
       ],
       "rotation": [
         0,
-        90,
-        0
-      ],
-      "uv_offset": [
         0,
-        52
+        0
       ],
       "mirror_uv": true,
       "faces": {
         "north": {
-          "uv": [
-            39,
-            56,
-            4,
-            60
-          ],
-          "texture": 0
-        },
-        "east": {
           "uv": [
             43,
             56,
@@ -2059,7 +2004,7 @@
           ],
           "texture": 0
         },
-        "south": {
+        "east": {
           "uv": [
             78,
             56,
@@ -2068,11 +2013,20 @@
           ],
           "texture": 0
         },
-        "west": {
+        "south": {
           "uv": [
             4,
             56,
             0,
+            60
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            39,
+            56,
+            4,
             60
           ],
           "texture": 0
@@ -2084,7 +2038,8 @@
             39,
             52
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         },
         "down": {
           "uv": [
@@ -2093,7 +2048,8 @@
             74,
             56
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         }
       },
       "type": "cube",
@@ -2101,21 +2057,21 @@
     },
     {
       "name": "segment5_leg3",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -128,
+        -98.5,
         7.25,
-        -1.5
+        -1
       ],
       "to": [
-        -96,
+        -95.5,
         10.25,
-        1.5
+        31
       ],
       "autouv": 0,
       "color": 0,
@@ -2127,25 +2083,12 @@
       ],
       "rotation": [
         0,
-        90,
-        0
-      ],
-      "uv_offset": [
         0,
-        78
+        0
       ],
       "mirror_uv": true,
       "faces": {
         "north": {
-          "uv": [
-            35,
-            81,
-            3,
-            84
-          ],
-          "texture": 0
-        },
-        "east": {
           "uv": [
             38,
             81,
@@ -2154,7 +2097,7 @@
           ],
           "texture": 0
         },
-        "south": {
+        "east": {
           "uv": [
             70,
             81,
@@ -2163,11 +2106,20 @@
           ],
           "texture": 0
         },
-        "west": {
+        "south": {
           "uv": [
             3,
             81,
             0,
+            84
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            35,
+            81,
+            3,
             84
           ],
           "texture": 0
@@ -2179,7 +2131,8 @@
             35,
             78
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         },
         "down": {
           "uv": [
@@ -2188,7 +2141,8 @@
             67,
             81
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         }
       },
       "type": "cube",
@@ -2196,21 +2150,21 @@
     },
     {
       "name": "segment6_leg3",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -164,
+        -129,
         7.75,
         -1
       ],
       "to": [
         -127,
         9.75,
-        1
+        36
       ],
       "autouv": 0,
       "color": 0,
@@ -2222,25 +2176,12 @@
       ],
       "rotation": [
         0,
-        90,
+        0,
         0
-      ],
-      "uv_offset": [
-        70,
-        10
       ],
       "mirror_uv": true,
       "faces": {
         "north": {
-          "uv": [
-            109,
-            12,
-            72,
-            14
-          ],
-          "texture": 0
-        },
-        "east": {
           "uv": [
             111,
             12,
@@ -2249,7 +2190,7 @@
           ],
           "texture": 0
         },
-        "south": {
+        "east": {
           "uv": [
             148,
             12,
@@ -2258,11 +2199,20 @@
           ],
           "texture": 0
         },
-        "west": {
+        "south": {
           "uv": [
             72,
             12,
             70,
+            14
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            109,
+            12,
+            72,
             14
           ],
           "texture": 0
@@ -2274,7 +2224,8 @@
             109,
             10
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         },
         "down": {
           "uv": [
@@ -2283,7 +2234,8 @@
             146,
             12
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         }
       },
       "type": "cube",
@@ -2291,21 +2243,21 @@
     },
     {
       "name": "segment1_leg2",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        0,
+        -0.5,
         5.5,
-        -4.5
+        -4
       ],
       "to": [
-        12,
+        2.5,
         8.5,
-        -1.5
+        8
       ],
       "autouv": 0,
       "color": 0,
@@ -2317,15 +2269,20 @@
       ],
       "rotation": [
         0,
-        -90,
-        0
-      ],
-      "uv_offset": [
         0,
-        108
+        0
       ],
       "faces": {
         "north": {
+          "uv": [
+            15,
+            111,
+            18,
+            114
+          ],
+          "texture": 0
+        },
+        "east": {
           "uv": [
             3,
             111,
@@ -2334,7 +2291,7 @@
           ],
           "texture": 0
         },
-        "east": {
+        "south": {
           "uv": [
             0,
             111,
@@ -2343,20 +2300,11 @@
           ],
           "texture": 0
         },
-        "south": {
+        "west": {
           "uv": [
             18,
             111,
             30,
-            114
-          ],
-          "texture": 0
-        },
-        "west": {
-          "uv": [
-            15,
-            111,
-            18,
             114
           ],
           "texture": 0
@@ -2368,7 +2316,8 @@
             3,
             108
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         },
         "down": {
           "uv": [
@@ -2377,7 +2326,8 @@
             15,
             111
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         }
       },
       "type": "cube",
@@ -2385,21 +2335,21 @@
     },
     {
       "name": "segment2_leg2",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        10,
+        9,
         5,
-        -5
+        -4
       ],
       "to": [
-        26,
+        13,
         9,
-        -1
+        12
       ],
       "autouv": 0,
       "color": 0,
@@ -2411,15 +2361,20 @@
       ],
       "rotation": [
         0,
-        -90,
+        0,
         0
-      ],
-      "uv_offset": [
-        78,
-        60
       ],
       "faces": {
         "north": {
+          "uv": [
+            98,
+            64,
+            102,
+            68
+          ],
+          "texture": 0
+        },
+        "east": {
           "uv": [
             82,
             64,
@@ -2428,7 +2383,7 @@
           ],
           "texture": 0
         },
-        "east": {
+        "south": {
           "uv": [
             78,
             64,
@@ -2437,20 +2392,11 @@
           ],
           "texture": 0
         },
-        "south": {
+        "west": {
           "uv": [
             102,
             64,
             118,
-            68
-          ],
-          "texture": 0
-        },
-        "west": {
-          "uv": [
-            98,
-            64,
-            102,
             68
           ],
           "texture": 0
@@ -2462,7 +2408,8 @@
             82,
             60
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         },
         "down": {
           "uv": [
@@ -2471,7 +2418,8 @@
             98,
             64
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         }
       },
       "type": "cube",
@@ -2479,21 +2427,21 @@
     },
     {
       "name": "segment3_leg2",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        26,
+        24.5,
         4.5,
-        -5.5
+        -4
       ],
       "to": [
-        58,
+        29.5,
         9.5,
-        -0.5
+        28
       ],
       "autouv": 0,
       "color": 0,
@@ -2505,15 +2453,20 @@
       ],
       "rotation": [
         0,
-        -90,
-        0
-      ],
-      "uv_offset": [
         0,
-        68
+        0
       ],
       "faces": {
         "north": {
+          "uv": [
+            37,
+            73,
+            42,
+            78
+          ],
+          "texture": 0
+        },
+        "east": {
           "uv": [
             5,
             73,
@@ -2522,7 +2475,7 @@
           ],
           "texture": 0
         },
-        "east": {
+        "south": {
           "uv": [
             0,
             73,
@@ -2531,20 +2484,11 @@
           ],
           "texture": 0
         },
-        "south": {
+        "west": {
           "uv": [
             42,
             73,
             74,
-            78
-          ],
-          "texture": 0
-        },
-        "west": {
-          "uv": [
-            37,
-            73,
-            42,
             78
           ],
           "texture": 0
@@ -2556,7 +2500,8 @@
             5,
             68
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         },
         "down": {
           "uv": [
@@ -2565,7 +2510,8 @@
             37,
             73
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         }
       },
       "type": "cube",
@@ -2573,21 +2519,21 @@
     },
     {
       "name": "segment4_leg2",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        56,
+        55,
         5,
-        -5
+        -4
       ],
       "to": [
-        88,
+        59,
         9,
-        -1
+        28
       ],
       "autouv": 0,
       "color": 0,
@@ -2599,15 +2545,20 @@
       ],
       "rotation": [
         0,
-        -90,
+        0,
         0
-      ],
-      "uv_offset": [
-        70,
-        18
       ],
       "faces": {
         "north": {
+          "uv": [
+            106,
+            22,
+            110,
+            26
+          ],
+          "texture": 0
+        },
+        "east": {
           "uv": [
             74,
             22,
@@ -2616,7 +2567,7 @@
           ],
           "texture": 0
         },
-        "east": {
+        "south": {
           "uv": [
             70,
             22,
@@ -2625,20 +2576,11 @@
           ],
           "texture": 0
         },
-        "south": {
+        "west": {
           "uv": [
             110,
             22,
             142,
-            26
-          ],
-          "texture": 0
-        },
-        "west": {
-          "uv": [
-            106,
-            22,
-            110,
             26
           ],
           "texture": 0
@@ -2650,7 +2592,8 @@
             74,
             18
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         },
         "down": {
           "uv": [
@@ -2659,7 +2602,8 @@
             106,
             22
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         }
       },
       "type": "cube",
@@ -2667,21 +2611,21 @@
     },
     {
       "name": "segment5_leg2",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        87,
+        86.5,
         5.5,
-        -4.5
+        -4
       ],
       "to": [
-        119,
+        89.5,
         8.5,
-        -1.5
+        28
       ],
       "autouv": 0,
       "color": 0,
@@ -2693,15 +2637,20 @@
       ],
       "rotation": [
         0,
-        -90,
+        0,
         0
-      ],
-      "uv_offset": [
-        70,
-        26
       ],
       "faces": {
         "north": {
+          "uv": [
+            105,
+            29,
+            108,
+            32
+          ],
+          "texture": 0
+        },
+        "east": {
           "uv": [
             73,
             29,
@@ -2710,7 +2659,7 @@
           ],
           "texture": 0
         },
-        "east": {
+        "south": {
           "uv": [
             70,
             29,
@@ -2719,20 +2668,11 @@
           ],
           "texture": 0
         },
-        "south": {
+        "west": {
           "uv": [
             108,
             29,
             140,
-            32
-          ],
-          "texture": 0
-        },
-        "west": {
-          "uv": [
-            105,
-            29,
-            108,
             32
           ],
           "texture": 0
@@ -2744,7 +2684,8 @@
             73,
             26
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         },
         "down": {
           "uv": [
@@ -2753,7 +2694,8 @@
             105,
             29
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         }
       },
       "type": "cube",
@@ -2761,21 +2703,21 @@
     },
     {
       "name": "segment1_leg1",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -12,
+        -2.5,
         5.5,
-        -4.5
+        -4
       ],
       "to": [
-        0,
+        0.5,
         8.5,
-        -1.5
+        8
       ],
       "autouv": 0,
       "color": 0,
@@ -2787,25 +2729,12 @@
       ],
       "rotation": [
         0,
-        90,
-        0
-      ],
-      "uv_offset": [
         0,
-        108
+        0
       ],
       "mirror_uv": true,
       "faces": {
         "north": {
-          "uv": [
-            15,
-            111,
-            3,
-            114
-          ],
-          "texture": 0
-        },
-        "east": {
           "uv": [
             18,
             111,
@@ -2814,7 +2743,7 @@
           ],
           "texture": 0
         },
-        "south": {
+        "east": {
           "uv": [
             30,
             111,
@@ -2823,11 +2752,20 @@
           ],
           "texture": 0
         },
-        "west": {
+        "south": {
           "uv": [
             3,
             111,
             0,
+            114
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            15,
+            111,
+            3,
             114
           ],
           "texture": 0
@@ -2839,7 +2777,8 @@
             15,
             108
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         },
         "down": {
           "uv": [
@@ -2848,7 +2787,8 @@
             27,
             111
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         }
       },
       "type": "cube",
@@ -2856,21 +2796,21 @@
     },
     {
       "name": "segment2_leg1",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -26,
+        -13,
         5,
-        -5
+        -4
       ],
       "to": [
-        -10,
+        -9,
         9,
-        -1
+        12
       ],
       "autouv": 0,
       "color": 0,
@@ -2882,25 +2822,12 @@
       ],
       "rotation": [
         0,
-        90,
+        0,
         0
-      ],
-      "uv_offset": [
-        78,
-        60
       ],
       "mirror_uv": true,
       "faces": {
         "north": {
-          "uv": [
-            98,
-            64,
-            82,
-            68
-          ],
-          "texture": 0
-        },
-        "east": {
           "uv": [
             102,
             64,
@@ -2909,7 +2836,7 @@
           ],
           "texture": 0
         },
-        "south": {
+        "east": {
           "uv": [
             118,
             64,
@@ -2918,11 +2845,20 @@
           ],
           "texture": 0
         },
-        "west": {
+        "south": {
           "uv": [
             82,
             64,
             78,
+            68
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            98,
+            64,
+            82,
             68
           ],
           "texture": 0
@@ -2934,7 +2870,8 @@
             98,
             60
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         },
         "down": {
           "uv": [
@@ -2943,7 +2880,8 @@
             114,
             64
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         }
       },
       "type": "cube",
@@ -2951,21 +2889,21 @@
     },
     {
       "name": "segment3_leg1",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -58,
+        -29.5,
         4.5,
-        -5.5
+        -4
       ],
       "to": [
-        -26,
+        -24.5,
         9.5,
-        -0.5
+        28
       ],
       "autouv": 0,
       "color": 0,
@@ -2977,25 +2915,12 @@
       ],
       "rotation": [
         0,
-        90,
-        0
-      ],
-      "uv_offset": [
         0,
-        68
+        0
       ],
       "mirror_uv": true,
       "faces": {
         "north": {
-          "uv": [
-            37,
-            73,
-            5,
-            78
-          ],
-          "texture": 0
-        },
-        "east": {
           "uv": [
             42,
             73,
@@ -3004,7 +2929,7 @@
           ],
           "texture": 0
         },
-        "south": {
+        "east": {
           "uv": [
             74,
             73,
@@ -3013,11 +2938,20 @@
           ],
           "texture": 0
         },
-        "west": {
+        "south": {
           "uv": [
             5,
             73,
             0,
+            78
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            37,
+            73,
+            5,
             78
           ],
           "texture": 0
@@ -3029,7 +2963,8 @@
             37,
             68
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         },
         "down": {
           "uv": [
@@ -3038,7 +2973,8 @@
             69,
             73
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         }
       },
       "type": "cube",
@@ -3046,21 +2982,21 @@
     },
     {
       "name": "segment4_leg1",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -88,
+        -59,
         5,
-        -5
+        -4
       ],
       "to": [
-        -56,
+        -55,
         9,
-        -1
+        28
       ],
       "autouv": 0,
       "color": 0,
@@ -3072,25 +3008,12 @@
       ],
       "rotation": [
         0,
-        90,
+        0,
         0
-      ],
-      "uv_offset": [
-        70,
-        18
       ],
       "mirror_uv": true,
       "faces": {
         "north": {
-          "uv": [
-            106,
-            22,
-            74,
-            26
-          ],
-          "texture": 0
-        },
-        "east": {
           "uv": [
             110,
             22,
@@ -3099,7 +3022,7 @@
           ],
           "texture": 0
         },
-        "south": {
+        "east": {
           "uv": [
             142,
             22,
@@ -3108,11 +3031,20 @@
           ],
           "texture": 0
         },
-        "west": {
+        "south": {
           "uv": [
             74,
             22,
             70,
+            26
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            106,
+            22,
+            74,
             26
           ],
           "texture": 0
@@ -3124,7 +3056,8 @@
             106,
             18
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         },
         "down": {
           "uv": [
@@ -3133,7 +3066,8 @@
             138,
             22
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         }
       },
       "type": "cube",
@@ -3141,21 +3075,21 @@
     },
     {
       "name": "segment5_leg1",
-      "box_uv": true,
+      "box_uv": false,
       "rescale": false,
       "locked": false,
       "light_emission": 0,
       "render_order": "default",
       "allow_mirror_modeling": true,
       "from": [
-        -119,
+        -89.5,
         5.5,
-        -4.5
+        -4
       ],
       "to": [
-        -87,
+        -86.5,
         8.5,
-        -1.5
+        28
       ],
       "autouv": 0,
       "color": 0,
@@ -3167,25 +3101,12 @@
       ],
       "rotation": [
         0,
-        90,
+        0,
         0
-      ],
-      "uv_offset": [
-        70,
-        26
       ],
       "mirror_uv": true,
       "faces": {
         "north": {
-          "uv": [
-            105,
-            29,
-            73,
-            32
-          ],
-          "texture": 0
-        },
-        "east": {
           "uv": [
             108,
             29,
@@ -3194,7 +3115,7 @@
           ],
           "texture": 0
         },
-        "south": {
+        "east": {
           "uv": [
             140,
             29,
@@ -3203,11 +3124,20 @@
           ],
           "texture": 0
         },
-        "west": {
+        "south": {
           "uv": [
             73,
             29,
             70,
+            32
+          ],
+          "texture": 0
+        },
+        "west": {
+          "uv": [
+            105,
+            29,
+            73,
             32
           ],
           "texture": 0
@@ -3219,7 +3149,8 @@
             105,
             26
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 270
         },
         "down": {
           "uv": [
@@ -3228,7 +3159,8 @@
             137,
             29
           ],
-          "texture": 0
+          "texture": 0,
+          "rotation": 90
         }
       },
       "type": "cube",

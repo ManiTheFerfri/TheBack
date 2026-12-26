@@ -448,3 +448,31 @@ test("12. docs/carrier-fidelity.md is generated and lists all 74 blocks", () => 
     assert.ok(md.includes(`\`${id}\``), `carrier-fidelity.md missing ${id}`);
   }
 });
+
+test("13. all D_LIGHT_DISP states emit lightLeaseLevel and pool_sky uses theback:block/pool_sky", () => {
+  const m = loadManifest();
+  assert.equal(m.blocks["spb-revamped:ceiling_light"].states[0].lightLeaseLevel, 10);
+
+  const expectedWall = { east: 3, west: 4, north: 5, south: 6 };
+  const em = m.blocks["spb-revamped:emergency_light"];
+  assert.equal(em.states.length, 24);
+  for (const st of em.states) {
+    if (st.when.red_light === "false") {
+      assert.equal(st.lightLeaseLevel, 9, `white emergency_light lease mismatch: ${JSON.stringify(st.when)}`);
+    } else if (st.when.face === "wall") {
+      assert.equal(
+        st.lightLeaseLevel,
+        expectedWall[st.when.facing],
+        `red wall emergency_light lease mismatch: ${JSON.stringify(st.when)}`
+      );
+    } else if (st.when.face === "floor") {
+      assert.equal(st.lightLeaseLevel, 7);
+    } else if (st.when.face === "ceiling") {
+      assert.equal(st.lightLeaseLevel, 8);
+    } else {
+      assert.fail(`Unexpected emergency_light state: ${JSON.stringify(st.when)}`);
+    }
+  }
+
+  assert.equal(m.blocks["spb-revamped:pool_sky"].states[0].model, "theback:block/pool_sky");
+});
