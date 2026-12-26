@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.logging.Logger;
 
 /**
@@ -39,6 +40,7 @@ public final class MultiPackDeliveryListener implements Listener {
 
     private final Logger logger;
     private volatile TheBackConfig.ResourcePackConfig config;
+    private volatile BiConsumer<UUID, Boolean> offerPolicyListener;
 
     public MultiPackDeliveryListener(Plugin plugin, TheBackConfig.ResourcePackConfig initialConfig) {
         this(Objects.requireNonNull(plugin, "plugin").getLogger(), initialConfig);
@@ -63,6 +65,10 @@ public final class MultiPackDeliveryListener implements Listener {
 
     public TheBackConfig.ResourcePackConfig getConfig() {
         return this.config;
+    }
+
+    public void setOfferPolicyListener(BiConsumer<UUID, Boolean> listener) {
+        this.offerPolicyListener = listener;
     }
 
     /**
@@ -114,6 +120,10 @@ public final class MultiPackDeliveryListener implements Listener {
         }
         if (infos.isEmpty()) {
             return;
+        }
+        BiConsumer<UUID, Boolean> listener = this.offerPolicyListener;
+        if (listener != null) {
+            listener.accept(player.getUniqueId(), cfg.requirePack());
         }
         player.sendResourcePacks(ResourcePackRequest.resourcePackRequest()
                 .packs(infos)

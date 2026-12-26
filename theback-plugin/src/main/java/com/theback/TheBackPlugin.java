@@ -15,6 +15,7 @@ import com.theback.command.LevelCommand;
 import com.theback.command.SkinwalkerCommand;
 import com.theback.command.SpbCommand;
 import com.theback.compat.MultiPackDeliveryListener;
+import com.theback.compat.ResourcePackStatusListener;
 import com.theback.compat.svc.SvcBootstrap;
 import com.theback.compat.svc.SvcBridge;
 import com.theback.config.TheBackConfig;
@@ -104,6 +105,7 @@ public final class TheBackPlugin extends JavaPlugin {
     private NarrowPoleCollisionListener narrowPoleCollisionListener;
     private WorldDayShaderChannel worldDayShaderChannel;
     private MultiPackDeliveryListener multiPackDeliveryListener;
+    private ResourcePackStatusListener resourcePackStatusListener;
     private SessionStore sessionStore;
     private SessionLifecycleManager sessionLifecycleManager;
     private FlashlightManager flashlightManager;
@@ -214,6 +216,11 @@ public final class TheBackPlugin extends JavaPlugin {
                 this,
                 config.resourcePack()
         );
+        this.resourcePackStatusListener = new ResourcePackStatusListener(
+                this,
+                config.resourcePack()
+        );
+        this.multiPackDeliveryListener.setOfferPolicyListener(this.resourcePackStatusListener::recordOfferPolicy);
         Path sessionsDir = getDataFolder().toPath().resolve("sessions");
         this.sessionStore = new SessionStore(sessionsDir, getLogger());
         Path playerdataDir = getServer().getWorldContainer().toPath().resolve(levelName).resolve("playerdata");
@@ -450,6 +457,7 @@ public final class TheBackPlugin extends JavaPlugin {
         pm.registerEvents(narrowPoleCollisionListener, this);
         pm.registerEvents(worldDayShaderChannel, this);
         pm.registerEvents(multiPackDeliveryListener, this);
+        pm.registerEvents(resourcePackStatusListener, this);
         pm.registerEvents(sessionLifecycleManager, this);
         pm.registerEvents(cutsceneManager, this);
         pm.registerEvents(flashlightManager, this);
@@ -666,6 +674,7 @@ public final class TheBackPlugin extends JavaPlugin {
         noteBlockCarrierGuard.setEnabled(activeConfig.overworld().noteBlockCarrierGuard());
         levelManager.applyConfig(activeConfig);
         multiPackDeliveryListener.applyConfig(activeConfig.resourcePack());
+        resourcePackStatusListener.applyConfig(activeConfig.resourcePack());
         if (worldDayShaderChannel != null) {
             worldDayShaderChannel.setCrossVersionMode(activeConfig.shader().worldDayCrossVersion());
         }
