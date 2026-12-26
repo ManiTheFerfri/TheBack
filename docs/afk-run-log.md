@@ -504,9 +504,19 @@
   - `MacroCellCache.java`: exposed `cleanUp()` for deterministic Caffeine eviction tests.
   - `ProtocolPackSelectorTest.java`: protocol routing (`767/768`, `769/772`, `773..776`), BetterModel-Legacy fallback, SHA-1 fail-closed validation, 5×5 failure status matrix + duplicate-kick guard.
   - `MultiPlayerLoadTest.java`: 20 concurrent moving flashlights × 100 ticks (`< 2.0 ms`, `0` leaked leases), 2,000 L0 + 2,000 L1 simultaneous flicker/blackout (`< 5.0 ms` with intermediate tick 1/2 assertions), 8-thread 1,000-chunk exploration bound `<= 32` + canonical block equality after eviction reload, and 10-player `party-mode` single-claim.
-  - `ConfigReloadAndRestartTest.java`: mid-session restart (`5 ACTIVE`, `2 ENTERING_FALL`, `1 escaping` once) and hot-reloadable vs boot-only `/spb reload` warnings.
+  - `ConfigReloadAndRestartTest.java`: mid-session restart (`5 ACTIVE`, `2 ENTERING_FALL`, and `1 ACTIVE` player that escapes post-restart, restoring once) and hot-reloadable vs boot-only `/spb reload` warnings.
   - `docs/cross-version-qa.md`: honest `PENDING_HUMAN_VISUAL_QA` ledger covering `1.21.1`, `1.21.4`, `1.21.11`, `26.x`, pack-decline/bad-hash UX, and Overworld cleanliness `(a)/(b)/(c)`.
 - **Verification Gate:** `.\gradlew.bat test shadowJar verifyJarBudget --offline --no-daemon` (`303/303` JUnit across `32` suites, `0` skipped/failures/errors, jar `2,433,429 B (2.321 MB < 5 MB)`, `caffeineEntries=711`, `jomlEntries=0`), `PARITY_GATE_PASS: 120/120 Fabric reference + 120/120 deterministic golden matched 100%`.
+
+### PR #12 CodeRabbit Review Fixes (`6512276058`)
+- **Review:** `0 BLOCKER, 0 MAJOR, 2 Minor` inline + `2 Minor` additional + `1 Trivial` arch note (`7m41s`).
+- **Fixes Applied:**
+  - `5058730265` + Additional #1 (`ResourcePackStatusListener.java`): Added `StatusOutcome.KICK_CANCELLED` and `Predicate<String>` kick callback clearing `kickedPlayers` in `finally` if cancelled/thrown; guarded `onResourcePackStatus` with `if (!player.isOnline()) return;`; added `PlayerJoinEvent` (`EventPriority.LOWEST`) calling `clearPlayer(...)`.
+  - Arch Note (`ResourcePackStatusListener.java`, `MultiPackDeliveryListener.java`, `TheBackPlugin.java`): Added `offeredRequirePack` + `recordOfferPolicy(playerId, required)` wired via `MultiPackDeliveryListener.setOfferPolicyListener(...)` so status handling enforces the policy of the offer actually sent even across `/spb reload`.
+  - `5058730271` (`MultiPlayerLoadTest.java:410-411`): Replaced `assertNotNull(macro.getBlock(...))` with `assertTrue(macro.isInBounds(...))`.
+  - Additional #2 (`docs/afk-run-log.md`): Clarified that the 8th player in `ConfigReloadAndRestartTest` is `ACTIVE` before restart and escapes post-restart.
+  - Regression tests added in `ProtocolPackSelectorTest.java` (`cancelledOrThrowingKickRemovesMarkerAndAllowsRetry`, `recordedOfferPolicyOverridesReloadedConfigUntilCleared`).
+- **Post-fix Verification Gate:** `.\gradlew.bat test shadowJar verifyJarBudget --offline --no-daemon` (`305/305` JUnit across `32` suites, `0` skipped/failures/errors, jar `2,434,650 B (2.322 MB < 5 MB)`), `PARITY_GATE_PASS: 120/120 + 120/120`.
 
 ---
 

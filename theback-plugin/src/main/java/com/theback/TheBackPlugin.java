@@ -220,6 +220,7 @@ public final class TheBackPlugin extends JavaPlugin {
                 this,
                 config.resourcePack()
         );
+        this.multiPackDeliveryListener.setOfferPolicyListener(this.resourcePackStatusListener::recordOfferPolicy);
         Path sessionsDir = getDataFolder().toPath().resolve("sessions");
         this.sessionStore = new SessionStore(sessionsDir, getLogger());
         Path playerdataDir = getServer().getWorldContainer().toPath().resolve(levelName).resolve("playerdata");

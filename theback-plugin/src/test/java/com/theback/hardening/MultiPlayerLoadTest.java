@@ -404,11 +404,11 @@ class MultiPlayerLoadTest {
                     int mx = Level0Synthesizer.chunkToMacro(cx);
                     int mz = Level0Synthesizer.chunkToMacro(cz);
                     VirtualStructureWorld macro = cache.get(Level0Synthesizer.LEVEL_ID, mx, mz);
-                    // Read a sample of chunk blocks to confirm slice coordinates stay within bounds.
+                    // Confirm sampled chunk slice corner coordinates stay within macro-cell bounds.
                     int wx = cx << 4;
                     int wz = cz << 4;
-                    assertNotNull(macro.getBlock(wx, 24, wz));
-                    assertNotNull(macro.getBlock(wx + 15, 25, wz + 15));
+                    assertTrue(macro.isInBounds(wx, 24, wz));
+                    assertTrue(macro.isInBounds(wx + 15, 25, wz + 15));
                     visitedChunks.add(FixtureIndex.packChunkKey(cx, cz));
                 }));
             }

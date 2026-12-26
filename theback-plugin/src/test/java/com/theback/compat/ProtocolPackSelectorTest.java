@@ -12,6 +12,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
@@ -185,7 +187,7 @@ class ProtocolPackSelectorTest {
             List<String> kicks = new ArrayList<>();
             List<String> warnings = new ArrayList<>();
 
-            StatusOutcome outcome = listener.handleStatus(playerId, packId, failureStatus, kicks::add, warnings::add);
+            StatusOutcome outcome = listener.handleStatus(playerId, packId, failureStatus, (Predicate<String>) kicks::add, warnings::add);
 
             assertEquals(StatusOutcome.KICKED, outcome);
             assertEquals(1, kicks.size());
@@ -226,7 +228,7 @@ class ProtocolPackSelectorTest {
             List<String> kicks = new ArrayList<>();
             List<String> warnings = new ArrayList<>();
 
-            StatusOutcome outcome = listener.handleStatus(playerId, packId, failureStatus, kicks::add, warnings::add);
+            StatusOutcome outcome = listener.handleStatus(playerId, packId, failureStatus, (Predicate<String>) kicks::add, warnings::add);
 
             assertEquals(StatusOutcome.WARNED, outcome);
             assertTrue(kicks.isEmpty());
@@ -259,10 +261,10 @@ class ProtocolPackSelectorTest {
         List<String> warnings = new ArrayList<>();
 
         StatusOutcome first = listener.handleStatus(
-                playerId, MultiPackDeliveryListener.UUID_CORE_V1_21_9_PLUS, Status.FAILED_DOWNLOAD, kicks::add, warnings::add
+                playerId, MultiPackDeliveryListener.UUID_CORE_V1_21_9_PLUS, Status.FAILED_DOWNLOAD, (Predicate<String>) kicks::add, warnings::add
         );
         StatusOutcome second = listener.handleStatus(
-                playerId, MultiPackDeliveryListener.UUID_BETTERMODEL, Status.DECLINED, kicks::add, warnings::add
+                playerId, MultiPackDeliveryListener.UUID_BETTERMODEL, Status.DECLINED, (Predicate<String>) kicks::add, warnings::add
         );
 
         assertEquals(StatusOutcome.KICKED, first);
@@ -277,7 +279,7 @@ class ProtocolPackSelectorTest {
         assertTrue(listener.statusesFor(playerId).isEmpty());
 
         StatusOutcome afterClear = listener.handleStatus(
-                playerId, MultiPackDeliveryListener.UUID_CORE_V1_21_9_PLUS, Status.INVALID_URL, kicks::add, warnings::add
+                playerId, MultiPackDeliveryListener.UUID_CORE_V1_21_9_PLUS, Status.INVALID_URL, (Consumer<String>) kicks::add, warnings::add
         );
         assertEquals(StatusOutcome.KICKED, afterClear);
         assertEquals(2, kicks.size());
@@ -300,7 +302,7 @@ class ProtocolPackSelectorTest {
 
         assertEquals(
                 StatusOutcome.IGNORED_UNKNOWN_PACK,
-                listener.handleStatus(playerId, unrelatedPackId, Status.DECLINED, kicks::add, warnings::add)
+                listener.handleStatus(playerId, unrelatedPackId, Status.DECLINED, (Predicate<String>) kicks::add, warnings::add)
         );
         assertEquals(0, listener.trackedPlayerCount());
         assertTrue(kicks.isEmpty());
@@ -308,15 +310,15 @@ class ProtocolPackSelectorTest {
 
         assertEquals(
                 StatusOutcome.RECORDED,
-                listener.handleStatus(playerId, MultiPackDeliveryListener.UUID_CORE_V1_21_9_PLUS, Status.SUCCESSFULLY_LOADED, kicks::add, warnings::add)
+                listener.handleStatus(playerId, MultiPackDeliveryListener.UUID_CORE_V1_21_9_PLUS, Status.SUCCESSFULLY_LOADED, (Predicate<String>) kicks::add, warnings::add)
         );
         assertEquals(
                 StatusOutcome.RECORDED,
-                listener.handleStatus(playerId, MultiPackDeliveryListener.UUID_BETTERMODEL, Status.ACCEPTED, kicks::add, warnings::add)
+                listener.handleStatus(playerId, MultiPackDeliveryListener.UUID_BETTERMODEL, Status.ACCEPTED, (Predicate<String>) kicks::add, warnings::add)
         );
         assertEquals(
                 StatusOutcome.RECORDED,
-                listener.handleStatus(otherPlayerId, MultiPackDeliveryListener.UUID_CORE_LEGACY, Status.DOWNLOADED, kicks::add, warnings::add)
+                listener.handleStatus(otherPlayerId, MultiPackDeliveryListener.UUID_CORE_LEGACY, Status.DOWNLOADED, (Predicate<String>) kicks::add, warnings::add)
         );
         assertEquals(2, listener.trackedPlayerCount());
         assertEquals(Status.SUCCESSFULLY_LOADED, listener.statusFor(playerId, MultiPackDeliveryListener.UUID_CORE_V1_21_9_PLUS));
@@ -326,7 +328,7 @@ class ProtocolPackSelectorTest {
         listener.applyConfig(fullConfig(false, true, URL_BM_LEGACY, SHA_BM_LEGACY));
         assertEquals(
                 StatusOutcome.IGNORED_DISABLED,
-                listener.handleStatus(playerId, MultiPackDeliveryListener.UUID_CORE_V1_21_9_PLUS, Status.FAILED_DOWNLOAD, kicks::add, warnings::add)
+                listener.handleStatus(playerId, MultiPackDeliveryListener.UUID_CORE_V1_21_9_PLUS, Status.FAILED_DOWNLOAD, (Predicate<String>) kicks::add, warnings::add)
         );
         assertTrue(kicks.isEmpty());
         assertTrue(warnings.isEmpty());
@@ -338,6 +340,143 @@ class ProtocolPackSelectorTest {
         assertTrue(listener.statusesFor(playerId).isEmpty());
         listener.clearPlayer(UUID.randomUUID()); // no-op
         assertEquals(1, listener.trackedPlayerCount());
+    }
+
+    @Test
+    void cancelledOrThrowingKickRemovesMarkerAndAllowsRetry() {
+        CapturingLogger cap = newCapturingLogger();
+        ResourcePackStatusListener listener = new ResourcePackStatusListener(
+                cap.logger(),
+                fullConfig(true, true, URL_BM_LEGACY, SHA_BM_LEGACY)
+        );
+        UUID playerId = UUID.randomUUID();
+        List<String> attempts = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
+
+        StatusOutcome cancelled = listener.handleStatus(
+                playerId,
+                MultiPackDeliveryListener.UUID_CORE_V1_21_9_PLUS,
+                Status.FAILED_DOWNLOAD,
+                msg -> {
+                    attempts.add("cancelled:" + msg);
+                    return false;
+                },
+                warnings::add
+        );
+        assertEquals(StatusOutcome.KICK_CANCELLED, cancelled);
+        assertEquals(1, attempts.size());
+        assertTrue(warnings.isEmpty());
+
+        assertThrows(IllegalStateException.class, () -> listener.handleStatus(
+                playerId,
+                MultiPackDeliveryListener.UUID_CORE_V1_21_9_PLUS,
+                Status.INVALID_URL,
+                (Predicate<String>) msg -> {
+                    attempts.add("thrown:" + msg);
+                    throw new IllegalStateException("kick hook failed");
+                },
+                warnings::add
+        ));
+        assertEquals(2, attempts.size());
+
+        StatusOutcome retried = listener.handleStatus(
+                playerId,
+                MultiPackDeliveryListener.UUID_BETTERMODEL,
+                Status.DECLINED,
+                msg -> {
+                    attempts.add("kicked:" + msg);
+                    return true;
+                },
+                warnings::add
+        );
+        assertEquals(StatusOutcome.KICKED, retried);
+        assertEquals(3, attempts.size());
+        assertTrue(warnings.isEmpty());
+
+        // Once disconnected, subsequent failures stay deduplicated.
+        StatusOutcome duplicate = listener.handleStatus(
+                playerId,
+                MultiPackDeliveryListener.UUID_CORE_V1_21_9_PLUS,
+                Status.DISCARDED,
+                msg -> {
+                    attempts.add("unexpected:" + msg);
+                    return true;
+                },
+                warnings::add
+        );
+        assertEquals(StatusOutcome.RECORDED, duplicate);
+        assertEquals(3, attempts.size());
+    }
+
+    @Test
+    void recordedOfferPolicyOverridesReloadedConfigUntilCleared() {
+        CapturingLogger cap = newCapturingLogger();
+        ResourcePackStatusListener listener = new ResourcePackStatusListener(
+                cap.logger(),
+                fullConfig(true, false, URL_BM_LEGACY, SHA_BM_LEGACY)
+        );
+        UUID optionalOfferPlayer = UUID.randomUUID();
+        UUID requiredOfferPlayer = UUID.randomUUID();
+        List<String> kicks = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
+
+        listener.recordOfferPolicy(null, true); // no-op
+        listener.recordOfferPolicy(optionalOfferPlayer, false);
+        listener.recordOfferPolicy(requiredOfferPlayer, true);
+
+        // Reload to requirePack = true: player who received an optional offer is still only warned.
+        listener.applyConfig(fullConfig(true, true, URL_BM_LEGACY, SHA_BM_LEGACY));
+        StatusOutcome optionalOutcome = listener.handleStatus(
+                optionalOfferPlayer,
+                MultiPackDeliveryListener.UUID_CORE_V1_21_9_PLUS,
+                Status.DECLINED,
+                (Predicate<String>) kicks::add,
+                warnings::add
+        );
+        assertEquals(StatusOutcome.WARNED, optionalOutcome);
+        assertTrue(kicks.isEmpty());
+        assertEquals(1, warnings.size());
+        assertTrue(cap.handler().messages.get(0).contains("requirePack=false"));
+
+        // After clearPlayer, the recorded policy is reset and falls back to the current config (true).
+        listener.clearPlayer(optionalOfferPlayer);
+        StatusOutcome optionalAfterClear = listener.handleStatus(
+                optionalOfferPlayer,
+                MultiPackDeliveryListener.UUID_CORE_V1_21_9_PLUS,
+                Status.DECLINED,
+                (Predicate<String>) kicks::add,
+                warnings::add
+        );
+        assertEquals(StatusOutcome.KICKED, optionalAfterClear);
+        assertEquals(1, kicks.size());
+        assertTrue(cap.handler().messages.get(1).contains("requirePack=true"));
+
+        // Reload to requirePack = false: player who received a required offer is still kicked.
+        listener.applyConfig(fullConfig(true, false, URL_BM_LEGACY, SHA_BM_LEGACY));
+        StatusOutcome requiredOutcome = listener.handleStatus(
+                requiredOfferPlayer,
+                MultiPackDeliveryListener.UUID_BETTERMODEL,
+                Status.FAILED_DOWNLOAD,
+                (Predicate<String>) kicks::add,
+                warnings::add
+        );
+        assertEquals(StatusOutcome.KICKED, requiredOutcome);
+        assertEquals(2, kicks.size());
+        assertTrue(cap.handler().messages.get(2).contains("requirePack=true"));
+
+        // After clearPlayer, the recorded policy is reset and falls back to the current config (false).
+        listener.clearPlayer(requiredOfferPlayer);
+        StatusOutcome requiredAfterClear = listener.handleStatus(
+                requiredOfferPlayer,
+                MultiPackDeliveryListener.UUID_BETTERMODEL,
+                Status.FAILED_DOWNLOAD,
+                (Predicate<String>) kicks::add,
+                warnings::add
+        );
+        assertEquals(StatusOutcome.WARNED, requiredAfterClear);
+        assertEquals(2, kicks.size());
+        assertEquals(2, warnings.size());
+        assertTrue(cap.handler().messages.get(3).contains("requirePack=false"));
     }
 
     private record CapturingLogger(Logger logger, CapturingHandler handler) {}

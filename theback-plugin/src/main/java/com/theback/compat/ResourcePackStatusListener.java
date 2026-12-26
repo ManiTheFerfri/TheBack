@@ -6,6 +6,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent.Status;
@@ -18,6 +19,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.logging.Logger;
 
 /**
@@ -39,13 +41,15 @@ public final class ResourcePackStatusListener implements Listener {
     private volatile TheBackConfig.ResourcePackConfig config;
     private final Map<UUID, Map<UUID, Status>> playerPackStatuses = new ConcurrentHashMap<>();
     private final Set<UUID> kickedPlayers = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, Boolean> offeredRequirePack = new ConcurrentHashMap<>();
 
     public enum StatusOutcome {
         IGNORED_DISABLED,
         IGNORED_UNKNOWN_PACK,
         RECORDED,
         WARNED,
-        KICKED
+        KICKED,
+        KICK_CANCELLED
     }
 
     public ResourcePackStatusListener(Plugin plugin, TheBackConfig.ResourcePackConfig initialConfig) {
@@ -93,10 +97,17 @@ public final class ResourcePackStatusListener implements Listener {
         return Collections.unmodifiableMap(Map.copyOf(perPack));
     }
 
+    public void recordOfferPolicy(UUID playerId, boolean required) {
+        if (playerId != null) {
+            offeredRequirePack.put(playerId, required);
+        }
+    }
+
     public void clearPlayer(UUID playerId) {
         if (playerId != null) {
             playerPackStatuses.remove(playerId);
             kickedPlayers.remove(playerId);
+            offeredRequirePack.remove(playerId);
         }
     }
 
@@ -109,6 +120,32 @@ public final class ResourcePackStatusListener implements Listener {
             UUID packId,
             Status status,
             Consumer<String> kickAction,
+            Consumer<String> warnAction
+    ) {
+        return handleStatus(
+                playerId,
+                packId,
+                status,
+                kickAction == null ? null : reason -> {
+                    kickAction.accept(reason);
+                    return true;
+                },
+                warnAction
+        );
+    }
+
+    /**
+     * Records a resource-pack status update for a known TheBack pack slot and executes the
+     * configured failure UX action without requiring CraftBukkit runtime state.
+     *
+     * @param kickAction returns {@code true} if the player was disconnected, or {@code false} if
+     *                   the disconnect was cancelled by another plugin so a later failure can retry
+     */
+    public StatusOutcome handleStatus(
+            UUID playerId,
+            UUID packId,
+            Status status,
+            Predicate<String> kickAction,
             Consumer<String> warnAction
     ) {
         Objects.requireNonNull(playerId, "playerId");
@@ -131,19 +168,30 @@ public final class ResourcePackStatusListener implements Listener {
             return StatusOutcome.RECORDED;
         }
 
+        boolean required = offeredRequirePack.getOrDefault(playerId, cfg.requirePack());
         String hint = troubleshootingHint(status);
         logger.warning("TheBack resource pack failure: player=" + playerId
                 + " slot=" + slot
                 + " packUuid=" + packId
                 + " status=" + status
-                + " requirePack=" + cfg.requirePack()
+                + " requirePack=" + required
                 + " hint=" + hint);
 
-        if (cfg.requirePack()) {
+        if (required) {
             if (kickedPlayers.add(playerId)) {
                 String kickMessage = formatKickMessage(slot, status);
                 if (kickAction != null) {
-                    kickAction.accept(kickMessage);
+                    boolean disconnected = false;
+                    try {
+                        disconnected = kickAction.test(kickMessage);
+                    } finally {
+                        if (!disconnected) {
+                            kickedPlayers.remove(playerId);
+                        }
+                    }
+                    if (!disconnected) {
+                        return StatusOutcome.KICK_CANCELLED;
+                    }
                 }
                 return StatusOutcome.KICKED;
             }
@@ -157,14 +205,25 @@ public final class ResourcePackStatusListener implements Listener {
         return StatusOutcome.WARNED;
     }
 
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        clearPlayer(event.getPlayer().getUniqueId());
+    }
+
     @EventHandler(priority = EventPriority.NORMAL)
     public void onResourcePackStatus(PlayerResourcePackStatusEvent event) {
         Player player = event.getPlayer();
+        if (!player.isOnline()) {
+            return;
+        }
         handleStatus(
                 player.getUniqueId(),
                 event.getID(),
                 event.getStatus(),
-                message -> player.kick(Component.text(message)),
+                message -> {
+                    player.kick(Component.text(message));
+                    return !player.isOnline();
+                },
                 message -> player.sendMessage(Component.text(message))
         );
     }
