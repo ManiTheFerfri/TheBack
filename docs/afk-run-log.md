@@ -1,5 +1,31 @@
 # TheBack — Autonomous AFK Build Run Log
 
+## Executive Summary (Phases 0–8 Complete — PR #13 Reviewed & Ready to Merge)
+- **Completed Phases:** **Phase 0 through Phase 8** (including shader slices `6A–6H`), all built, independently Stage-3-reviewed, verified headlessly, and reviewed by CodeRabbit per phase PR.
+- **Merged PRs on `main` (`ccca670..c258a3e`) + Final PR #13:**
+  - PR #4 (`7477e4a`) — Phase 0: Feasibility Spikes & Locked Decisions
+  - PR #5 (`981b69f`) — Phase 1: Scaffold, Datapack, Carrier Manifest v2, LabPBR 1.3, 3 Core RP Zips & BetterModel Rigs
+  - PR #6 (`377f0f7`) — Phase 2: Virtual Macro-Cell Worldgen, 6 Dimensions & 120-Fixture Parity Gate
+  - PR #7 (`7a15f86`) — Phase 3: Shader Channel, SessionStore, Fall Cutscene, Flashlight & Flicker
+  - PR #8 (`b14407c`) — Phase 4: Core Mechanics, Audio Loops, World Events & All 9 Transitions
+  - PR #9 (`7aeb667`) — Phase 5: FABRIK IK, SkinWalker, Smiler, Walker & Optional Simple Voice Chat
+  - PR #10 (`c3074b3`) — Phase 6 (`6A–6D`): Iris Core-Profile Shaders, PBR/POM, Voxel DDA & Poolrooms Water
+  - PR #11 (`a9f77d9`) — Phase 6 (`6E–6H`): SSAO, Puddles, Volumetrics, Grass, Birds, Bloom, VHS & `Compat-GL41`
+  - PR #12 (`c258a3e`) — Phase 7: Pack Status Listener, Load/Restart Tests & Cross-Version QA
+  - PR #13 *(CodeRabbit `6512543665` reviewed, fixed & ready to merge)* — Phase 8: Release Packaging, BetterModel `3.9.0` Export, `build.{ps1,sh}`, Auditor & Docs
+- **Final Automated Verification Totals (`pwsh -NoProfile -File build.ps1`):**
+  - **Java / Paper Plugin:** `305/305` JUnit pass across `32` suites (`0` skipped/failures/errors), `TheBack-plugin-0.1.0.jar = 2,447,254 B (2.33 MB < 5 MB)`, `caffeineEntries=711`, `jomlEntries=0` (root GPL-3.0 `LICENSE` bundled inside JAR alongside preserved `META-INF/LICENSE`).
+  - **Parity Gate:** `PARITY_GATE_PASS: 120/120 Fabric reference + 120/120 deterministic golden matched 100%`.
+  - **Resource Packs & Models:** `resourcepack/test` `32/32`, `models/test` `6/6`; 3 Core RPs (`62.82 / 62.82 / 62.79 MB <= 150 MB`); `TheBack-BetterModel-Sources.zip` (`108,341 B`, `0.10 MB`, includes `LICENSE` + `CREDITS.txt` + 3 `.bbmodel` rigs), `TheBack-BetterModel-Pack.zip` (`1.03 MB`, `1,753` entries, `13` `player_limb` items, `262,144/262,144` `B == 254` SkinWalker `_s.png`), `TheBack-BetterModel-Legacy.zip` (`0.85 MB`, `91` overrides).
+  - **Shaders & GLSL CI:** `shaderpack/test` `10/10`; `Cinema-GL43` (`3.61 MB < 15 MB`), `Compat-GL41` (`3.60 MB < 15 MB`, zero `.csh`/`.gsh`/GL43 tokens); `GLSL_MATRIX_PASS: 542 shader variants compiled with 0 errors, 0 warnings` against stripped honest `tools/glsl-iris-preamble.glsl`.
+  - **Release Audit & Clean Deploy Smoke:** `RELEASE_AUDIT_PASS` (atomic `dist.staging-<pid>` audited before promoting to `dist/`, all 9 archives, SHA-256 + lowercase `"legacy"` SHA-1 sums, GPL-3.0 + credits verified inside JAR and `BetterModel-Sources.zip`, zero `LiteBedrock`/`LiteBackrooms`, zero `trumpet`→`theback:*`); `bash -n` exit `0`; clean headless `run/release-smoke/` `SELFTEST: PASS` (`0` errors / `0` `[TheBack]` warnings).
+- **Key Workarounds & Honest Limitations:**
+  - `paperTarget = "1.21.11"` build `133` on Java `25` (`provisional_afk_choice` pending live ViaBackwards `26.4` test).
+  - `gbuffers_line` keeps fixed `2.0 / resolution` width (verified via `javap` on `iris-fabric-1.10.8+mc1.21.11.jar` that `iris_LineWidth` is unreachable in Core profile).
+  - BetterModel `3.9.0` pack export pre-seeds 12 Maven Central jars + 2 parent POMs (`.jar` + `.pom`) to avoid Google Maven 403s, keeps `module.player-animation: true` (`player-armor: false`), and unwraps `player_limb/` composite item definitions in `resourcepack/build-bettermodel-legacy.mjs`.
+  - SVC `ClipRingBuffer` buffers eligible players' audio by sender UUID as a parity trade-off matching upstream SkinWalker voice mimicry.
+  - **Live GUI checks:** Zero screenshots or live-client visual sign-offs were fabricated. Complete the **`## Pending Human Visual QA Ledger`** below (plus [`docs/visual-qa-matrix.md`](visual-qa-matrix.md) and [`docs/cross-version-qa.md`](cross-version-qa.md)) in a real Minecraft / Iris `1.21.11` client.
+
 ## Run Metadata
 - **Start Timestamp:** `2026-12-25T13:12:13+03:30`
 - **Base Branch / Commit:** `main` @ `ccca670` (PR #3 merged)
@@ -518,6 +544,45 @@
   - Regression tests added in `ProtocolPackSelectorTest.java` (`cancelledOrThrowingKickRemovesMarkerAndAllowsRetry`, `recordedOfferPolicyOverridesReloadedConfigUntilCleared`).
 - **Post-fix Verification Gate:** `.\gradlew.bat test shadowJar verifyJarBudget --offline --no-daemon` (`305/305` JUnit across `32` suites, `0` skipped/failures/errors, jar `2,434,650 B (2.322 MB < 5 MB)`), `PARITY_GATE_PASS: 120/120 + 120/120`.
 
+### Phase 7 PR #12 Merged
+- **PR:** https://github.com/ManiTheFerfri/TheBack/pull/12 (`merge commit c258a3e`, fixes commit `825ee3e`)
+- **CodeRabbit Review:** Real review completed (`6512276058`, `0 BLOCKER, 0 MAJOR, 2 Minor` inline + `2 Minor` additional + `1 Trivial` arch note); ALL findings addressed, verified (`305/305` JUnit, `PARITY_GATE_PASS`), replied on both inline threads + summary posted, merged cleanly.
+
+---
+
+## Phase 8 — Release Packaging, Auditing, Docs & Final Verification
+- **Branch:** `phase/8-release-packaging` (rebased cleanly onto `main` @ `c258a3e`)
+- **Status:** `DONE` (Stage 3 independent review `1 BLOCKER, 4 MINOR` all fixed; full 12-step `build.ps1` passed `RELEASE_AUDIT_PASS`; clean headless `run/release-smoke/` `SELFTEST: PASS`; live release walkthrough queued under `PENDING_HUMAN_VISUAL_QA`)
+- **Deliverables:** `README.md`, `docs/player-guide.md`, `docs/operator-guide.md`, `/dist/` in `.gitignore`, `tools/provision-exporter-server.{ps1,sh}`, `models/export-bettermodel-pack.{ps1,sh}`, `build.{ps1,sh}` (`100755` executable bits), `tools/audit-release.mjs`, and `resourcepack/build-bettermodel-legacy.mjs` `player_limb/` composite unwrapping.
+- **Stage 3 Review Fixes (`1 BLOCKER, 4 MINOR`):** Verified via `javap` on `BetterModel.jar` `3.9.0` that `module.player-animation: false` nulls `SkinManagerImpl.adapter` and empties every `PlayerLimb` mapper & `BetterModel.limb("steve")` → re-enabled `module.player-animation: true` (keeping `player-armor: false`), unwrapped `player_limb/` composite item definitions in `build-bettermodel-legacy.mjs` (preserving strict rejection on non-`player_limb` composites), added `assets/theback_models/items/player_limb/` check in `audit-release.mjs`, replaced Bash 4+ syntax (`${3,,}`, `mapfile`) for macOS Bash 3.2 parity, clarified `bukkit.yml` vs `paper-plugin.yml` wording, fixed `build.ps1` single-element `@(...)` test array unrolling, and updated `export-bettermodel-pack.ps1` timeout log wording + `README.md` link.
+- **Verification Gate (`pwsh -NoProfile -File build.ps1` + `bash -n`):**
+  - `BUILD_EXIT=0 BASH_N_EXIT=0 RELEASE_AUDIT_PASS` (`2m1s`)
+  - `TheBack-plugin-0.1.0.jar`: `2,434,529 B (2.32 MB < 5 MB)`, `caffeineEntries=711`, `jomlEntries=0`, `305/305` JUnit (`32` suites)
+  - `TheBack-RP-v1_21_9_plus.zip`: `65,872,373 B (62.82 MB <= 150 MB)`
+  - `TheBack-RP-v1_21_4_to_8.zip`: `65,867,423 B (62.82 MB <= 150 MB)`
+  - `TheBack-RP-Legacy.zip`: `65,844,081 B (62.79 MB <= 150 MB)`
+  - `TheBack-BetterModel-Sources.zip`: `95,260 B (0.09 MB)`
+  - `TheBack-BetterModel-Pack.zip`: `1,079,135 B (1.03 MB)`, `1,753` entries, `13` `player_limb` items, `262,144/262,144` `B == 254` `_s.png`
+  - `TheBack-BetterModel-Legacy.zip`: `892,601 B (0.85 MB)`, `91` overrides (`missing_models=0`)
+  - `TheBack-Shaders-Cinema-GL43.zip`: `3,780,965 B (3.61 MB < 15 MB)`
+  - `TheBack-Shaders-Compat-GL41.zip`: `3,772,262 B (3.60 MB < 15 MB)`
+  - `GLSL_MATRIX_PASS: 542 shader variants compiled with 0 errors, 0 warnings`
+  - `PARITY_GATE_PASS: 120/120 Fabric reference + 120/120 deterministic golden matched 100%`
+- **Task 8.3 Clean Headless Deploy Smoke (`run/release-smoke/`, deleted afterward):** Boot 1 auto-installed `theback-datapack` (incl. `bypasses_cooldown.json`); Boot 2 `SELFTEST: PASS (all 6 Backrooms dimensions verified, light 0->12->0 confirmed)`, `NoClassDefFoundError=0`, `ClassNotFoundException=0`, `ERROR/SEVERE=0`, `[TheBack] WARN=0`, all 9 `dist/SHA256SUMS.txt` entries matched (`0` mismatches).
+- **PR #13 CodeRabbit Review (`6512543665`, `2026-12-26T05:15:04Z`, `2 Major` + `5 Minor` inline + `3 Minor` / `1 Trivial` Architecture — ALL fixed):**
+  - `5058958521` (Major, `docs/operator-guide.md`): Added complete 6-world `bukkit.yml` generator block before Section 2 first-restart instructions, flat-generator consequence, `level-name=world` default assumption, and smoke-test qualification.
+  - `5058958529` (Minor, `docs/operator-guide.md`): Documented that `/spb reload` updates pack listener config only — connected players keep prior offer/policy and must rejoin.
+  - `5058958533` (Minor, `docs/operator-guide.md`): Documented that `events.initial-delay-ticks` hot reload only shortens untouched levels (`1800 -> 3600` requires restart).
+  - `5058958535` (Minor, `docs/player-guide.md`): Added standing-on-ground requirement (`Y > 57.5` and on ground) for Infinite Field exit.
+  - `5058958537` (Minor, `README.md`): Added `### Prerequisites & Setup` before build commands (`JDK 25`, Node `24.x`, `glslangValidator`, pinned `upstream/`, `npm ci --prefix resourcepack`, clarifies `check-env` does not install).
+  - `5058958540` (Minor, `models/build-bbmodels.mjs`, `models/test/bbmodel.test.mjs`, `tools/audit-release.mjs`): Bundled verbatim GPL-3.0 `LICENSE` + `CREDITS.txt` into `TheBack-BetterModel-Sources.zip` (verified via `javap` on `BetterModel.jar` that `ModelManagerImpl.importModels()` filters strictly to `.bbmodel`/`.ajmodel`) and enforced checks in both test and release auditor.
+  - `5058958543` (Major, `tools/provision-exporter-server.sh`, `models/export-bettermodel-pack.sh`): Changed `node -` heredoc `process.argv.slice(1)` → `process.argv.slice(2)` (keeping `slice(1)` in PowerShell `node -e`); empirically verified both Bash and PS1 provisioners.
+  - **Arch #1 (Maven cache SHA-256 pinning):** Pinned all 26 `.tools/server/libraries/` files (`12` JARs + `14` POMs) in `tools/exporter-deps.json` (`lockedFiles`), replaced dynamic POM traversal with strict verified provisioning + untracked-file/symlink pruning + ancestor-symlink guard, and added `stageVerifiedRuntime()` in `export-bettermodel-pack.{ps1,sh}`. *(Honest note: BetterModel's own runtime loader still fetches its internal relocated deps directly from Maven Central / `repo.redlance.org` into `export-run` at runtime, outside the persistent `.tools/server/libraries/` cache.)*
+  - **Arch #2 (Loopback bind & process cleanup):** Set `server-ip=127.0.0.1`, `enable-query=false`, `enable-rcon=false` in all 4 `server.properties` writers; added `SIGINT`/`SIGTERM`/`SIGHUP`/`uncaughtException`/`exit` handlers, `STOP_GRACE_MS=15000`, `child.stdin.on("error", () => {})`, Bash trap exit-code preservation, and PS1 retry/warn cleanup.
+  - **Arch #3 (Atomic `dist/` staging):** Added `/dist.staging*/` and `/dist.prev*/` to `.gitignore`, `--dist <dir>` CLI flag to `tools/audit-release.mjs`, and staging + audit-before-promote + rollback-in-trap/finally in `build.{ps1,sh}`.
+  - **Arch #4 (JAR internal attribution):** Bundled root GPL-3.0 `LICENSE` into JAR root via `theback-plugin/build.gradle.kts` (`file("../LICENSE")`, preserving third-party `META-INF/LICENSE`) and audited `LICENSE`, `paper-plugin.yml`, and `datapack/pack.mcmeta` directly inside the shipped JAR.
+  - **Verification:** `Stage 3 review` PASS (`0 BLOCKER, 0 MAJOR`; 4 minor defense-in-depth edge cases fixed), `bash -n` exit `0`, Git Bash + `pwsh` provisioners `26/26` cached, final `pwsh -NoProfile -File build.ps1` `2m9s` exit `0` (`RELEASE_AUDIT_PASS` on `dist.staging-2900`, promoted cleanly to `dist/`, `TheBack-plugin-0.1.0.jar = 2,447,254 B`, `TheBack-BetterModel-Sources.zip = 108,341 B`, `305/305` JUnit, `32/32` RP, `6/6` models, `10/10` shaders, `542` GLSL variants, `120/120 + 120/120` parity).
+
 ---
 
 ---
@@ -525,6 +590,10 @@
 ## Pending Human Visual QA Ledger
 
 *(Consolidated checklist of every verification step requiring a live GUI Minecraft / Iris client.)*
+
+### Phase 8 — Clean Release Live GUI Checks (`PENDING_HUMAN_VISUAL_QA`)
+- [ ] **Clean `dist/` GUI walkthrough (vanilla `1.21.11` + Iris `1.21.11` `Cinema-GL43` / `Compat-GL41`):** Deploy only `dist/` artifacts + BetterModel `3.9.0` + ViaVersion/ViaBackwards; verify Overworld clean → suffocate → Fall Cutscene → Level 0 (warm yellow, shadows, crate, flashlight) → `/level poolrooms` (sky, water, shafts) → `/level level324` (9 cones, rust grass) → `/spb leave` (100% Overworld main + armor + offhand restore).
+- [ ] **SkinWalker `_s.b == 254` live distortion & `player_limb` rendering:** Verify exported `TheBack-BetterModel-Pack.zip` (and `TheBack-BetterModel-Legacy.zip` on `1.21.1–1.21.3` if tested) renders SkinWalker player-skin limbs and head distortion cleanly in Iris `1.21.11`.
 
 ### Phase 7 — Live Cross-Version Checks (`PENDING_HUMAN_VISUAL_QA`)
 - [ ] See [`docs/cross-version-qa.md`](cross-version-qa.md): live client checks for `1.21.1` (ViaBackwards + Legacy + BetterModel-Legacy), `1.21.4` (`v1_21_4_to_8`), `1.21.11` (Vanilla + `Cinema-GL43` + `Compat-GL41`), `26.x` (ViaVersion `5.13.2+`, zero `trumpet*`), pack-decline/bad-hash GUI prompts, and Overworld cleanliness `(a)/(b)/(c)`.

@@ -322,7 +322,7 @@ test("walker.bbmodel: 52 bones, 47 cubes, ±90° leg rotations, fullbright eyes 
   assertAllFaceUvsInBounds(model, "walker");
 });
 
-test("TheBack-BetterModel-Sources.zip exists and contains all 3 .bbmodel files", async () => {
+test("TheBack-BetterModel-Sources.zip exists and contains license, credits, and all 3 .bbmodel files", async () => {
   const { readZipEntries } = await import(
     pathToFileURL(path.join(REPO_ROOT, "resourcepack", "build-bettermodel-legacy.mjs")).href
   );
@@ -330,11 +330,21 @@ test("TheBack-BetterModel-Sources.zip exists and contains all 3 .bbmodel files",
   const entries = readZipEntries(SOURCES_ZIP);
   const names = [...entries.keys()].sort();
   assert.deepEqual(names, [
+    "CREDITS.txt",
+    "LICENSE",
     "skin_walker_disguise.bbmodel",
     "skin_walker_final.bbmodel",
     "walker.bbmodel"
   ]);
+  const licenseText = entries.get("LICENSE").toString("utf8");
+  assert.match(licenseText, /GNU GENERAL PUBLIC LICENSE/);
+  assert.match(licenseText, /Version 3/);
+  const creditsText = entries.get("CREDITS.txt").toString("utf8");
+  for (const token of ["GPL-3.0", "SpacePotato", "Herr Chaos", "MetaOne"]) {
+    assert.ok(creditsText.includes(token), `CREDITS.txt must contain "${token}"`);
+  }
   for (const [name, buf] of entries.entries()) {
+    if (!name.endsWith(".bbmodel")) continue;
     const parsed = JSON.parse(buf.toString("utf8"));
     assert.equal(parsed.meta?.format_version, "4.10", `${name} in zip must be valid v4.10 bbmodel`);
   }

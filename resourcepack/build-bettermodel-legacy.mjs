@@ -98,9 +98,32 @@ export function readZipEntries(zipPath) {
   return entries;
 }
 
+function findFirstModelString(node) {
+  if (!node || typeof node !== "object") return null;
+  if (typeof node.model === "string") return node.model;
+  if (node.on_true) {
+    const found = findFirstModelString(node.on_true);
+    if (found) return found;
+  }
+  if (Array.isArray(node.models)) {
+    for (const entry of node.models) {
+      const found = findFirstModelString(entry);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
 function extractModelRef(itemJson, entryPath) {
   if (typeof itemJson?.model?.model === "string") {
     return itemJson.model.model;
+  }
+  // BetterModel 3.9.0 player_limb definitions wrap composite models inside condition nodes.
+  if (/^assets\/[^/]+\/items\/player_limb\//.test(entryPath)) {
+    const found = findFirstModelString(itemJson?.model);
+    if (found) return found;
+    // Armor-overlay-only composite entry with no direct base model string
+    return null;
   }
   if (Array.isArray(itemJson?.model?.models)) {
     if (itemJson.model.models.length > 1) {
@@ -137,10 +160,13 @@ export async function buildBetterModelLegacy({
 
   const overrides = [];
   const cmdMap = {};
-  itemPaths.forEach((entryPath, idx) => {
+  for (const entryPath of itemPaths) {
     const itemDef = JSON.parse(entries.get(entryPath).toString("utf8"));
     const modelRef = extractModelRef(itemDef, entryPath);
-    const cmd = BASE_CMD + idx;
+    if (modelRef === null) {
+      continue;
+    }
+    const cmd = BASE_CMD + overrides.length;
     overrides.push({
       predicate: { custom_model_data: cmd },
       model: modelRef
@@ -153,7 +179,7 @@ export async function buildBetterModelLegacy({
       model: modelRef,
       source: entryPath
     };
-  });
+  }
 
   // Sort overrides strictly ascending by custom_model_data
   overrides.sort((a, b) => a.predicate.custom_model_data - b.predicate.custom_model_data);
