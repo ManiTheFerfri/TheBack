@@ -3,6 +3,9 @@ package com.theback.compat;
 import com.theback.compat.MultiPackDeliveryListener.PackSpec;
 import com.theback.compat.ResourcePackStatusListener.StatusOutcome;
 import com.theback.config.TheBackConfig;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent.Status;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -15,6 +18,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.logging.Handler;
+import java.util.logging.Level;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
@@ -87,15 +91,245 @@ class ProtocolPackSelectorTest {
 
     @ParameterizedTest
     @ValueSource(ints = {767, 768})
-    void legacyProtocolsFallbackToStandardBetterModelWhenLegacyUrlBlank(int protocol) {
-        TheBackConfig.ResourcePackConfig cfg = fullConfig(true, true, "   ", "");
-        List<PackSpec> packs = MultiPackDeliveryListener.selectPacks(protocol, cfg);
+    void legacyProtocolsDoNotFallBackToIncompatibleStandardBetterModelWhenLegacyUnconfigured(int protocol) {
+        // Blank legacy URL + SHA-1 must omit BetterModel (never push min_format 46 standard pack to 1.21.0-1.21.3).
+        CapturingLogger capBlank = newCapturingLogger();
+        TheBackConfig.ResourcePackConfig cfgBlank = fullConfig(true, true, "   ", "");
+        List<PackSpec> packsBlank = MultiPackDeliveryListener.selectPacks(protocol, cfgBlank, capBlank.logger());
 
+        assertEquals(1, packsBlank.size());
+        assertEquals(MultiPackDeliveryListener.UUID_CORE_LEGACY, packsBlank.get(0).id());
+        assertEquals(URL_LEGACY, packsBlank.get(0).url());
+        assertTrue(capBlank.handler().messages.stream().anyMatch(m -> m.contains("min_format 46")),
+                "Expected warning explaining legacy omission: " + capBlank.handler().messages);
+
+        // Half-configured legacy URL (URL set, SHA-1 blank) must also omit BetterModel instead of falling back.
+        CapturingLogger capHalf = newCapturingLogger();
+        TheBackConfig.ResourcePackConfig cfgHalf = fullConfig(true, true, URL_BM_LEGACY, "");
+        List<PackSpec> packsHalf = MultiPackDeliveryListener.selectPacks(protocol, cfgHalf, capHalf.logger());
+
+        assertEquals(1, packsHalf.size());
+        assertEquals(MultiPackDeliveryListener.UUID_CORE_LEGACY, packsHalf.get(0).id());
+        assertFalse(capHalf.handler().messages.isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {-1, 0, -42})
+    void nonPositiveProtocolsRouteToNativeModernPackInsteadOfLegacy(int protocol) {
+        CapturingLogger cap = newCapturingLogger();
+        TheBackConfig.ResourcePackConfig cfg = fullConfig(true, true, URL_BM_LEGACY, SHA_BM_LEGACY);
+
+        assertEquals(MultiPackDeliveryListener.NATIVE_PROTOCOL_VERSION,
+                MultiPackDeliveryListener.normalizeProtocolVersion(protocol, cap.logger()));
+        assertTrue(cap.handler().messages.stream().anyMatch(m -> m.contains("defaulting to native protocol 774")));
+
+        List<PackSpec> packs = MultiPackDeliveryListener.selectPacks(protocol, cfg, cap.logger());
         assertEquals(2, packs.size());
-        assertEquals(MultiPackDeliveryListener.UUID_CORE_LEGACY, packs.get(0).id());
+        assertEquals(MultiPackDeliveryListener.UUID_CORE_V1_21_9_PLUS, packs.get(0).id());
+        assertEquals(URL_V1219, packs.get(0).url());
         assertEquals(MultiPackDeliveryListener.UUID_BETTERMODEL, packs.get(1).id());
-        assertEquals(URL_BM, packs.get(1).url());
-        assertEquals(SHA_BM.toLowerCase(), packs.get(1).sha1Lower());
+
+        MultiPackDeliveryListener.JoinPlan plan = MultiPackDeliveryListener.planJoinDelivery(protocol, cfg, cap.logger());
+        assertNull(plan.kickReason());
+        assertEquals(2, plan.validPacks().size());
+        assertEquals(MultiPackDeliveryListener.UUID_CORE_V1_21_9_PLUS, plan.validPacks().get(0).id());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   ", "not-a-url", "ftp://cdn.example.invalid/pack.zip", "https://", "http:///missing-host.zip"})
+    void planJoinDeliveryFailsClosedWhenRequiredCoreUrlMissingOrInvalid(String badUrl) {
+        CapturingLogger capReq = newCapturingLogger();
+        TheBackConfig.ResourcePackConfig requiredCfg = new TheBackConfig.ResourcePackConfig(
+                true, true, badUrl, SHA_V1219, URL_V1214, SHA_V1214, URL_LEGACY, SHA_LEGACY, URL_BM, SHA_BM, URL_BM_LEGACY, SHA_BM_LEGACY
+        );
+        MultiPackDeliveryListener.JoinPlan reqPlan = MultiPackDeliveryListener.planJoinDelivery(774, requiredCfg, capReq.logger());
+        assertTrue(reqPlan.validPacks().isEmpty(), "Must not send partial/raw packs when required core fails");
+        assertTrue(reqPlan.kickReason() != null && reqPlan.kickReason().contains("core-v1_21_9_plus"),
+                "Expected actionable kick reason for bad core URL '" + badUrl + "': " + reqPlan.kickReason());
+        assertTrue(capReq.handler().levels.contains(Level.SEVERE),
+                "Expected SEVERE log when required core pack cannot be delivered");
+
+        // When require-pack is false, do not kick.
+        CapturingLogger capOpt = newCapturingLogger();
+        TheBackConfig.ResourcePackConfig optionalCfg = new TheBackConfig.ResourcePackConfig(
+                true, false, badUrl, SHA_V1219, URL_V1214, SHA_V1214, URL_LEGACY, SHA_LEGACY, URL_BM, SHA_BM, URL_BM_LEGACY, SHA_BM_LEGACY
+        );
+        MultiPackDeliveryListener.JoinPlan optPlan = MultiPackDeliveryListener.planJoinDelivery(774, optionalCfg, capOpt.logger());
+        assertNull(optPlan.kickReason());
+        assertFalse(optPlan.warnings().isEmpty());
+    }
+
+    @Test
+    void planJoinDeliveryKeepsValidCoreWhenBetterModelUrlInvalidAndValidateConfigFlagsHalfPairs() {
+        CapturingLogger cap = newCapturingLogger();
+        TheBackConfig.ResourcePackConfig cfg = new TheBackConfig.ResourcePackConfig(
+                true, true,
+                URL_V1219, SHA_V1219,
+                "", SHA_V1214,                    // half-configured (sha1 without url)
+                URL_LEGACY, "",                   // half-configured (url without sha1)
+                "ftp://bad.example/bm.zip", SHA_BM,
+                "", ""
+        );
+        List<String> warnings = MultiPackDeliveryListener.validateConfig(cfg);
+        assertTrue(warnings.stream().anyMatch(w -> w.contains("core-v1-21-4-to-8") && w.contains("half-configured")));
+        assertTrue(warnings.stream().anyMatch(w -> w.contains("core-legacy") && w.contains("half-configured")));
+        assertTrue(warnings.stream().anyMatch(w -> w.contains("bettermodel") && w.contains("invalid HTTP(S) URL")));
+        assertFalse(warnings.stream().anyMatch(w -> w.contains("bettermodel-legacy")),
+                "Blank optional bettermodel-legacy slot must not emit false warnings: " + warnings);
+
+        // Constructing listener emits config warnings once.
+        new MultiPackDeliveryListener(cap.logger(), cfg);
+        assertTrue(cap.handler().messages.stream().anyMatch(m -> m.contains("half-configured")));
+
+        // Valid core still delivers while invalid BetterModel URL is skipped with a warning.
+        CapturingLogger joinCap = newCapturingLogger();
+        MultiPackDeliveryListener.JoinPlan plan = MultiPackDeliveryListener.planJoinDelivery(774, cfg, joinCap.logger());
+        assertNull(plan.kickReason());
+        assertEquals(1, plan.validPacks().size());
+        assertEquals(MultiPackDeliveryListener.UUID_CORE_V1_21_9_PLUS, plan.validPacks().get(0).id());
+        assertTrue(joinCap.handler().messages.stream().anyMatch(m -> m.contains("invalid HTTP(S) URL")));
+    }
+
+    @Test
+    void validateConfigSuppressesBlankUnusedTiersAndWarnsWhenAllCoreTiersBlank() {
+        // Valid 1.21.11-only deployment with BetterModel: zero warnings.
+        TheBackConfig.ResourcePackConfig nativeWithBm = new TheBackConfig.ResourcePackConfig(
+                true, true,
+                URL_V1219, SHA_V1219,
+                "", "",
+                "", "",
+                URL_BM, SHA_BM,
+                "", ""
+        );
+        assertTrue(MultiPackDeliveryListener.validateConfig(nativeWithBm).isEmpty(),
+                "Expected zero warnings for valid 1.21.11-only deployment: "
+                        + MultiPackDeliveryListener.validateConfig(nativeWithBm));
+
+        // Valid 1.21.11-only deployment without BetterModel: zero warnings.
+        TheBackConfig.ResourcePackConfig nativeOnly = new TheBackConfig.ResourcePackConfig(
+                true, true,
+                URL_V1219, SHA_V1219,
+                "", "",
+                "", "",
+                "", "",
+                "", ""
+        );
+        assertTrue(MultiPackDeliveryListener.validateConfig(nativeOnly).isEmpty());
+
+        // Enabled with all three core tiers blank: emits exactly one warning.
+        TheBackConfig.ResourcePackConfig allBlankEnabled = new TheBackConfig.ResourcePackConfig(
+                true, true,
+                "", "",
+                "", "",
+                "", "",
+                "", "",
+                "", ""
+        );
+        List<String> allBlankWarnings = MultiPackDeliveryListener.validateConfig(allBlankEnabled);
+        assertEquals(1, allBlankWarnings.size(), "Expected single warning when all core tiers are blank: " + allBlankWarnings);
+        assertTrue(allBlankWarnings.get(0).contains("core-v1-21-9-plus")
+                && allBlankWarnings.get(0).contains("core-v1-21-4-to-8")
+                && allBlankWarnings.get(0).contains("core-legacy"));
+
+        // Disabled with all tiers blank: zero warnings.
+        TheBackConfig.ResourcePackConfig allBlankDisabled = new TheBackConfig.ResourcePackConfig(
+                false, true,
+                "", "",
+                "", "",
+                "", "",
+                "", "",
+                "", ""
+        );
+        assertTrue(MultiPackDeliveryListener.validateConfig(allBlankDisabled).isEmpty());
+    }
+
+    @Test
+    void isValidHttpUrlEdgeCases() {
+        // IPv6 loopback literal
+        assertTrue(MultiPackDeliveryListener.isValidHttpUrl("https://[::1]/pack.zip"));
+        assertTrue(MultiPackDeliveryListener.isValidHttpUrl("http://[::1]:8080/pack.zip"));
+
+        // Underscores in hostname are rejected by java.net.URI (getHost() == null)
+        assertFalse(MultiPackDeliveryListener.isValidHttpUrl("https://my_host.example/pack.zip"));
+
+        // Embedded whitespace is rejected
+        assertFalse(MultiPackDeliveryListener.isValidHttpUrl("https://cdn.example.invalid/my pack.zip"));
+        assertFalse(MultiPackDeliveryListener.isValidHttpUrl("https://cdn.example.invalid /pack.zip"));
+
+        // Leading/trailing whitespace is trimmed and accepted
+        assertTrue(MultiPackDeliveryListener.isValidHttpUrl("  https://cdn.example.invalid/pack.zip  "));
+        assertTrue(MultiPackDeliveryListener.isValidHttpUrl("\thttp://cdn.example.invalid/pack.zip\n"));
+
+        // HTTP(S) URL with user:pass userinfo is accepted by URI host/scheme validation
+        assertTrue(MultiPackDeliveryListener.isValidHttpUrl("https://user:pass@cdn.example.invalid/pack.zip"));
+    }
+
+    @Test
+    void multiPackJoinHandlerUsesHighestPriorityNotMonitorSoFailClosedKickIsSafe() throws NoSuchMethodException {
+        EventHandler handler = MultiPackDeliveryListener.class
+                .getMethod("onPlayerJoin", PlayerJoinEvent.class)
+                .getAnnotation(EventHandler.class);
+        assertEquals(EventPriority.HIGHEST, handler.priority(),
+                "MultiPackDeliveryListener.onPlayerJoin may kick on missing/invalid required pack and must not use MONITOR");
+    }
+
+    @Test
+    void invalidUrlWarningsDoNotLeakCredentialsOrSignedQueryStrings() {
+        String secretUrl = "ftp://alice:SuperSecretPass@cdn.example.invalid/pack.zip?sig=TopSecretToken";
+        TheBackConfig.ResourcePackConfig cfg = new TheBackConfig.ResourcePackConfig(
+                true, true,
+                secretUrl, SHA_V1219,
+                "", "",
+                "", "",
+                secretUrl, SHA_BM,
+                "", ""
+        );
+        List<String> configWarnings = MultiPackDeliveryListener.validateConfig(cfg);
+        assertFalse(configWarnings.isEmpty());
+        for (String w : configWarnings) {
+            assertFalse(w.contains("SuperSecretPass"), "Config warning leaked URL password: " + w);
+            assertFalse(w.contains("TopSecretToken"), "Config warning leaked signed query param: " + w);
+        }
+
+        CapturingLogger cap = newCapturingLogger();
+        MultiPackDeliveryListener.JoinPlan plan = MultiPackDeliveryListener.planJoinDelivery(774, cfg, cap.logger());
+        assertTrue(plan.kickReason() != null);
+        for (String msg : plan.warnings()) {
+            assertFalse(msg.contains("SuperSecretPass"), "JoinPlan warning leaked URL password: " + msg);
+            assertFalse(msg.contains("TopSecretToken"), "JoinPlan warning leaked signed query param: " + msg);
+        }
+        for (String msg : cap.handler().messages) {
+            assertFalse(msg.contains("SuperSecretPass"), "Logged warning leaked URL password: " + msg);
+            assertFalse(msg.contains("TopSecretToken"), "Logged warning leaked signed query param: " + msg);
+        }
+    }
+
+    @Test
+    void performRequiredKickLogsSevereWhenPlayerKickEventIsCancelled() {
+        UUID playerId = UUID.randomUUID();
+        CapturingLogger cancelledCap = newCapturingLogger();
+        boolean cancelledDisconnected = MultiPackDeliveryListener.performRequiredKick(
+                playerId,
+                "missing required core pack",
+                reason -> false,
+                cancelledCap.logger()
+        );
+        assertFalse(cancelledDisconnected);
+        assertTrue(cancelledCap.handler().levels.contains(Level.SEVERE),
+                "Cancelled required-pack kick must log SEVERE");
+        assertTrue(cancelledCap.handler().messages.stream().anyMatch(m -> m.contains(playerId.toString()) && m.contains("cancelled")),
+                "Cancelled required-pack kick log must mention player and cancellation: " + cancelledCap.handler().messages);
+
+        CapturingLogger okCap = newCapturingLogger();
+        boolean okDisconnected = MultiPackDeliveryListener.performRequiredKick(
+                playerId,
+                "missing required core pack",
+                reason -> true,
+                okCap.logger()
+        );
+        assertTrue(okDisconnected);
+        assertTrue(okCap.handler().messages.isEmpty(),
+                "Successful required-pack kick should not log cancellation SEVERE");
     }
 
     @ParameterizedTest
@@ -114,7 +348,7 @@ class ProtocolPackSelectorTest {
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {773, 774, 775, 776})
+    @ValueSource(ints = {773, 774, 775, 776, 777, 778, 779})
     void modernAnd26xProtocolsSelectV1219PlusAndStandardBetterModel(int protocol) {
         TheBackConfig.ResourcePackConfig cfg = fullConfig(true, true, URL_BM_LEGACY, SHA_BM_LEGACY);
         List<PackSpec> packs = MultiPackDeliveryListener.selectPacks(protocol, cfg);
@@ -483,11 +717,13 @@ class ProtocolPackSelectorTest {
 
     private static final class CapturingHandler extends Handler {
         final List<String> messages = new ArrayList<>();
+        final List<Level> levels = new ArrayList<>();
 
         @Override
         public void publish(LogRecord record) {
             if (record != null && record.getMessage() != null) {
                 messages.add(record.getMessage());
+                levels.add(record.getLevel());
             }
         }
 

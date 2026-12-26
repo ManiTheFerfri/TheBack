@@ -137,7 +137,9 @@ try {
             Copy-Item -Force -Path $item.Src -Destination (Join-Path $stagingDir $item.DstName)
         }
 
-        $sha256Lines = foreach ($name in ($copies.DstName | Sort-Object)) {
+        $names = [string[]]($copies.DstName)
+        [System.Array]::Sort($names, [System.StringComparer]::Ordinal)
+        $sha256Lines = foreach ($name in $names) {
             $hash = Get-FileSha256Lower (Join-Path $stagingDir $name)
             "$hash  $name"
         }
@@ -150,7 +152,7 @@ try {
             bettermodel        = Get-FileSha1Lower (Join-Path $stagingDir "TheBack-BetterModel-Pack.zip")
             bettermodel_legacy = Get-FileSha1Lower (Join-Path $stagingDir "TheBack-BetterModel-Legacy.zip")
         }
-        Set-Content -Path (Join-Path $stagingDir "RP-SHA1SUMS.json") -Value (($rpSha1 | ConvertTo-Json) + "`n") -Encoding utf8 -NoNewline
+        Set-Content -Path (Join-Path $stagingDir "RP-SHA1SUMS.json") -Value (($rpSha1 | ConvertTo-Json).Replace("`r`n", "`n") + "`n") -Encoding utf8 -NoNewline
 
         Write-Host "==> [12/12] audit-release (staging)"
         Invoke-Checked "audit-release" { & node tools/audit-release.mjs --dist $stagingDir }

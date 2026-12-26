@@ -288,10 +288,12 @@ export async function buildBetterModelLegacy({
     2
   );
 
-  // Copy all assets/theback_models/models/** and assets/theback_models/textures/** byte-for-byte
+  // Copy all assets/theback_models/models/**, assets/theback_models/textures/**, and LabPBR texture.properties if present
   const copiedPaths = [...entries.keys()]
-    .filter((name) =>
-      /^assets\/theback_models\/(models|textures)\/.+/.test(name)
+    .filter(
+      (name) =>
+        /^assets\/theback_models\/(models|textures)\/.+/.test(name) ||
+        name === "assets/minecraft/optifine/texture.properties"
     )
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 

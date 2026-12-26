@@ -322,16 +322,17 @@ public record TheBackConfig(
     }
 
     /**
-     * Hot-reloads all sections except boot-only {@code world.*}. Any changed {@code world.*} key
-     * keeps its original boot value and is reported in {@link ReloadResult#restartRequiredWarnings()}.
+     * Hot-reloads all sections except boot-only {@code world.*} and {@code diagnostics.self-test-on-startup}.
+     * Any changed boot-only key keeps its original boot value and is reported in
+     * {@link ReloadResult#restartRequiredWarnings()}.
      */
     public ReloadResult reload(FileConfiguration cfg) {
         return reload(cfg, LOGGER);
     }
 
     /**
-     * Hot-reloads all sections except boot-only {@code world.*}, routing validation fallback
-     * warnings to {@code logger}.
+     * Hot-reloads all sections except boot-only {@code world.*} and {@code diagnostics.self-test-on-startup},
+     * routing validation fallback warnings to {@code logger}.
      */
     public ReloadResult reload(FileConfiguration cfg, Logger logger) {
         TheBackConfig parsed = load(cfg, logger);
@@ -364,6 +365,10 @@ public record TheBackConfig(
             warnings.add("world.level324.enable-level1-entrance changed (" + prevWorld.level324().enableLevel1Entrance()
                     + " -> " + nextWorld.level324().enableLevel1Entrance() + "); restart required");
         }
+        if (this.diagnostics.selfTestOnStartup() != parsed.diagnostics.selfTestOnStartup()) {
+            warnings.add("diagnostics.self-test-on-startup changed (" + this.diagnostics.selfTestOnStartup()
+                    + " -> " + parsed.diagnostics.selfTestOnStartup() + "); restart required");
+        }
 
         TheBackConfig merged = new TheBackConfig(
                 prevWorld,
@@ -375,7 +380,7 @@ public record TheBackConfig(
                 parsed.overworld,
                 parsed.mechanics,
                 parsed.entities,
-                parsed.diagnostics
+                this.diagnostics
         );
         return new ReloadResult(merged, warnings);
     }

@@ -90,6 +90,7 @@ public final class TheBackPlugin extends JavaPlugin {
     public static final long DEFAULT_WORLD_SEED = 0x5B2026L;
 
     private volatile TheBackConfig activeConfig;
+    private MacroCellCache macroCellCache;
     private Level0ChunkGenerator level0Generator;
     private Level1ChunkGenerator level1Generator;
     private Level2ChunkGenerator level2Generator;
@@ -162,7 +163,7 @@ public final class TheBackPlugin extends JavaPlugin {
                 exitSpawnRadius
         );
 
-        MacroCellCache sharedCache = new MacroCellCache(
+        this.macroCellCache = new MacroCellCache(
                 worldCfg.macroCacheMaxSize(),
                 worldCfg.macroCacheExpireMinutes(),
                 key -> switch (key.levelId()) {
@@ -174,10 +175,10 @@ public final class TheBackPlugin extends JavaPlugin {
                 }
         );
 
-        this.level0Generator = new Level0ChunkGenerator(level0Synth, carrierRegistry, sharedCache);
-        this.level1Generator = new Level1ChunkGenerator(level1Synth, carrierRegistry, sharedCache);
-        this.level2Generator = new Level2ChunkGenerator(level2Synth, carrierRegistry, sharedCache);
-        this.poolroomsGenerator = new PoolroomsChunkGenerator(poolroomsSynth, carrierRegistry, sharedCache);
+        this.level0Generator = new Level0ChunkGenerator(level0Synth, carrierRegistry, this.macroCellCache);
+        this.level1Generator = new Level1ChunkGenerator(level1Synth, carrierRegistry, this.macroCellCache);
+        this.level2Generator = new Level2ChunkGenerator(level2Synth, carrierRegistry, this.macroCellCache);
+        this.poolroomsGenerator = new PoolroomsChunkGenerator(poolroomsSynth, carrierRegistry, this.macroCellCache);
         this.infGrassGenerator = new InfGrassChunkGenerator(structures, carrierRegistry, worldSeed, exitSpawnRadius);
         this.level324Generator = new Level324ChunkGenerator(
                 structures,
@@ -621,6 +622,13 @@ public final class TheBackPlugin extends JavaPlugin {
         }
         if (lightLeaseRegistry != null) {
             lightLeaseRegistry.clearAll();
+        }
+        if (displayChunkIndex != null) {
+            displayChunkIndex.cleanupAll();
+        }
+        if (macroCellCache != null) {
+            macroCellCache.invalidateAll();
+            macroCellCache.cleanUp();
         }
         String version = getPluginMeta().getVersion();
         getLogger().info("TheBack v" + version + " disabled.");

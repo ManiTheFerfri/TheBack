@@ -58,5 +58,70 @@
       "org/semver4j/semver4j/6.2.0/semver4j-6.2.0.jar": "4050772ac98a71449996209a2ab7de5690dac2c6d037edc2b3119bc63d21cc41",
       "org/semver4j/semver4j/6.2.0/semver4j-6.2.0.pom": "f27b28fa7b60e750b1d37e6263848bbd68e4b412d1686df71a2d81d432d5059d"
     }
+  },
+  "betterModelLibbyLibraries": {
+    "repositories": {
+      "mavenCentral": "https://repo1.maven.org/maven2",
+      "redlance": "https://repo.redlance.org/public"
+    },
+    "note": "BetterModelLibrary (IS_PAPER=true: 11 JARs) + Libby RelocationHelper (3 JARs, matching embedded bytecode SHA-256 digests). Pre-seeded into .tools/server/bm-libs/ and staged into export-run/plugins/BetterModel/.libs/ for deterministic offline export.",
+    "lockedFiles": {
+      "me/lucko/jar-relocator/1.7/jar-relocator-1.7.jar": {
+        "repo": "mavenCentral",
+        "sha256": "6f7d1184e17a90788797e3b9b2e34b87ff9e02bd623851052d78709071c3bb82"
+      },
+      "org/bstats/bstats-base/3.2.1/bstats-base-3.2.1.jar": {
+        "repo": "mavenCentral",
+        "sha256": "ea9af6291004e1e7b1ae820105c48803f513ffdd0229edfd5f2402ea7e8ff9a0"
+      },
+      "org/bstats/bstats-bukkit/3.2.1/bstats-bukkit-3.2.1.jar": {
+        "repo": "mavenCentral",
+        "sha256": "9506152619165f4aa7df9768d755f3c2c9ff8e95a3ccc5ded34cb49b87b50dd4"
+      },
+      "org/incendo/cloud-brigadier/2.0.1/cloud-brigadier-2.0.1.jar": {
+        "repo": "mavenCentral",
+        "sha256": "4c2c0418052dc4317cd7efe75ba355fe5f77faae015aad2410c801e498e37506"
+      },
+      "org/incendo/cloud-bukkit/2.0.1/cloud-bukkit-2.0.1.jar": {
+        "repo": "mavenCentral",
+        "sha256": "95f50374dae55ff3bd1235e882125adc984678736f32daff65fddf73677b7bcd"
+      },
+      "org/incendo/cloud-core/2.1.0/cloud-core-2.1.0.jar": {
+        "repo": "mavenCentral",
+        "sha256": "65ee6ef052aff50904ae534a807d5cd36dc74a33b18aa173b77058eca05154d2"
+      },
+      "org/incendo/cloud-paper/2.0.1/cloud-paper-2.0.1.jar": {
+        "repo": "mavenCentral",
+        "sha256": "ea0c979485c8818d7f7850f96c34643e2638541031264efdae98979c1e42f039"
+      },
+      "org/incendo/cloud-services/2.1.0/cloud-services-2.1.0.jar": {
+        "repo": "mavenCentral",
+        "sha256": "f660b3768142c8e10e15290827c33db8bae3a458faa6a5bbe7b30d86fa9a8e30"
+      },
+      "org/jetbrains/kotlin/kotlin-stdlib/2.5.0/kotlin-stdlib-2.5.0.jar": {
+        "repo": "mavenCentral",
+        "sha256": "6163cdd7e635d01bf9f0329f9b4e7f67bb46454497c235e82d129fee470183a7"
+      },
+      "org/ow2/asm/asm-commons/9.10.1/asm-commons-9.10.1.jar": {
+        "repo": "mavenCentral",
+        "sha256": "6d0abefb7cbf972ea16edb37ec14835372505063a45f976ab7ea889ed9497895"
+      },
+      "org/ow2/asm/asm/9.10.1/asm-9.10.1.jar": {
+        "repo": "mavenCentral",
+        "sha256": "ed825d10ab1399c8c0cb669e688cf0c8c82629b4c8399b58352b68e92ca10fcb"
+      },
+      "org/redlance/mochafloats/lexer/6.3.0/lexer-6.3.0.jar": {
+        "repo": "redlance",
+        "sha256": "2cb71cbbe1aac0e63665c35ec03525504d7568ec51b0c73f1b46efd39072b54d"
+      },
+      "org/redlance/mochafloats/parser/6.3.0/parser-6.3.0.jar": {
+        "repo": "redlance",
+        "sha256": "611a0807a0364ebaa4c5caf295b08a07e8d783c1eeb1ef8cb7487e5d10d01459"
+      },
+      "org/redlance/mochafloats/runtime/6.3.0/runtime-6.3.0.jar": {
+        "repo": "redlance",
+        "sha256": "5f1c361601d95b7632cb07d780eda4eb8b478a86caf9183daca5107625028e91"
+      }
+    }
   }
 }

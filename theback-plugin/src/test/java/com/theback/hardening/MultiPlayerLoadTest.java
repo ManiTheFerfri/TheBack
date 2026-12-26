@@ -1,5 +1,7 @@
 package com.theback.hardening;
 
+import com.github.benmanes.caffeine.cache.Scheduler;
+import com.github.benmanes.caffeine.cache.Ticker;
 import com.theback.carrier.CarrierRegistry;
 import com.theback.config.TheBackConfig;
 import com.theback.flashlight.FlashlightDda;
@@ -38,12 +40,15 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
@@ -108,10 +113,31 @@ class MultiPlayerLoadTest {
         assertEquals(FlashlightManager.LEVEL_NEAR, leaseRegistry.activeLevelAt(sharedKey).orElse(-1));
         assertEquals(FlashlightManager.LEVEL_NEAR, adapter.lightLevels.get(sharedKey));
 
+        // Verify FlashlightManager self-impact masking semantics on solo vs shared beams.
+        assertTrue(FlashlightManager.shouldMaskSelfImpact(1, FlashlightManager.LEVEL_IMPACT));
+        assertFalse(FlashlightManager.shouldMaskSelfImpact(2, FlashlightManager.LEVEL_IMPACT));
+        assertFalse(FlashlightManager.shouldMaskSelfImpact(1, FlashlightManager.LEVEL_NEAR));
+
         leaseRegistry.release(sharedKey, refOwnerA);
         assertEquals(0, leaseRegistry.activeLeaseCount());
         assertTrue(leaseRegistry.activeLevelAt(sharedKey).isEmpty());
         assertNull(adapter.lightLevels.get(sharedKey));
+
+        // Verify FlashlightManager.selectImpactCell steps back past fixture-leased cells.
+        FlashlightDda.BlockCoord air0 = new FlashlightDda.BlockCoord(1, 20, 1);
+        FlashlightDda.BlockCoord air1 = new FlashlightDda.BlockCoord(2, 20, 1);
+        FlashlightDda.RayResult fixtureStepRay = new FlashlightDda.RayResult(List.of(air0, air1), air0, air1, true);
+        BlockKey fixtureKey = new BlockKey(L0_KEY, air1.x(), air1.y(), air1.z());
+        assertTrue(leaseRegistry.acquire(fixtureKey, "fixture:test", 15));
+        assertEquals(
+                air0,
+                FlashlightManager.selectImpactCell(
+                        fixtureStepRay,
+                        c -> leaseRegistry.hasFixtureLeaseAt(new BlockKey(L0_KEY, c.x(), c.y(), c.z()))
+                )
+        );
+        leaseRegistry.release(fixtureKey, "fixture:test");
+        assertEquals(0, leaseRegistry.activeLeaseCount());
 
         // Simulate 20 players sweeping overlapping corridors (walls at x = -2 and x = 18, z = -2 and z = 18).
         int playerCount = 20;
@@ -203,14 +229,9 @@ class MultiPlayerLoadTest {
                 }
             }
 
-            // Disconnect / toggle OFF all 20 players releasing both near and impact leases.
+            // Disconnect / toggle OFF all 20 players using releaseAll(owner), matching FlashlightManager.releasePlayerLights.
             for (int p = 0; p < playerCount; p++) {
-                if (lastNear[p] != null) {
-                    leaseRegistry.release(lastNear[p], owners[p]);
-                }
-                if (lastImpact[p] != null) {
-                    leaseRegistry.release(lastImpact[p], owners[p]);
-                }
+                leaseRegistry.releaseAll(owners[p]);
             }
 
             assertEquals(0, leaseRegistry.activeLeaseCount(), "Zero light leases may leak after disconnect");
@@ -447,6 +468,56 @@ class MultiPlayerLoadTest {
         cache.cleanUp();
         assertTrue(cache.estimatedSize() <= maxCacheSize,
                 "Cache size after reload " + cache.estimatedSize() + " exceeded maximumSize " + maxCacheSize);
+    }
+
+    @Test
+    void macroCellCacheSchedulesProactiveIdleEvictionWithoutManualCleanUp() {
+        assertSame(Scheduler.systemScheduler(), MacroCellCache.defaultScheduler(),
+                "Default MacroCellCache constructor must use Scheduler.systemScheduler()");
+
+        AtomicLong clockNanos = new AtomicLong(0L);
+        Ticker fakeTicker = clockNanos::get;
+        java.util.Queue<Runnable> scheduledTasks = new java.util.concurrent.ConcurrentLinkedQueue<>();
+        CountDownLatch scheduledLatch = new CountDownLatch(1);
+        Scheduler fakeScheduler = (executor, command, delay, unit) -> {
+            scheduledTasks.add(command);
+            scheduledLatch.countDown();
+            return CompletableFuture.completedFuture(null);
+        };
+
+        Level0Synthesizer synthesizer = new Level0Synthesizer(templates, registry, TEST_SEED);
+        MacroCellCache cache = new MacroCellCache(
+                16,
+                10,
+                key -> synthesizer.synthesize(key.mx(), key.mz()),
+                fakeTicker,
+                fakeScheduler
+        );
+
+        MacroCellKey key = new MacroCellKey(Level0Synthesizer.LEVEL_ID, 0, 0);
+        assertNotNull(cache.get(key));
+        assertNotNull(cache.getIfPresent(key));
+
+        // Wait for Caffeine's async buffer drain to register the expiration task on fakeScheduler.
+        try {
+            assertTrue(scheduledLatch.await(5, TimeUnit.SECONDS),
+                    "MacroCellCache must schedule proactive eviction on idle expiry (not rely on disabledScheduler)");
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            fail("Interrupted waiting for Caffeine scheduler");
+        }
+
+        // Advance past expireAfterAccess (10 min) and fire Caffeine's scheduled maintenance task
+        // WITHOUT calling cache.get(...) or cache.cleanUp() directly.
+        clockNanos.addAndGet(TimeUnit.MINUTES.toNanos(11));
+        Runnable task;
+        while ((task = scheduledTasks.poll()) != null) {
+            task.run();
+        }
+
+        assertNull(cache.getIfPresent(key),
+                "Expired macro cell must be evicted by scheduled idle maintenance");
+        assertEquals(0L, cache.estimatedSize());
     }
 
     private static short[] snapshotBlocks(

@@ -12,6 +12,10 @@ world:
 gameplay:
   stuck-in-the-backrooms: false        # replaces upstream custom GameRule (Paper cannot register custom vanilla GameRules)
 
+# First-boot prerequisite: enabled and require-pack both default to true (fail-closed).
+# All Core URLs/SHA-1s start empty, so joining players will be rejected until you set the
+# joining tier's Core URL + 40-char lowercase SHA-1 (or set enabled/require-pack to false)
+# and run /spb reload. See docs/operator-guide.md.
 resource-pack:
   enabled: true
   require-pack: true
