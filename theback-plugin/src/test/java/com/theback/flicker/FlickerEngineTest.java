@@ -13,6 +13,8 @@ import com.theback.light.LightLeaseRegistry.LightWorldAdapter;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -574,5 +576,66 @@ class FlickerEngineTest {
         assertFalse(emStaleRed.on, "Unpowered stale red emergency light must be reconciled to white on chunk load");
         assertEquals(9, leaseRegistry.activeLevelAt(new BlockKey(L0_KEY, 6, 22, 2)).orElse(-1));
         assertEquals(emWhiteId, worldAdapter.displayStates.get(FixtureIndex.packBlockPos(6, 22, 2)));
+    }
+
+    @Test
+    void emergencyLightSyncUsesManifestUnlitLeaseLevelOverride() throws Exception {
+        String manifestJson;
+        try (var in = FlickerEngineTest.class.getResourceAsStream(CarrierRegistry.BUNDLED_MANIFEST_PATH)) {
+            assertNotNull(in, "Bundled carrier manifest must exist");
+            manifestJson = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        // Override one emergency_light white state's lightLeaseLevel from 9 -> 11.
+        int whiteMarker = manifestJson.indexOf("\"red_light\": \"false\"");
+        assertTrue(whiteMarker >= 0, "Expected an emergency_light white state in bundled manifest");
+        int leaseMarker = manifestJson.indexOf("\"lightLeaseLevel\": 9", whiteMarker);
+        assertTrue(leaseMarker > whiteMarker, "Expected lightLeaseLevel: 9 on emergency_light white state");
+        String overridden = manifestJson.substring(0, leaseMarker)
+                + "\"lightLeaseLevel\": 11"
+                + manifestJson.substring(leaseMarker + "\"lightLeaseLevel\": 9".length());
+        assertNotEquals(manifestJson, overridden, "Override regex must match an emergency_light white state");
+        CarrierRegistry customRegistry = CarrierRegistry.load(new StringReader(overridden));
+
+        var emBlock = customRegistry.block("spb-revamped:emergency_light");
+        assertNotNull(emBlock);
+        var whiteState = emBlock.states().stream()
+                .filter(s -> Integer.valueOf(11).equals(s.lightLeaseLevel()))
+                .findFirst()
+                .orElseThrow();
+        int whiteId = whiteState.stateId();
+        Map<String, String> redWhen = new HashMap<>(whiteState.when());
+        redWhen.put("red_light", "true");
+        int redId = customRegistry.resolveStateId("spb-revamped:emergency_light", redWhen);
+        int expectedRedLevel = customRegistry.byStateId(redId).lightLeaseLevel();
+
+        var leaseRegistry = new LightLeaseRegistry(new FakeLightAdapter());
+        var worldAdapter = new FakeFixtureWorldAdapter();
+        var index = new FixtureIndex(customRegistry, new Random(31L));
+        var engine = new FlickerEngine(index, leaseRegistry, worldAdapter, configWith(true, 6), new Random(31L));
+
+        FixtureRecord em = index.registerFixture(L0_KEY, 4, 22, 4, FixtureType.EMERGENCY_LIGHT, whiteId);
+        BlockKey emKey = new BlockKey(L0_KEY, 4, 22, 4);
+        assertEquals(11, em.unlitLeaseLevel);
+        assertEquals(11, em.activeLeaseLevel());
+
+        // Engine sync for unlit white state must acquire rec.unlitLeaseLevel (11), not EMERGENCY_WHITE_LEASE_LEVEL (9).
+        engine.tick();
+        assertFalse(em.on);
+        assertEquals(11, leaseRegistry.activeLevelAt(emKey).orElse(-1));
+
+        // Powering redstone switches to the red state's lease level.
+        worldAdapter.poweredPositions.add(FixtureIndex.packBlockPos(4, 22, 4));
+        engine.onAdjacentPowerChanged(L0_KEY, 5, 22, 4, true);
+        assertTrue(em.on);
+        assertEquals(expectedRedLevel, leaseRegistry.activeLevelAt(emKey).orElse(-1));
+
+        // Removing power restores rec.unlitLeaseLevel (11) after 4 ticks.
+        worldAdapter.poweredPositions.remove(FixtureIndex.packBlockPos(4, 22, 4));
+        engine.onAdjacentPowerChanged(L0_KEY, 5, 22, 4, false);
+        for (int i = 0; i < 4; i++) {
+            engine.tick();
+        }
+        assertFalse(em.on);
+        assertEquals(11, leaseRegistry.activeLevelAt(emKey).orElse(-1));
     }
 }

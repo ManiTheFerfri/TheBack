@@ -12,7 +12,7 @@ if ($LASTEXITCODE -ne 0 -or $nodeVer -notmatch '^v24\.') { throw "Expected Node 
 
 $glslang = Join-Path $PSScriptRoot "..\.tools\glslangValidator.exe"
 if (-not (Test-Path -PathType Leaf $glslang)) {
-    $cmd = Get-Command glslangValidator -ErrorAction SilentlyContinue
+    $cmd = Get-Command glslangValidator -CommandType Application -ErrorAction SilentlyContinue
     if ($null -eq $cmd) { throw "Missing $glslang (and glslangValidator not found on PATH)" }
     $glslang = $cmd.Source
 }
