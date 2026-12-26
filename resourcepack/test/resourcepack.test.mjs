@@ -6,6 +6,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
+import archiver from "archiver";
 import { writeZip } from "../generate.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -727,7 +728,8 @@ test("12. RP model integrity: ceiling tiny_fluorescent_light, UVs in [0,16], zer
       }
     }
 
-    // M-4 regression: preserve exact texel spans and flip orientations on shifted big_pipe / big_pipe_middle faces
+    // M-4 regression: preserve exact texel spans on uniform metal3 pipes, wrap whole-tile slope overflow,
+    // and clamp boundary-straddling stuff1 sprite atlas UVs without shifting onto darker adjacent sprites
     for (const [modelKey, checks] of [
       [
         "assets/theback/models/block/big_pipe.json",
@@ -754,9 +756,86 @@ test("12. RP model integrity: ceiling tiny_fluorescent_light, UVs in [0,16], zer
       }
     }
 
+    const stuff1Model = zip.readJson("assets/theback/models/block/double_sided_shelf_stuff1.json");
+    assert.deepEqual(
+      stuff1Model.elements[6].faces.south.uv,
+      [14.5, 12, 16, 13],
+      `${variant}: stuff1 boundary-straddling UV must clamp without shifting onto maroon pixels`
+    );
+    const slopeModel = zip.readJson("assets/theback/models/block/slope.json");
+    assert.deepEqual(
+      slopeModel.elements[1].faces.east.uv,
+      [8, 3.5, 8.04688, 14.79688],
+      `${variant}: slope whole-tile overflow UV must wrap mod 16 to avoid transparent edge pixels`
+    );
+
     // m-4: black_screen.png is widescreen 64x16 (4:1)
     const bsPng = decodePng(zip.readBuffer("assets/theback/textures/font/black_screen.png"), "black_screen.png");
     assert.equal(bsPng.width, 64, `${variant}: black_screen.png width must be 64`);
     assert.equal(bsPng.height, 16, `${variant}: black_screen.png height must be 16`);
+  }
+});
+
+test("13. buildBetterModelLegacy skips player_limb/cape.json with per-pixel custom_model_data tints", async () => {
+  const { buildBetterModelLegacy, readZipEntries } = await import("../build-bettermodel-legacy.mjs");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "theback-bm-cape-"));
+  try {
+    const inputZip = path.join(tmpDir, "input.zip");
+    const outputZip = path.join(tmpDir, "BetterModel-Legacy.zip");
+    await new Promise((resolve, reject) => {
+      const out = fs.createWriteStream(inputZip);
+      const zip = archiver("zip", { zlib: { level: 6 } });
+      out.on("close", resolve);
+      out.on("error", reject);
+      zip.on("error", reject);
+      zip.pipe(out);
+      zip.append(
+        JSON.stringify({
+          model: {
+            type: "model",
+            model: "theback_models:item/player_limb/player/cape_hash",
+            tints: [{ type: "custom_model_data", index: 0, default: 16777215 }]
+          }
+        }),
+        { name: "assets/theback_models/items/player_limb/player/skin/cape.json" }
+      );
+      zip.append(
+        JSON.stringify({
+          model: {
+            type: "model",
+            model: "theback_models:model/walker_body_1",
+            tints: [{ type: "custom_model_data", default: 16777215 }]
+          }
+        }),
+        { name: "assets/theback_models/items/model/walker_body.json" }
+      );
+      zip.append(JSON.stringify({ elements: [] }), { name: "assets/theback_models/models/model/walker_body_1.json" });
+      zip.finalize();
+    });
+
+    const result = await buildBetterModelLegacy({ inputZip, outputZip });
+    assert.equal(result.overrideCount, 1, "must keep model/walker_body and skip player_limb/cape");
+    assert.equal(result.skippedPlayerLimbCount, 1, "must count cape.json as skipped player_limb");
+    const cmdMap = JSON.parse(readZipEntries(outputZip).get("models-cmd-map.json").toString("utf8"));
+    assert.equal(cmdMap.entries["player_limb/player/skin/cape"], undefined);
+    assert.equal(cmdMap.entries["model/walker_body"].custom_model_data, 50000);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // Also verify the real BetterModel-Legacy.zip artifact when present
+  const realLegacyZip = path.join(BUILD_DIR, "BetterModel-Legacy.zip");
+  if (fs.existsSync(realLegacyZip)) {
+    const cmdMap = JSON.parse(readZipEntries(realLegacyZip).get("models-cmd-map.json").toString("utf8"));
+    assert.equal(
+      cmdMap.entries["player_limb/player/skin/cape"],
+      undefined,
+      "Real BetterModel-Legacy.zip must not ship player_limb/player/skin/cape"
+    );
+    assert.equal(
+      cmdMap.override_count,
+      80,
+      "Real BetterModel-Legacy.zip must contain only the 80 model/ overrides (CMD 50000..50079)"
+    );
   }
 });

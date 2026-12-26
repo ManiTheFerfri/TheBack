@@ -1,5 +1,6 @@
 package com.theback.light;
 
+import com.theback.level.BackroomsLevelId;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.Material;
@@ -384,6 +385,20 @@ public final class LightLeaseRegistry implements Listener {
             return resolveLoadedBlock(key) != null;
         }
 
+        /**
+         * Resolves a pre-existing {@code LIGHT} block snapshot.
+         * Backrooms worlds contain zero static vanilla {@code minecraft:light} blocks (verified
+         * across all 285 upstream NBTs and Java worldgen), so any unleased {@code LIGHT} block
+         * encountered on read is an orphan left behind by an unclean crash autosave and must
+         * restore to {@code WATER} (if waterlogged) or {@code AIR} rather than locking lights on.
+         */
+        static BlockSnapshot snapshotLightBlock(boolean isBackroomsWorld, int lightLevel, boolean waterlogged) {
+            if (isBackroomsWorld) {
+                return waterlogged ? BlockSnapshot.water() : BlockSnapshot.air();
+            }
+            return BlockSnapshot.light(lightLevel, waterlogged);
+        }
+
         @Override
         public BlockSnapshot readBlock(BlockKey key) {
             Block block = resolveLoadedBlock(key);
@@ -404,7 +419,11 @@ public final class LightLeaseRegistry implements Listener {
                 case LIGHT -> {
                     BlockData data = block.getBlockData();
                     if (data instanceof Light light) {
-                        yield BlockSnapshot.light(light.getLevel(), light.isWaterlogged());
+                        yield snapshotLightBlock(
+                                BackroomsLevelId.isBackroomsWorld(block.getWorld()),
+                                light.getLevel(),
+                                light.isWaterlogged()
+                        );
                     }
                     yield BlockSnapshot.nonReplaceable();
                 }

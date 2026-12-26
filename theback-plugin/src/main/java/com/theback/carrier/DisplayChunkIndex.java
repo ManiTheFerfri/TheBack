@@ -254,6 +254,22 @@ public final class DisplayChunkIndex implements Listener {
         return chunkMap.get(packLocalPos(bx & 15, by, bz & 15));
     }
 
+    /**
+     * Populates the narrow-pole spatial index for a chunk (used by headless unit tests where
+     * {@code ItemStack}/{@code Bukkit.getItemFactory()} is unavailable).
+     */
+    void putPolesForChunk(UUID worldId, ChunkPos pos, List<PoleEntry> poles) {
+        if (poles == null || poles.isEmpty()) {
+            polesByWorldChunk.computeIfPresent(worldId, (id, map) -> {
+                map.remove(pos);
+                return map.isEmpty() ? null : map;
+            });
+            return;
+        }
+        polesByWorldChunk.computeIfAbsent(worldId, k -> new ConcurrentHashMap<>())
+                .put(pos, List.copyOf(poles));
+    }
+
     public void clearWorld(UUID worldId) {
         polesByWorldChunk.remove(worldId);
         displaysByWorldChunk.remove(worldId);
@@ -277,6 +293,15 @@ public final class DisplayChunkIndex implements Listener {
     }
 
     /**
+     * Compensates for Minecraft's {@code ItemDisplayEntityRenderer}, which unconditionally
+     * post-multiplies {@code RotationAxis.POSITIVE_Y.rotation(PI)} before rendering the item.
+     * Placed in {@code rightRotation} so the net model rotation equals exact vanilla
+     * {@code ModelRotation}: {@code R_y(-yRot) * R_x(-xRot) * R_y(PI) * R_y(PI) = R_y(-yRot) * R_x(-xRot)}.
+     */
+    static final Quaternionf ITEM_DISPLAY_Y_COMPENSATION =
+            new Quaternionf().rotateY((float) Math.PI);
+
+    /**
      * Builds the exact Minecraft blockstate rotation quaternion for an {@link ItemDisplay}
      * without pitch clamping (supporting full {@code 0/90/180/270} rotations).
      */
@@ -286,16 +311,23 @@ public final class DisplayChunkIndex implements Listener {
                 .rotateX((float) Math.toRadians(-xRot));
     }
 
+    /**
+     * Builds the {@link Transformation} for a managed {@link ItemDisplay} prop, including
+     * the 180° Y compensation for {@code ItemDisplayEntityRenderer}.
+     */
+    static Transformation buildPropTransformation(int xRot, int yRot) {
+        return new Transformation(
+                new Vector3f(0f, 0f, 0f),
+                buildBlockstateRotation(xRot, yRot),
+                new Vector3f(1f, 1f, 1f),
+                new Quaternionf(ITEM_DISPLAY_Y_COMPENSATION)
+        );
+    }
+
     private ItemDisplay spawnManagedDisplay(World world, int wx, int wy, int wz, CarrierState state) {
         Location loc = new Location(world, wx + 0.5, wy + 0.5, wz + 0.5, 0f, 0f);
         ItemStack stack = createPropItemStack(state);
-        Quaternionf rot = buildBlockstateRotation(state.xRot(), state.yRot());
-        Transformation transformation = new Transformation(
-                new Vector3f(0f, 0f, 0f),
-                rot,
-                new Vector3f(1f, 1f, 1f),
-                new Quaternionf()
-        );
+        Transformation transformation = buildPropTransformation(state.xRot(), state.yRot());
         return world.spawn(loc, ItemDisplay.class, display -> {
             display.setPersistent(false);
             display.setItemStack(stack);

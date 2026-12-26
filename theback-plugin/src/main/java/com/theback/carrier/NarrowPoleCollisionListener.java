@@ -1,8 +1,10 @@
 package com.theback.carrier;
 
 import com.theback.carrier.DisplayChunkIndex.PoleEntry;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -72,6 +74,10 @@ public final class NarrowPoleCollisionListener implements Listener {
         if (world == null || !isBackroomsWorld.test(world)) {
             return;
         }
+        Player player = event.getPlayer();
+        if (player != null && player.getGameMode() == GameMode.SPECTATOR) {
+            return;
+        }
         Location from = event.getFrom();
         if (from.getX() == to.getX() && from.getY() == to.getY() && from.getZ() == to.getZ()) {
             return;
@@ -85,7 +91,10 @@ public final class NarrowPoleCollisionListener implements Listener {
         double nx = to.getX();
         double ny = to.getY();
         double nz = to.getZ();
-        double playerTop = ny + DEFAULT_PLAYER_HEIGHT;
+        double playerHeight = player != null && player.getHeight() > 0.0
+                ? player.getHeight()
+                : DEFAULT_PLAYER_HEIGHT;
+        double playerTop = ny + playerHeight;
         boolean adjusted = false;
 
         for (PoleEntry pole : poles) {
