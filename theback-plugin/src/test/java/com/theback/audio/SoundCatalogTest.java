@@ -48,6 +48,7 @@ class SoundCatalogTest {
 
         assertFalse(catalog.hasKey("vanilla_wood_step"));
         assertFalse(catalog.hasKey("vanilla_copper_step"));
+        assertFalse(catalog.hasKey("vanilla_stone_step"));
         assertTrue(catalog.hasKey("theback:ambience"));
         assertEquals(Key.key("theback", "ambience"), catalog.key("ambience"));
         assertEquals(Key.key("theback", "ambience"), catalog.key("theback:ambience"));
@@ -210,7 +211,8 @@ class SoundCatalogTest {
         boolean stopped = false;
         for (int i = 0; i < 95; i++) {
             List<LoopCommand> cmds = scheduler.stepPlayer(unwinding);
-            if (hasCommand(cmds, Action.STOP, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING)) {
+            if (hasCommand(cmds, Action.STOP, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING)
+                    && !hasCommand(cmds, Action.PLAY, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING)) {
                 stopped = true;
                 break;
             }
@@ -246,7 +248,8 @@ class SoundCatalogTest {
         boolean stoppedAgain = false;
         for (int i = 0; i < 95; i++) {
             List<LoopCommand> cmds = scheduler.stepPlayer(unwinding);
-            if (hasCommand(cmds, Action.STOP, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING)) {
+            if (hasCommand(cmds, Action.STOP, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING)
+                    && !hasCommand(cmds, Action.PLAY, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING)) {
                 stoppedAgain = true;
                 break;
             }
@@ -265,7 +268,8 @@ class SoundCatalogTest {
         boolean stoppedThird = false;
         for (int i = 0; i < 95; i++) {
             List<LoopCommand> cmds = scheduler.stepPlayer(unwinding);
-            if (hasCommand(cmds, Action.STOP, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING)) {
+            if (hasCommand(cmds, Action.STOP, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING)
+                    && !hasCommand(cmds, Action.PLAY, AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING)) {
                 stoppedThird = true;
                 break;
             }
@@ -611,6 +615,127 @@ class SoundCatalogTest {
         assertEquals(gasTicks, scheduler.activeLoopsFor(id).get(AmbienceScheduler.TRACK_GAS_PIPE).remainingTicks());
     }
 
+    @Test
+    void fluorescent2QueriedInLevel2AndPoolroomsAndSkippedOnBlackoutOrOverworld() {
+        for (BackroomsLevelId level : List.of(
+                BackroomsLevelId.LEVEL0,
+                BackroomsLevelId.LEVEL1,
+                BackroomsLevelId.LEVEL2,
+                BackroomsLevelId.POOLROOMS,
+                BackroomsLevelId.LEVEL324,
+                BackroomsLevelId.INFINITE_FIELD
+        )) {
+            assertTrue(AmbienceScheduler.shouldQueryFluorescent2(level),
+                    "Expected fluorescent_light2 query enabled for " + level);
+        }
+        assertFalse(AmbienceScheduler.shouldQueryFluorescent2(BackroomsLevelId.OVERWORLD));
+        assertFalse(AmbienceScheduler.shouldQueryFluorescent2(null));
+
+        Vec3 marker = new Vec3(4.5, 22.5, 6.5);
+        int[] queryCalls = {0};
+        AmbienceContext ctx = new AmbienceContext() {
+            @Override
+            public Vec3 nearestFluorescent2Center(
+                    BackroomsLevelId level, double px, double py, double pz, double maxDist) {
+                queryCalls[0]++;
+                assertEquals(AmbienceScheduler.FLUORESCENT2_MAX_DIST, maxDist, DEPS);
+                return (level == BackroomsLevelId.LEVEL2 || level == BackroomsLevelId.POOLROOMS) ? marker : null;
+            }
+        };
+
+        assertEquals(marker, AmbienceScheduler.resolveFluorescent2Center(
+                ctx, BackroomsLevelId.LEVEL2, 0, 20, 0, LightState.ON));
+        assertEquals(marker, AmbienceScheduler.resolveFluorescent2Center(
+                ctx, BackroomsLevelId.POOLROOMS, 0, 106, 0, LightState.ON));
+        assertEquals(2, queryCalls[0]);
+
+        // Blackout and Overworld must short-circuit without querying.
+        assertEquals(null, AmbienceScheduler.resolveFluorescent2Center(
+                ctx, BackroomsLevelId.LEVEL2, 0, 20, 0, LightState.BLACKOUT));
+        assertEquals(null, AmbienceScheduler.resolveFluorescent2Center(
+                ctx, BackroomsLevelId.OVERWORLD, 0, 70, 0, LightState.ON));
+        assertEquals(2, queryCalls[0]);
+    }
+
+    @Test
+    void smilerGlitchAndCreakingFadeRetriggerOnSteppedVolumeChanges() {
+        SoundCatalog catalog = SoundCatalog.loadBundled();
+        AmbienceScheduler scheduler = new AmbienceScheduler(catalog, AmbienceContext.EMPTY);
+        UUID id = UUID.randomUUID();
+
+        // Drive smiler_glitch from tick 1 (1/80 = 0.0125 -> vol 0.1125) to tick 80 (1.0 -> vol 1.1).
+        List<Float> glitchPlayVolumes = new java.util.ArrayList<>();
+        for (int t = 1; t <= 80; t++) {
+            float glitch = t / 80.0f;
+            List<LoopCommand> cmds = scheduler.stepPlayer(new PlayerSnapshot(
+                    id, BackroomsLevelId.LEVEL0, 0, 21, 0,
+                    false, 0, LightState.ON, false, 0.0f, true, glitch,
+                    null, null, null, null));
+            int stopIdx = -1;
+            int playIdx = -1;
+            for (int i = 0; i < cmds.size(); i++) {
+                LoopCommand cmd = cmds.get(i);
+                if (!AmbienceScheduler.TRACK_SMILER_GLITCH.equals(cmd.track())) {
+                    continue;
+                }
+                if (cmd.action() == Action.STOP) {
+                    stopIdx = i;
+                } else if (cmd.action() == Action.PLAY) {
+                    playIdx = i;
+                    glitchPlayVolumes.add(cmd.volume());
+                }
+            }
+            if (t > 1 && playIdx >= 0) {
+                assertTrue(stopIdx >= 0 && stopIdx < playIdx,
+                        "Expected STOP before stepped PLAY re-trigger at t=" + t);
+            }
+        }
+        // Must NOT stay stuck at initial 0.1125f across the 14.5s loop.
+        assertTrue(glitchPlayVolumes.size() >= 4,
+                "Expected stepped re-triggers during 80t smiler_glitch ramp, got " + glitchPlayVolumes);
+        assertEquals(0.1125f, glitchPlayVolumes.get(0), EPS);
+        assertTrue(glitchPlayVolumes.get(glitchPlayVolumes.size() - 1) >= 0.85f,
+                "Expected smiler_glitch playing volume to crescendo >= 0.85f, got " + glitchPlayVolumes);
+        assertEquals(glitchPlayVolumes.get(glitchPlayVolumes.size() - 1),
+                scheduler.activeLoopsFor(id).get(AmbienceScheduler.TRACK_SMILER_GLITCH).playingVolume(), EPS);
+
+        // Drive level2_warp_creaking_loop unwind (0.9 -> 0.3 over 60t) and verify stepped fade re-triggers.
+        UUID id2 = UUID.randomUUID();
+        scheduler.stepPlayer(new PlayerSnapshot(
+                id2, BackroomsLevelId.LEVEL2, 0, 20, 0,
+                false, 0, LightState.ON, true, 0.02f, true, 0.0f,
+                null, null, null, null));
+        List<Float> creakFadePlays = new java.util.ArrayList<>();
+        for (int t = 1; t <= 60; t++) {
+            List<LoopCommand> cmds = scheduler.stepPlayer(new PlayerSnapshot(
+                    id2, BackroomsLevelId.LEVEL2, 0, 20, 0,
+                    false, 0, LightState.ON, false, 0.01f, true, 0.0f,
+                    null, null, null, null));
+            int stopIdx = -1;
+            int playIdx = -1;
+            for (int i = 0; i < cmds.size(); i++) {
+                LoopCommand cmd = cmds.get(i);
+                if (!AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING.equals(cmd.track())) {
+                    continue;
+                }
+                if (cmd.action() == Action.STOP) {
+                    stopIdx = i;
+                } else if (cmd.action() == Action.PLAY) {
+                    playIdx = i;
+                    creakFadePlays.add(cmd.volume());
+                }
+            }
+            if (playIdx >= 0) {
+                assertTrue(stopIdx >= 0 && stopIdx < playIdx,
+                        "Expected STOP before stepped fade PLAY at unwind tick " + t);
+            }
+        }
+        assertEquals(2, creakFadePlays.size(),
+                "Expected 2 stepped fade PLAY updates (~0.64f, ~0.38f) over 60t unwind, got " + creakFadePlays);
+        assertEquals(0.64f, creakFadePlays.get(0), 1e-3f);
+        assertEquals(0.38f, creakFadePlays.get(1), 1e-3f);
+    }
+
     private static PlayerSnapshot snapshot(UUID id, BackroomsLevelId level, double x, double y, double z) {
         return new PlayerSnapshot(
                 id, level, x, y, z,
@@ -626,6 +751,57 @@ class SoundCatalogTest {
             }
         }
         return false;
+    }
+
+    @Test
+    void creakingVolumeRestoresWhenNewWarpStartsDuringUnwind() {
+        SoundCatalog catalog = SoundCatalog.loadBundled();
+        AmbienceScheduler scheduler = new AmbienceScheduler(catalog, new AmbienceScheduler.AmbienceContext() {});
+        UUID playerId = UUID.randomUUID();
+
+        // Start warp -> plays creaking at CREAKING_BASE_VOLUME (0.9f).
+        List<LoopCommand> startCmds = scheduler.stepPlayer(new PlayerSnapshot(
+                playerId, BackroomsLevelId.LEVEL2, 0.0, 20.0, 0.0,
+                false, 0, LightState.ON, true, 12.0f,
+                false, 0.0f, null, null, null, null
+        ));
+        assertTrue(startCmds.stream().anyMatch(c ->
+                c.action() == LoopCommand.Action.PLAY
+                        && AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING.equals(c.track())
+                        && Math.abs(c.volume() - AmbienceScheduler.CREAKING_BASE_VOLUME) < 1.0e-5f));
+
+        // Unwind for 26 ticks so playback volume drops from 0.9f to 0.64f.
+        boolean sawFadedReplay = false;
+        for (int t = 0; t < 26; t++) {
+            List<LoopCommand> cmds = scheduler.stepPlayer(new PlayerSnapshot(
+                    playerId, BackroomsLevelId.LEVEL2, 0.0, 20.0, 0.0,
+                    false, 0, LightState.ON, false, 12.0f,
+                    false, 0.0f, null, null, null, null
+            ));
+            if (cmds.stream().anyMatch(c ->
+                    c.action() == LoopCommand.Action.PLAY
+                            && AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING.equals(c.track())
+                            && c.volume() < 0.70f)) {
+                sawFadedReplay = true;
+            }
+        }
+        assertTrue(sawFadedReplay, "Expected creaking fade replay during 26-tick unwind");
+
+        // Immediately start another warp: fadingOut() becomes false and volume must restore to 0.9f.
+        List<LoopCommand> restartCmds = scheduler.stepPlayer(new PlayerSnapshot(
+                playerId, BackroomsLevelId.LEVEL2, 0.0, 20.0, 0.0,
+                false, 0, LightState.ON, true, 12.0f,
+                false, 0.0f, null, null, null, null
+        ));
+        assertTrue(restartCmds.stream().anyMatch(c ->
+                        c.action() == LoopCommand.Action.STOP
+                                && AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING.equals(c.track())),
+                "Expected stop of faded creaking loop when new warp starts");
+        assertTrue(restartCmds.stream().anyMatch(c ->
+                        c.action() == LoopCommand.Action.PLAY
+                                && AmbienceScheduler.TRACK_LEVEL2_WARP_CREAKING.equals(c.track())
+                                && Math.abs(c.volume() - AmbienceScheduler.CREAKING_BASE_VOLUME) < 1.0e-5f),
+                "Expected creaking replay at base volume 0.9f when new warp starts during unwind");
     }
 
     private static String buildValidJson(String omitKey, boolean addExtra, int durationMs) {

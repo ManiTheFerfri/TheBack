@@ -1,6 +1,8 @@
 package com.theback.entity.walker;
 
 import kr.toxicity.model.api.BetterModel;
+import kr.toxicity.model.api.animation.AnimationIterator;
+import kr.toxicity.model.api.animation.AnimationModifier;
 import kr.toxicity.model.api.bone.RenderedBone;
 import kr.toxicity.model.api.data.renderer.ModelRenderer;
 import kr.toxicity.model.api.tracker.EntityTracker;
@@ -22,8 +24,15 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class WalkerBetterModelRig implements WalkerRig {
     public static final String MODEL_NAME = "walker";
+    public static final String IDLE_ANIMATION = "idle";
     public static final String ROOT_BONE = "root";
     public static final String EYES_BONE = "eyes";
+
+    // Use AnimationModifier.Builder's default startTicks=1 (never .start(0)) so tick 1 runs with
+    // interpolationDuration() >= 1 and BetterModel 3.9.0 invokes position/localRot modifiers.
+    private static final AnimationModifier IDLE_MODIFIER = AnimationModifier.builder()
+            .type(AnimationIterator.Type.LOOP)
+            .build();
 
     private static final int FULL_BRIGHT_BLOCK = 15;
     private static final int FULL_BRIGHT_SKY = 15;
@@ -41,6 +50,10 @@ public final class WalkerBetterModelRig implements WalkerRig {
     private WalkerBetterModelRig(EntityTracker tracker) {
         this.tracker = tracker;
         this.legs = new SegmentState[WalkerPhysics.LEG_COUNT][];
+
+        // Lock EntityBodyRotator so BetterModel never applies a second, lagged yaw rotation on top of
+        // WalkerPhysics.computeRootBoneQuaternion (anchor stays at yaw=0, pitch=0).
+        this.tracker.bodyRotator().lockRotation(true);
 
         // Register each bone modifier exactly once because BetterModel chains modifiers via Function.andThen.
         RenderedBone rootBone = tracker.bone(ROOT_BONE);
@@ -81,6 +94,10 @@ public final class WalkerBetterModelRig implements WalkerRig {
             }
             this.legs[legIdx] = segments;
         }
+
+        // Start looping 1-tick ladder "idle" animation (default startTicks=1) so BetterModel 3.9.0
+        // invokes position & localRot modifiers on root and all 34 leg segments from tick 1.
+        this.tracker.animate(IDLE_ANIMATION, IDLE_MODIFIER);
     }
 
     /**

@@ -1,6 +1,7 @@
 package com.theback.entity.skinwalker;
 
 import kr.toxicity.model.api.BetterModel;
+import kr.toxicity.model.api.animation.AnimationIterator;
 import kr.toxicity.model.api.animation.AnimationModifier;
 import kr.toxicity.model.api.bone.RenderedBone;
 import kr.toxicity.model.api.bukkit.platform.BukkitAdapter;
@@ -9,6 +10,7 @@ import kr.toxicity.model.api.player.PlayerLimb;
 import kr.toxicity.model.api.profile.ModelProfile;
 import kr.toxicity.model.api.tracker.EntityTracker;
 import kr.toxicity.model.api.tracker.TrackerModifier;
+import kr.toxicity.model.api.tracker.TrackerUpdateAction;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.joml.Quaternionf;
@@ -36,7 +38,18 @@ public final class SkinWalkerBetterModelRig implements SkinWalkerRig {
     public static final String DISGUISE_MODEL_NAME = "skin_walker_disguise";
     public static final String FINAL_MODEL_NAME = "skin_walker_final";
     public static final String FALLBACK_LIMB_NAME = "steve";
+    public static final String IDLE_ANIMATION = "idle";
     public static final String TRANSITION_ANIMATION = "transition";
+
+    // Use AnimationModifier.Builder's default startTicks=1 (never .start(0)) so tick 1 runs with
+    // interpolationDuration() >= 1 and BetterModel 3.9.0 invokes position/localRot modifiers.
+    private static final AnimationModifier IDLE_MODIFIER = AnimationModifier.builder()
+            .type(AnimationIterator.Type.LOOP)
+            .build();
+    private static final AnimationModifier TRANSITION_MODIFIER = AnimationModifier.builder()
+            .type(AnimationIterator.Type.PLAY_ONCE)
+            .priority(10)
+            .build();
 
     public static final String BODY_BONE = "body";
     public static final String HEAD_BONE = "head";
@@ -50,22 +63,35 @@ public final class SkinWalkerBetterModelRig implements SkinWalkerRig {
     private static final float MAX_HEAD_YAW_OFFSET_DEG = 50.0f;
     private static final float LOOK_SMOOTH_FACTOR = 0.28f;
 
-    private static final Map<String, PlayerLimb> DISGUISE_LIMB_MAPPERS = Map.of(
-            "head", PlayerLimb.HEAD,
-            "right_arm", PlayerLimb.RIGHT_ARM,
-            "left_arm", PlayerLimb.LEFT_ARM,
-            "body", PlayerLimb.CHEST,
-            "right_leg", PlayerLimb.RIGHT_LEG,
-            "left_leg", PlayerLimb.LEFT_LEG
+    // Full 12-part BetterModel 3.9.0 BoneTags-prefixed player limb map for disguised SkinWalker.
+    private static final Map<String, PlayerLimb> DISGUISE_LIMB_MAPPERS = Map.ofEntries(
+            Map.entry("ph_skin_head", PlayerLimb.HEAD),
+            Map.entry("pc_skin_chest", PlayerLimb.CHEST),
+            Map.entry("pw_skin_waist", PlayerLimb.WAIST),
+            Map.entry("phip_skin_hip", PlayerLimb.HIP),
+            Map.entry("pra_skin_rarm", PlayerLimb.RIGHT_ARM),
+            Map.entry("prfa_skin_rforearm", PlayerLimb.RIGHT_FOREARM),
+            Map.entry("pla_skin_larm", PlayerLimb.LEFT_ARM),
+            Map.entry("plfa_skin_lforearm", PlayerLimb.LEFT_FOREARM),
+            Map.entry("prl_skin_rleg", PlayerLimb.RIGHT_LEG),
+            Map.entry("prfl_skin_rforeleg", PlayerLimb.RIGHT_FORELEG),
+            Map.entry("pll_skin_lleg", PlayerLimb.LEFT_LEG),
+            Map.entry("plfl_skin_lforeleg", PlayerLimb.LEFT_FORELEG)
     );
 
     // Do NOT bind HEAD or headwear on true form: those use custom final_form_head_texture.png & skinwalker_eyes.png.
-    private static final Map<String, PlayerLimb> TRUE_FORM_LIMB_MAPPERS = Map.of(
-            "right_arm", PlayerLimb.RIGHT_ARM,
-            "left_arm", PlayerLimb.LEFT_ARM,
-            "body", PlayerLimb.CHEST,
-            "right_leg", PlayerLimb.RIGHT_LEG,
-            "left_leg", PlayerLimb.LEFT_LEG
+    private static final Map<String, PlayerLimb> TRUE_FORM_LIMB_MAPPERS = Map.ofEntries(
+            Map.entry("pc_skin_chest", PlayerLimb.CHEST),
+            Map.entry("pw_skin_waist", PlayerLimb.WAIST),
+            Map.entry("phip_skin_hip", PlayerLimb.HIP),
+            Map.entry("pra_skin_rarm", PlayerLimb.RIGHT_ARM),
+            Map.entry("prfa_skin_rforearm", PlayerLimb.RIGHT_FOREARM),
+            Map.entry("pla_skin_larm", PlayerLimb.LEFT_ARM),
+            Map.entry("plfa_skin_lforearm", PlayerLimb.LEFT_FOREARM),
+            Map.entry("prl_skin_rleg", PlayerLimb.RIGHT_LEG),
+            Map.entry("prfl_skin_rforeleg", PlayerLimb.RIGHT_FORELEG),
+            Map.entry("pll_skin_lleg", PlayerLimb.LEFT_LEG),
+            Map.entry("plfl_skin_lforeleg", PlayerLimb.LEFT_FORELEG)
     );
 
     private final AtomicReference<EntityTracker> activeTracker = new AtomicReference<>();
@@ -142,6 +168,7 @@ public final class SkinWalkerBetterModelRig implements SkinWalkerRig {
                 if (tracker != null) {
                     bindLimbMappers(tracker, DISGUISE_LIMB_MAPPERS);
                     bindSharedBodyAndHeadModifiers(tracker);
+                    tracker.animate(IDLE_ANIMATION, IDLE_MODIFIER);
                     this.usingLimbFallback.set(false);
                     replaceTracker(tracker);
                     return true;
@@ -171,7 +198,8 @@ public final class SkinWalkerBetterModelRig implements SkinWalkerRig {
 
     private static void bindLimbMappers(EntityTracker tracker, Map<String, PlayerLimb> mappers) {
         for (Map.Entry<String, PlayerLimb> entry : mappers.entrySet()) {
-            RenderedBone bone = tracker.bone(entry.getKey());
+            String rawName = entry.getKey();
+            RenderedBone bone = tracker.bone(b -> rawName.equals(b.name().rawName()));
             if (bone != null) {
                 try {
                     bone.setItemMapper(entry.getValue());
@@ -180,6 +208,9 @@ public final class SkinWalkerBetterModelRig implements SkinWalkerRig {
                 }
             }
         }
+        // Recompute item stacks immediately so cached/synchronous ModelProfile completion never
+        // leaves bones stuck displaying player_placeholder.png.
+        tracker.update(TrackerUpdateAction.itemMapping());
     }
 
     private void bindSharedBodyAndHeadModifiers(EntityTracker tracker) {
@@ -228,6 +259,10 @@ public final class SkinWalkerBetterModelRig implements SkinWalkerRig {
                 }
             }
         }
+
+        // Start looping 1-tick ladder "idle" animation (default startTicks=1) so BetterModel 3.9.0
+        // invokes body, head, and all 16 spider-leg modifiers from tick 1.
+        tracker.animate(IDLE_ANIMATION, IDLE_MODIFIER);
     }
 
     private void replaceTracker(EntityTracker next) {
@@ -255,7 +290,7 @@ public final class SkinWalkerBetterModelRig implements SkinWalkerRig {
             this.transitionAnimActive.set(true);
             boolean started = tracker.animate(
                     TRANSITION_ANIMATION,
-                    AnimationModifier.DEFAULT_WITH_PLAY_ONCE,
+                    TRANSITION_MODIFIER,
                     () -> this.transitionAnimActive.set(false)
             );
             if (!started) {

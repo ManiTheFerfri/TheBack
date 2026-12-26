@@ -315,6 +315,20 @@ class WalkerPhysicsTest {
         }
     }
 
+    @Test
+    void walkerControllerLocksLegYawFrameAndSettlesFeetWhenStandingStill() {
+        // C-4 regression: anchor & leg transforms stay locked at 0.0f so root does not double-rotate yaw.
+        assertEquals(0.0f, WalkerController.ANCHOR_YAW, 1.0e-6f);
+        assertEquals(0.0f, WalkerController.ANCHOR_PITCH, 1.0e-6f);
+        assertEquals(0.0f, WalkerController.legTransformYawDeg(), 1.0e-6f);
+
+        // Minor #1 regression: foot-step threshold tightens from 2.0 to 0.2 after 20 ticks standing still.
+        assertEquals(WalkerPhysics.MAX_STEP_DISTANCE, WalkerController.maxStepDistance(0), EPS);
+        assertEquals(WalkerPhysics.MAX_STEP_DISTANCE, WalkerController.maxStepDistance(WalkerPhysics.STAND_STILL_COUNTER - 1), EPS);
+        assertEquals(WalkerPhysics.MAX_STANDING_STILL_DISTANCE, WalkerController.maxStepDistance(WalkerPhysics.STAND_STILL_COUNTER), EPS);
+        assertEquals(WalkerPhysics.MAX_STANDING_STILL_DISTANCE, WalkerController.maxStepDistance(100), EPS);
+    }
+
     private static void assertVectorEquals(Vector3d expected, Vector3d actual) {
         assertEquals(expected.x, actual.x, EPS, "x mismatch: expected " + expected + " actual " + actual);
         assertEquals(expected.y, actual.y, EPS, "y mismatch: expected " + expected + " actual " + actual);
