@@ -148,6 +148,8 @@ function writeSyntheticDist(dir, {
   extraDir = false,
   duplicateSha256 = false,
   omitShaderBlockProps = false,
+  bmSourcesIdleAnim = undefined,
+  omitBbmodel = null,
 } = {}) {
   fs.mkdirSync(dir, { recursive: true });
   const lic = "GNU GENERAL PUBLIC LICENSE\nVersion 3\n";
@@ -187,11 +189,23 @@ function writeSyntheticDist(dir, {
   addZip("TheBack-RP-Legacy.zip", {
     "pack.mcmeta": JSON.stringify({ pack: { pack_format: 34, supported_formats: [34, 42], description: ATTRIB } }),
   });
-  addZip("TheBack-BetterModel-Sources.zip", {
+  const validIdleAnim = { name: "idle", loop: "loop", length: 2.0 };
+  const bmSourceEntries = {
     "LICENSE": lic,
     "CREDITS.txt": ATTRIB,
-    "walker.bbmodel": JSON.stringify({ name: "walker" }),
-  });
+  };
+  for (const [bbFile, modelName] of [
+    ["walker.bbmodel", "walker"],
+    ["skin_walker_disguise.bbmodel", "skin_walker_disguise"],
+    ["skin_walker_final.bbmodel", "skin_walker_final"],
+  ]) {
+    if (omitBbmodel === bbFile) continue;
+    const anims = bbFile === "walker.bbmodel" && bmSourcesIdleAnim !== undefined
+      ? bmSourcesIdleAnim
+      : [validIdleAnim];
+    bmSourceEntries[bbFile] = JSON.stringify({ name: modelName, animations: anims });
+  }
+  addZip("TheBack-BetterModel-Sources.zip", bmSourceEntries);
 
   const bmRotation = bmEuler
     ? { x: 12.5, y: 0, z: 0 }
@@ -310,6 +324,10 @@ test("audit-release.mjs enforces CRITICAL-1, MAJOR-3, legacy light_emission, str
       ["stray_dir", { extraDir: true }, "Unexpected non-file entry in dist/: stray-dir"],
       ["duplicate_sha256", { duplicateSha256: true }, "Duplicate entry in SHA256SUMS.txt"],
       ["missing_shader_block_props", { omitShaderBlockProps: true }, "missing shaders/block.properties"],
+      ["bbmodel_missing_idle", { bmSourcesIdleAnim: [] }, 'walker.bbmodel missing looping "idle" animation'],
+      ["bbmodel_non_looping_idle", { bmSourcesIdleAnim: [{ name: "idle", loop: "once", length: 2.0 }] }, 'walker.bbmodel missing looping "idle" animation'],
+      ["bbmodel_short_idle", { bmSourcesIdleAnim: [{ name: "idle", loop: "loop", length: 0.5 }] }, 'walker.bbmodel missing looping "idle" animation'],
+      ["bbmodel_missing_required", { omitBbmodel: "skin_walker_final.bbmodel" }, "missing required skin_walker_final.bbmodel"],
     ];
 
     for (const [label, opts, expectedText] of cases) {

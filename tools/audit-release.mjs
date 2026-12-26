@@ -20,6 +20,11 @@ const CORE_RP_FILES = [
 const BM_SOURCES_FILE = "TheBack-BetterModel-Sources.zip";
 const BM_PACK_FILE = "TheBack-BetterModel-Pack.zip";
 const BM_LEGACY_FILE = "TheBack-BetterModel-Legacy.zip";
+const REQUIRED_BBMODELS = [
+  "walker.bbmodel",
+  "skin_walker_disguise.bbmodel",
+  "skin_walker_final.bbmodel",
+];
 const SHADER_FILES = [
   "TheBack-Shaders-Cinema-GL43.zip",
   "TheBack-Shaders-Compat-GL41.zip",
@@ -393,6 +398,38 @@ function checkModelJsonInZip(zipLabel, entries, errors, { rejectLightEmission = 
   }
 }
 
+function checkBbmodelIdleAnimations(zipLabel, entries, errors) {
+  for (const name of REQUIRED_BBMODELS) {
+    if (!entries.has(name)) {
+      errors.push(`[BM] ${zipLabel}: missing required ${name}`);
+      continue;
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(entries.get(name)().toString("utf8"));
+    } catch (err) {
+      errors.push(`[BM] ${zipLabel}:${name} invalid JSON (${err.message})`);
+      continue;
+    }
+    const anims = Array.isArray(parsed?.animations) ? parsed.animations : [];
+    const hasLoopingIdle = anims.some(
+      (a) =>
+        a &&
+        typeof a === "object" &&
+        a.name === "idle" &&
+        a.loop === "loop" &&
+        typeof a.length === "number" &&
+        Number.isFinite(a.length) &&
+        a.length >= 1.0
+    );
+    if (!hasLoopingIdle) {
+      errors.push(
+        `[BM] ${zipLabel}:${name} missing looping "idle" animation with length >= 1.0`
+      );
+    }
+  }
+}
+
 function checkSkinWalkerSpecular(zipLabel, entries, errors) {
   const names = [...entries.keys()];
   const hasBmNamespace = names.some((n) => n.startsWith("assets/theback_models/"));
@@ -761,6 +798,7 @@ function main() {
         if (bbmodels.length === 0) {
           errors.push(`[BM] ${bmFile} contains zero .bbmodel files`);
         }
+        checkBbmodelIdleAnimations(bmFile, entries, errors);
         if (!entries.has("LICENSE")) {
           errors.push(`[GPL] ${bmFile}: missing LICENSE`);
         } else {
