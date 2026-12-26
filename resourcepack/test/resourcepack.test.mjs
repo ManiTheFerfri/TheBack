@@ -305,7 +305,15 @@ test("3. sounds.json events, light_blink dedup, exact wood/copper mute set, and 
       "minecraft:block/copper/step5",
       "minecraft:block/copper/step6"
     ]);
-    assert.equal(Object.keys(thebackSounds).length, 67);
+    assert.deepEqual(thebackSounds.vanilla_stone_step.sounds, [
+      "minecraft:step/stone1",
+      "minecraft:step/stone2",
+      "minecraft:step/stone3",
+      "minecraft:step/stone4",
+      "minecraft:step/stone5",
+      "minecraft:step/stone6"
+    ]);
+    assert.equal(Object.keys(thebackSounds).length, 68);
 
     // Deduplicated light_blink: 8 unique entries, light_blink8 has weight: 3
     const blink = thebackSounds.light_blink.sounds;

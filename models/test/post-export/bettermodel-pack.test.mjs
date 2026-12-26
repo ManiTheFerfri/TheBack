@@ -40,7 +40,8 @@ test("buildBetterModelLegacy splits allowlisted walker_head composite into 3 exa
     const outputZip = path.join(tmpDir, "BetterModel-Legacy.zip");
     const result = await buildBetterModelLegacy({ inputZip: realPack, outputZip });
     assert.equal(result.splitCompositeCount, 1, "must split exact 1 allowlisted composite (walker_head)");
-    assert.equal(result.skippedPlayerLimbCount, 12, "must skip all 12 unrepresentable player_limb composites");
+    assert.equal(result.skippedPlayerLimbCount, 13, "must skip all 13 unrepresentable player_limb entries (incl. cape)");
+    assert.equal(result.cmdMap["player_limb/player/skin/cape"], undefined, "cape.json uses 1.21.4+ custom_model_data tint array and must be skipped");
     for (const i of [1, 2, 3]) {
       const entry = result.cmdMap[`model/walker_head_${i}`];
       assert.ok(entry, `missing split entry model/walker_head_${i}`);

@@ -8,6 +8,7 @@ import com.theback.carrier.CarrierDefinition.CarrierState;
 import com.theback.carrier.CarrierRegistry;
 import com.theback.level.BackroomsLevelId;
 import net.kyori.adventure.key.Key;
+import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.sound.SoundStop;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -96,6 +97,11 @@ public final class FootstepManager implements Listener {
 
     public static final String REPLAY_WOOD_STEP = "theback:vanilla_wood_step";
     public static final String REPLAY_COPPER_STEP = "theback:vanilla_copper_step";
+    public static final String REPLAY_STONE_STEP = "theback:vanilla_stone_step";
+    public static final String VANILLA_STONE_STEP = "minecraft:block.stone.step";
+    public static final String VANILLA_GLASS_STEP = "minecraft:block.glass.step";
+    public static final String VANILLA_SHROOMLIGHT_STEP = "minecraft:block.shroomlight.step";
+    public static final String VANILLA_METAL_STEP = "minecraft:block.metal.step";
     public static final String SWIM_SOUND = "theback:swim";
 
     public static final float WALK_VOLUME = 0.15f;
@@ -113,8 +119,13 @@ public final class FootstepManager implements Listener {
 
     private static final Key VANILLA_PLAYER_SWIM_KEY = Key.key("minecraft", "entity.player.swim");
     private static final Key VANILLA_GENERIC_SWIM_KEY = Key.key("minecraft", "entity.generic.swim");
+    private static final Key VANILLA_STONE_STEP_KEY = Key.key("minecraft", "block.stone.step");
     private static final SoundStop STOP_PLAYER_SWIM = SoundStop.named(VANILLA_PLAYER_SWIM_KEY);
     private static final SoundStop STOP_GENERIC_SWIM = SoundStop.named(VANILLA_GENERIC_SWIM_KEY);
+    // MC 1.21.11 bytecode (Entity.playStepSound -> Player.playSound -> Player.getSoundSource() = bdb.h PLAYERS)
+    // plays a player's local BARRIER step on Sound.Source.PLAYER (NOT BLOCK). Scope to PLAYER and send only
+    // to the stepping player so neighbors' active local or server-replayed stone steps are never interrupted.
+    static final SoundStop STOP_STONE_STEP = SoundStop.namedOnSource(VANILLA_STONE_STEP_KEY, Sound.Source.PLAYER);
 
     private final CarrierRegistry carrierRegistry;
     private final Map<String, String> stepSoundMuteMap;
@@ -277,8 +288,28 @@ public final class FootstepManager implements Listener {
                     volume,
                     DEFAULT_PITCH
             ));
-            case "oak_planks", "wall", "ceiling_tile" -> Optional.of(new FootstepSound(
+            case "oak_planks", "wall", "ceiling_tile", "wood" -> Optional.of(new FootstepSound(
                     REPLAY_WOOD_STEP,
+                    WALK_VOLUME,
+                    DEFAULT_PITCH
+            ));
+            case "stone" -> Optional.of(new FootstepSound(
+                    REPLAY_STONE_STEP,
+                    WALK_VOLUME,
+                    DEFAULT_PITCH
+            ));
+            case "glass" -> Optional.of(new FootstepSound(
+                    VANILLA_GLASS_STEP,
+                    WALK_VOLUME,
+                    DEFAULT_PITCH
+            ));
+            case "shroomlight" -> Optional.of(new FootstepSound(
+                    VANILLA_SHROOMLIGHT_STEP,
+                    WALK_VOLUME,
+                    DEFAULT_PITCH
+            ));
+            case "metal", "iron_block" -> Optional.of(new FootstepSound(
+                    VANILLA_METAL_STEP,
                     WALK_VOLUME,
                     DEFAULT_PITCH
             ));
@@ -287,8 +318,29 @@ public final class FootstepManager implements Listener {
     }
 
     /**
+     * Resolves the upstream Backrooms block ID for a stepped block, consulting the optional
+     * {@code BARRIER} collider resolver first when {@code isBarrier} is {@code true}.
+     */
+    public String resolveBackroomsBlockId(
+            boolean isBarrier,
+            Location blockLocation,
+            String fallbackBlockId
+    ) {
+        if (isBarrier && barrierBlockIdResolver != null && blockLocation != null) {
+            String resolved = barrierBlockIdResolver.apply(blockLocation);
+            if (resolved != null && !resolved.isEmpty()) {
+                return resolved;
+            }
+        }
+        return fallbackBlockId;
+    }
+
+    /**
      * Resolves a Backrooms footstep sound when stepping on a {@code BARRIER} collider by consulting
      * the optional barrier block-ID resolver, falling back to {@code fallbackBlockId} if unresolved.
+     *
+     * <p>On {@code BARRIER} colliders, {@code "stone"} returns empty because the vanilla client
+     * already plays {@code minecraft:block.stone.step} locally (preventing double-play).
      */
     public Optional<FootstepSound> selectBackroomsFootstep(
             boolean isBarrier,
@@ -296,17 +348,51 @@ public final class FootstepManager implements Listener {
             String fallbackBlockId,
             boolean sprinting
     ) {
-        String upstreamBlockId = null;
-        if (isBarrier && barrierBlockIdResolver != null && blockLocation != null) {
-            String resolved = barrierBlockIdResolver.apply(blockLocation);
-            if (resolved != null && !resolved.isEmpty()) {
-                upstreamBlockId = resolved;
-            }
+        String upstreamBlockId = resolveBackroomsBlockId(isBarrier, blockLocation, fallbackBlockId);
+        return selectBackroomsFootstepForResolvedId(isBarrier, upstreamBlockId, sprinting);
+    }
+
+    /**
+     * Selects the Backrooms footstep sound for an already-resolved upstream block ID, skipping
+     * server replay of {@code "stone"} on {@code BARRIER} colliders where the client already plays
+     * {@code minecraft:block.stone.step}.
+     */
+    public Optional<FootstepSound> selectBackroomsFootstepForResolvedId(
+            boolean isBarrier,
+            String upstreamBlockId,
+            boolean sprinting
+    ) {
+        BlockDefinition def = lookupBlockDefinition(upstreamBlockId);
+        if (def == null) {
+            return Optional.empty();
         }
-        if (upstreamBlockId == null) {
-            upstreamBlockId = fallbackBlockId;
+        if (isBarrier && "stone".equals(def.soundGroup())) {
+            return Optional.empty();
         }
-        return selectFootstep(upstreamBlockId, sprinting);
+        return selectBySoundGroup(def.soundGroup(), sprinting);
+    }
+
+    /**
+     * Returns {@code true} when stepping on a {@code BARRIER} collider whose resolved upstream
+     * block is non-{@code stone} (including {@code "silent"} pipes and custom props), so the
+     * server should suppress the client's leaked {@code minecraft:block.stone.step}.
+     */
+    public boolean shouldStopBarrierStoneStep(boolean isBarrier, String upstreamBlockId) {
+        if (!isBarrier) {
+            return false;
+        }
+        BlockDefinition def = lookupBlockDefinition(upstreamBlockId);
+        return def != null && !"stone".equals(def.soundGroup());
+    }
+
+    private BlockDefinition lookupBlockDefinition(String carrierBlockId) {
+        if (carrierBlockId == null || carrierBlockId.isEmpty()) {
+            return null;
+        }
+        String fullId = carrierBlockId.indexOf(':') >= 0
+                ? carrierBlockId
+                : UPSTREAM_NAMESPACE + carrierBlockId;
+        return carrierRegistry.block(fullId);
     }
 
     /**
@@ -460,10 +546,13 @@ public final class FootstepManager implements Listener {
             boolean isBarrier = stepped.getType() == Material.BARRIER;
             CarrierState carrier = carrierRegistry.byBlockData(stepped.getBlockData());
             String fallbackBlockId = carrier != null ? carrier.upstreamBlockId() : null;
-            Optional<FootstepSound> sound = selectBackroomsFootstep(
+            String resolvedBlockId = resolveBackroomsBlockId(isBarrier, stepped.getLocation(), fallbackBlockId);
+            if (shouldStopBarrierStoneStep(isBarrier, resolvedBlockId)) {
+                stopBarrierStoneStepForPlayer(player);
+            }
+            Optional<FootstepSound> sound = selectBackroomsFootstepForResolvedId(
                     isBarrier,
-                    stepped.getLocation(),
-                    fallbackBlockId,
+                    resolvedBlockId,
                     player.isSprinting()
             );
             sound.ifPresent(s -> broadcastSound(world, loc, s, SoundCategory.PLAYERS));
@@ -617,6 +706,12 @@ public final class FootstepManager implements Listener {
             if (viewer.getLocation().distanceSquared(loc) <= radiusSq) {
                 viewer.playSound(loc, sound.soundKey(), category, sound.volume(), sound.pitch());
             }
+        }
+    }
+
+    static void stopBarrierStoneStepForPlayer(Player player) {
+        if (player != null) {
+            player.stopSound(STOP_STONE_STEP);
         }
     }
 
