@@ -682,10 +682,26 @@ export function buildAllBbmodels() {
     fs.writeFileSync(path.join(__dirname, out.name), out.data, "utf8");
   }
 
-  writeZipArchive(
-    SOURCES_ZIP,
-    outputs.map((o) => ({ name: o.name, data: o.data }))
-  );
+  const licenseText = fs.readFileSync(path.join(REPO_ROOT, "LICENSE"), "utf8");
+  const creditsText = [
+    "TheBack — BetterModel Blockbench Source Rigs",
+    "License: GNU General Public License v3.0 (GPL-3.0) — see LICENSE in this archive.",
+    "",
+    "This source pack is part of TheBack, a derivative Paper 1.21.11 port of",
+    "SP-Backrooms Revamped (https://github.com/SpacePotatoee/MinecraftFoundFootage).",
+    "",
+    "Upstream Attribution:",
+    "  - SpacePotato (SpacePotatoee) — Original creator & lead author of SP-Backrooms Revamped",
+    "  - Herr Chaos — Original upstream contributor",
+    "  - MetaOne — Original upstream contributor",
+    ""
+  ].join("\n");
+
+  writeZipArchive(SOURCES_ZIP, [
+    { name: "CREDITS.txt", data: creditsText },
+    { name: "LICENSE", data: licenseText },
+    ...outputs.map((o) => ({ name: o.name, data: o.data }))
+  ]);
   const zipStat = fs.statSync(SOURCES_ZIP);
 
   return {

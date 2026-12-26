@@ -74,10 +74,10 @@ echo "==> [9/12] Gradle clean test shadowJar verifyJarBudget"
 echo "==> [10/12] snapshot-diff"
 node tools/snapshot-diff.mjs
 
-echo "==> [11/12] Assemble clean dist/ + checksums"
+echo "==> [11/12] Stage dist/ + checksums (atomic promote after audit)"
 DIST_DIR="$REPO_ROOT/dist"
-rm -rf "$DIST_DIR"
-mkdir -p "$DIST_DIR"
+STAGING_DIR="$REPO_ROOT/dist.staging-$$"
+PREV_DIR="$REPO_ROOT/dist.prev-$$"
 
 shopt -s nullglob
 plugin_candidates=()
@@ -129,28 +129,69 @@ for i in "${!SRC_PATHS[@]}"; do
     echo "Missing build artifact for dist/: ${SRC_PATHS[$i]}" >&2
     exit 1
   fi
-  cp -f "${SRC_PATHS[$i]}" "$DIST_DIR/${DEST_NAMES[$i]}"
+done
+
+MOVED_PREV=0
+PROMOTED=0
+
+cleanup_staging() {
+  local exit_code=$?
+  trap - EXIT INT TERM HUP
+  if [[ "$MOVED_PREV" -eq 1 && "$PROMOTED" -eq 0 && -e "$PREV_DIR" && ! -e "$DIST_DIR" && ! -L "$DIST_DIR" ]]; then
+    mv "$PREV_DIR" "$DIST_DIR" || echo "CRITICAL: failed to roll back $PREV_DIR to $DIST_DIR" >&2
+  fi
+  if [[ -e "$STAGING_DIR" ]]; then
+    rm -rf "$STAGING_DIR" || echo "Warning: failed to remove staging directory $STAGING_DIR" >&2
+  fi
+  exit "$exit_code"
+}
+trap cleanup_staging EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+rm -rf "$STAGING_DIR" "$PREV_DIR"
+mkdir -p "$STAGING_DIR"
+
+for i in "${!SRC_PATHS[@]}"; do
+  cp -f "${SRC_PATHS[$i]}" "$STAGING_DIR/${DEST_NAMES[$i]}"
 done
 
 SORTED_NAMES=()
 while IFS= read -r line; do
   SORTED_NAMES+=("$line")
 done < <(printf '%s\n' "${DEST_NAMES[@]}" | LC_ALL=C sort)
-: > "$DIST_DIR/SHA256SUMS.txt"
+: > "$STAGING_DIR/SHA256SUMS.txt"
 for name in "${SORTED_NAMES[@]}"; do
-  hash="$(sha256_lower "$DIST_DIR/$name")"
-  printf '%s  %s\n' "$hash" "$name" >> "$DIST_DIR/SHA256SUMS.txt"
+  hash="$(sha256_lower "$STAGING_DIR/$name")"
+  printf '%s  %s\n' "$hash" "$name" >> "$STAGING_DIR/SHA256SUMS.txt"
 done
 
-cat > "$DIST_DIR/RP-SHA1SUMS.json" <<EOF
+cat > "$STAGING_DIR/RP-SHA1SUMS.json" <<EOF
 {
-  "v1_21_9_plus": "$(sha1_lower "$DIST_DIR/TheBack-RP-v1_21_9_plus.zip")",
-  "v1_21_4_to_8": "$(sha1_lower "$DIST_DIR/TheBack-RP-v1_21_4_to_8.zip")",
-  "legacy": "$(sha1_lower "$DIST_DIR/TheBack-RP-Legacy.zip")",
-  "bettermodel": "$(sha1_lower "$DIST_DIR/TheBack-BetterModel-Pack.zip")",
-  "bettermodel_legacy": "$(sha1_lower "$DIST_DIR/TheBack-BetterModel-Legacy.zip")"
+  "v1_21_9_plus": "$(sha1_lower "$STAGING_DIR/TheBack-RP-v1_21_9_plus.zip")",
+  "v1_21_4_to_8": "$(sha1_lower "$STAGING_DIR/TheBack-RP-v1_21_4_to_8.zip")",
+  "legacy": "$(sha1_lower "$STAGING_DIR/TheBack-RP-Legacy.zip")",
+  "bettermodel": "$(sha1_lower "$STAGING_DIR/TheBack-BetterModel-Pack.zip")",
+  "bettermodel_legacy": "$(sha1_lower "$STAGING_DIR/TheBack-BetterModel-Legacy.zip")"
 }
 EOF
 
-echo "==> [12/12] audit-release"
-node tools/audit-release.mjs
+echo "==> [12/12] audit-release (staging)"
+node tools/audit-release.mjs --dist "$STAGING_DIR"
+
+if [[ -e "$DIST_DIR" || -L "$DIST_DIR" ]]; then
+  mv "$DIST_DIR" "$PREV_DIR"
+  MOVED_PREV=1
+fi
+if ! mv "$STAGING_DIR" "$DIST_DIR"; then
+  if [[ "$MOVED_PREV" -eq 1 && -e "$PREV_DIR" && ! -e "$DIST_DIR" && ! -L "$DIST_DIR" ]]; then
+    mv "$PREV_DIR" "$DIST_DIR" || echo "CRITICAL: failed to roll back $PREV_DIR to $DIST_DIR" >&2
+  fi
+  echo "Failed to promote $STAGING_DIR to $DIST_DIR" >&2
+  exit 1
+fi
+PROMOTED=1
+if [[ "$MOVED_PREV" -eq 1 && -e "$PREV_DIR" ]]; then
+  rm -rf "$PREV_DIR" || echo "Warning: could not remove previous dist backup at $PREV_DIR" >&2
+fi

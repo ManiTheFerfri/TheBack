@@ -29,6 +29,34 @@
       "com.github.ben-manes.caffeine:caffeine:3.3.1",
       "io.github.toxicity188:playermodel:2.0.0",
       "io.github.toxicity188:modrinth-update-checker:1.1.0"
-    ]
+    ],
+    "lockedFiles": {
+      "com/github/ben-manes/caffeine/caffeine/3.3.1/caffeine-3.3.1.jar": "1f916d052a3f8c0c10951f343f043f176ff2d3c2f9e380e15f0be673c5e67c48",
+      "com/github/ben-manes/caffeine/caffeine/3.3.1/caffeine-3.3.1.pom": "b511f0cbd2971826561342268f25f7a68b7899a3a77202a36c998e55e166d3e7",
+      "com/google/code/gson/gson-parent/2.15.0/gson-parent-2.15.0.pom": "337664b30ade9b66e373b6efca1aba7421c1f8ff63643b8aa8b6d05d8efe8e8b",
+      "com/google/code/gson/gson/2.15.0/gson-2.15.0.jar": "96d3dd843dc2911de01cdabcd50064cb9e860353102a0a78c96fd833d396fc7d",
+      "com/google/code/gson/gson/2.15.0/gson-2.15.0.pom": "426bc968a4e521865a58dd17a60389fed6195a1c357e3eb8bcb7cae31387bcae",
+      "com/google/errorprone/error_prone_annotations/2.50.0/error_prone_annotations-2.50.0.jar": "4667724877f1d37a689202da191e23efa7657c62eef93ccdac406eccfe5cdd0a",
+      "com/google/errorprone/error_prone_annotations/2.50.0/error_prone_annotations-2.50.0.pom": "71a0680d277324bab46bec4b00f6f111c1b794a931d0d8cda79bcb9246982f92",
+      "com/google/errorprone/error_prone_parent/2.50.0/error_prone_parent-2.50.0.pom": "abf45a019db125b50ff55134ec2af94ae3519761038adf0a60b9bd7b4b8b6254",
+      "io/github/toxicity188/gaml/gaml/1.0.0/gaml-1.0.0.jar": "a45ba7546ac4a59f468412710d0ef97bf8244ed66f08825145b25e7fafea9724",
+      "io/github/toxicity188/gaml/gaml/1.0.0/gaml-1.0.0.pom": "4c15364237db9960f20295ba9d94c019547817dc67ff092fe1977dbf36a01683",
+      "io/github/toxicity188/java-mesh/0.0.2/java-mesh-0.0.2.jar": "19bdab6bad6439e02f3f8ad9f68a4f897aef630821447cf1413a3d50601b15d3",
+      "io/github/toxicity188/java-mesh/0.0.2/java-mesh-0.0.2.pom": "36b09c959fb972ea4d1699c4d67172e90e9573e08f3c5e758a07a96ad9f5346b",
+      "io/github/toxicity188/modrinth-update-checker/1.1.0/modrinth-update-checker-1.1.0.jar": "dd2922d2e26c94a800813fac69ff4a5f13eb416ee7b820161c19d001c3b59a22",
+      "io/github/toxicity188/modrinth-update-checker/1.1.0/modrinth-update-checker-1.1.0.pom": "4577ebd277bc90e7d6ca5856c4149e732c89ceb4e0387fd843b7c1cba999caf8",
+      "io/github/toxicity188/playermodel/2.0.0/playermodel-2.0.0.jar": "be9ed8bb200cf754edca50cd0dc643dbe421e4c369de8622a66f8bc2c078371b",
+      "io/github/toxicity188/playermodel/2.0.0/playermodel-2.0.0.pom": "0c84f327627a593ecb2c9d5bad5d64e9e9ed163f1575fce586ec4a580af3e88c",
+      "it/unimi/dsi/fastutil/8.5.19/fastutil-8.5.19.jar": "c767a6bdcb7cb52fe1315ca1f4891389a75e63b2a15a6629865d7740dd3a8cf2",
+      "it/unimi/dsi/fastutil/8.5.19/fastutil-8.5.19.pom": "aac55c7b8f510d59170b25cba9ab94dd89434db9a436e624f5ba6004bdbe1f01",
+      "org/jetbrains/annotations/26.1.0/annotations-26.1.0.jar": "ebc7aec252ed0c7d2d04c039d7f00e69f7b86b1f493c741d67b3ef31b986b054",
+      "org/jetbrains/annotations/26.1.0/annotations-26.1.0.pom": "f8dc50cf3aac4bcec740a90955f2800e41251e9c403630b75b752d3b6ef5bee2",
+      "org/joml/joml/1.10.9/joml-1.10.9.jar": "feca4db853371704338621c120acc5cc32300d8af635fa42414b6213301e216b",
+      "org/joml/joml/1.10.9/joml-1.10.9.pom": "d5e047e8cae7e021a7b0a96ea406fa6831be7741172331e3c32b62d715bcf016",
+      "org/jspecify/jspecify/1.0.1/jspecify-1.0.1.jar": "070d75f261fe4c5b8202508366715f7f2d4660f88c8ef7e6d3575e48c9683b66",
+      "org/jspecify/jspecify/1.0.1/jspecify-1.0.1.pom": "55b38bf1a7b1d8ea518cf2f4f3ae9aaa236e61bbf0b6bd31ffb49753a059dd5e",
+      "org/semver4j/semver4j/6.2.0/semver4j-6.2.0.jar": "4050772ac98a71449996209a2ab7de5690dac2c6d037edc2b3119bc63d21cc41",
+      "org/semver4j/semver4j/6.2.0/semver4j-6.2.0.pom": "f27b28fa7b60e750b1d37e6263848bbd68e4b412d1686df71a2d81d432d5059d"
+    }
   }
 }

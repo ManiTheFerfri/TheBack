@@ -8,6 +8,7 @@ $PaperJar = Join-Path $ServerDir "paper.jar"
 $BmJar = Join-Path $ServerDir "plugins\BetterModel.jar"
 $LibrariesDir = Join-Path $ServerDir "libraries"
 $ExportRunDir = Join-Path $ServerDir "export-run"
+$DepsPath = Join-Path $RepoRoot "tools\exporter-deps.json"
 $DecisionsPath = Join-Path $RepoRoot "docs\phase-0-decisions.json"
 $SpecPngPath = Join-Path $RepoRoot "resourcepack\build\textures\theback\entity\skinwalker\final_form_head_texture_s.png"
 $ModelsBuildDir = Join-Path $RepoRoot "models\build"
@@ -20,7 +21,7 @@ $ModelFiles = @(
     "walker.bbmodel"
 )
 
-foreach ($req in @($PaperJar, $BmJar)) {
+foreach ($req in @($PaperJar, $BmJar, $DepsPath)) {
     if (-not (Test-Path -PathType Leaf $req)) {
         throw "Missing $req. Run tools/provision-exporter-server.ps1 first."
     }
@@ -49,11 +50,7 @@ $RunPluginsDir = Join-Path $ExportRunDir "plugins"
 $RunBmDir = Join-Path $RunPluginsDir "BetterModel"
 $RunModelsDir = Join-Path $RunBmDir "models"
 $RunLibrariesDir = Join-Path $ExportRunDir "libraries"
-New-Item -ItemType Directory -Force -Path $RunPluginsDir, $RunModelsDir, $ModelsBuildDir | Out-Null
-
-Copy-Item -Force -Path $PaperJar -Destination (Join-Path $ExportRunDir "paper.jar")
-Copy-Item -Force -Path $BmJar -Destination (Join-Path $RunPluginsDir "BetterModel.jar")
-Copy-Item -Recurse -Force -Path $LibrariesDir -Destination $RunLibrariesDir
+New-Item -ItemType Directory -Force -Path $RunPluginsDir, $RunModelsDir, $RunLibrariesDir, $ModelsBuildDir | Out-Null
 
 foreach ($mf in $ModelFiles) {
     Copy-Item -Force -Path (Join-Path $PSScriptRoot $mf) -Destination (Join-Path $RunModelsDir $mf)
@@ -63,7 +60,10 @@ Set-Content -Path (Join-Path $ExportRunDir "eula.txt") -Value "eula=true`n" -Enc
 
 $props = @(
     "online-mode=false"
+    "server-ip=127.0.0.1"
     "server-port=25598"
+    "enable-query=false"
+    "enable-rcon=false"
     "spawn-protection=0"
     "enable-command-block=false"
     "generate-structures=false"
@@ -126,10 +126,110 @@ Set-Content -Path (Join-Path $RunBmDir "config.yml") -Value ($bmConfig + "`n") -
 $NodeScript = @'
 const fs = require("node:fs");
 const path = require("node:path");
+const crypto = require("node:crypto");
 const zlib = require("node:zlib");
 const { spawn } = require("node:child_process");
 
-const [runDir, specPngPath, outZip, outLegacyZip, bmLegacyMode] = process.argv.slice(1);
+const [runDir, specPngPath, outZip, outLegacyZip, bmLegacyMode, depsPath, paperJarSrc, bmJarSrc, librariesSrcDir] = process.argv.slice(1);
+function validateLockedRelPath(relPath) {
+  if (typeof relPath !== "string" || relPath.length === 0) {
+    throw new Error(`Invalid lockedFiles path: ${String(relPath)}`);
+  }
+  if (relPath.includes("\0") || relPath.includes("\\") || relPath.includes(":")) {
+    throw new Error(`Unsafe lockedFiles path (forbidden character): ${relPath}`);
+  }
+  if (relPath.startsWith("/") || relPath.endsWith("/")) {
+    throw new Error(`Unsafe lockedFiles path (leading/trailing slash): ${relPath}`);
+  }
+  const segs = relPath.split("/");
+  for (const seg of segs) {
+    if (!seg || seg === "." || seg === "..") {
+      throw new Error(`Unsafe lockedFiles path (invalid segment): ${relPath}`);
+    }
+  }
+  return segs;
+}
+function resolveContained(rootDir, segs, label) {
+  const dest = path.resolve(rootDir, ...segs);
+  const rel = path.relative(rootDir, dest);
+  if (!rel || rel === "." || rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) {
+    throw new Error(`Path escapes directory: ${label}`);
+  }
+  return dest;
+}
+function assertNoSymlinkAncestors(rootDir, targetPath) {
+  const rel = path.relative(rootDir, targetPath);
+  if (!rel || rel === ".") return;
+  if (rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) {
+    throw new Error(`Path escapes directory: ${targetPath}`);
+  }
+  const segs = rel.split(path.sep);
+  let cur = rootDir;
+  for (let i = 0; i < segs.length - 1; i++) {
+    cur = path.join(cur, segs[i]);
+    let lst;
+    try {
+      lst = fs.lstatSync(cur);
+    } catch (err) {
+      if (err && err.code === "ENOENT") return;
+      throw err;
+    }
+    if (lst.isSymbolicLink()) {
+      throw new Error(`Refusing symlink ancestor directory: ${cur}`);
+    }
+  }
+}
+function isZipBuffer(buf) {
+  return buf.length >= 22 && buf[0] === 0x50 && buf[1] === 0x4b;
+}
+function stageVerifiedFile(srcPath, dstPath, expectedSha256, label, expectZip, srcRoot, dstRoot) {
+  if (typeof expectedSha256 !== "string" || !/^[0-9a-f]{64}$/.test(expectedSha256)) {
+    throw new Error(`Invalid SHA-256 digest for ${label}: must be 64-char lowercase hex`);
+  }
+  assertNoSymlinkAncestors(srcRoot, path.resolve(srcPath));
+  if (!fs.existsSync(srcPath)) {
+    throw new Error(`Missing required file: ${label} (${srcPath})`);
+  }
+  const lst = fs.lstatSync(srcPath);
+  if (!lst.isFile() || lst.isSymbolicLink()) {
+    throw new Error(`Refusing non-regular file: ${label} (${srcPath})`);
+  }
+  const buf = fs.readFileSync(srcPath);
+  if (expectZip && !isZipBuffer(buf)) {
+    throw new Error(`Invalid JAR/ZIP archive: ${label} (${srcPath})`);
+  }
+  const actual = crypto.createHash("sha256").update(buf).digest("hex");
+  if (actual !== expectedSha256) {
+    throw new Error(`SHA-256 mismatch for ${label}: expected ${expectedSha256}, got ${actual}`);
+  }
+  assertNoSymlinkAncestors(dstRoot, path.resolve(dstPath));
+  fs.mkdirSync(path.dirname(dstPath), { recursive: true });
+  fs.writeFileSync(dstPath, buf);
+}
+function stageVerifiedRuntime() {
+  const deps = JSON.parse(fs.readFileSync(depsPath, "utf8"));
+  const runRoot = path.resolve(runDir);
+  stageVerifiedFile(paperJarSrc, path.join(runDir, "paper.jar"), String(deps?.paper?.sha256 || "").toLowerCase(), "paper.jar", true, path.resolve(path.dirname(paperJarSrc)), runRoot);
+  stageVerifiedFile(bmJarSrc, path.join(runDir, "plugins", "BetterModel.jar"), String(deps?.betterModel?.sha256 || "").toLowerCase(), "BetterModel.jar", true, path.resolve(path.dirname(bmJarSrc), ".."), runRoot);
+  const lockedFiles = deps?.betterModelPaperLibraries?.lockedFiles;
+  if (!lockedFiles || typeof lockedFiles !== "object" || Array.isArray(lockedFiles)) {
+    throw new Error("betterModelPaperLibraries.lockedFiles must be a non-empty plain object");
+  }
+  const entries = Object.entries(lockedFiles).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  if (entries.length === 0) {
+    throw new Error("betterModelPaperLibraries.lockedFiles must not be empty");
+  }
+  const srcRoot = path.resolve(librariesSrcDir);
+  const dstRoot = path.resolve(runDir, "libraries");
+  for (const [relPath, expectedSha256] of entries) {
+    const segs = validateLockedRelPath(relPath);
+    const src = resolveContained(srcRoot, segs, relPath);
+    const dst = resolveContained(dstRoot, segs, relPath);
+    stageVerifiedFile(src, dst, expectedSha256, `libraries/${relPath}`, relPath.toLowerCase().endsWith(".jar"), srcRoot, dstRoot);
+  }
+  console.log(`STAGING_VERIFIED: paper.jar, BetterModel.jar, ${entries.length} locked Maven files`);
+}
+stageVerifiedRuntime();
 const ATTRIBUTION = "TheBack BetterModel Pack | GPL-3.0 | Credits: SpacePotato (SpacePotatoee), Herr Chaos, MetaOne";
 const CRC32_TABLE = new Uint32Array(256);
 for (let i = 0; i < 256; i++) {
@@ -345,6 +445,7 @@ const child = spawn("java", ["-Xms512M", "-Xmx2G", "-jar", "paper.jar", "--nogui
   stdio: ["pipe", "pipe", "pipe"],
 });
 
+if (child.stdin) child.stdin.on("error", () => {});
 child.stdout.on("data", recordOutput);
 child.stderr.on("data", recordOutput);
 
@@ -353,13 +454,83 @@ let lastPackSig = "";
 let doneWaitTicks = 0;
 const startedAt = Date.now();
 const TIMEOUT_MS = 180000;
+const STOP_GRACE_MS = 15000;
+let timer = null;
+let stopGraceTimer = null;
+let childKilled = false;
+let childExited = false;
 
-const timer = setInterval(() => {
-  if (Date.now() - startedAt > TIMEOUT_MS) {
+function clearTimers() {
+  if (timer) {
     clearInterval(timer);
+    timer = null;
+  }
+  if (stopGraceTimer) {
+    clearTimeout(stopGraceTimer);
+    stopGraceTimer = null;
+  }
+}
+
+function killChild() {
+  if (childKilled || childExited) return;
+  if (child.exitCode !== null || child.signalCode !== null) {
+    childExited = true;
+    return;
+  }
+  childKilled = true;
+  try { child.kill("SIGKILL"); } catch {}
+}
+
+function sendStop(reason) {
+  stopSent = true;
+  console.log(reason);
+  try { child.stdin.write("stop\n"); child.stdin.end(); } catch {}
+  if (!stopGraceTimer) {
+    stopGraceTimer = setTimeout(() => {
+      stopGraceTimer = null;
+      if (!childExited && child.exitCode === null && child.signalCode === null) {
+        console.error(`Paper exporter did not exit within ${STOP_GRACE_MS / 1000}s after stop; sending SIGKILL.`);
+        killChild();
+      }
+    }, STOP_GRACE_MS);
+  }
+}
+
+process.on("SIGINT", () => {
+  clearTimers();
+  console.error("Received SIGINT; terminating Paper exporter.");
+  killChild();
+  process.exit(130);
+});
+process.on("SIGTERM", () => {
+  clearTimers();
+  console.error("Received SIGTERM; terminating Paper exporter.");
+  killChild();
+  process.exit(143);
+});
+process.on("SIGHUP", () => {
+  clearTimers();
+  console.error("Received SIGHUP; terminating Paper exporter.");
+  killChild();
+  process.exit(129);
+});
+process.on("uncaughtException", (err) => {
+  clearTimers();
+  console.error(`Uncaught exception in exporter runner: ${err && err.stack ? err.stack : err}`);
+  killChild();
+  process.exit(1);
+});
+process.on("exit", () => {
+  clearTimers();
+  killChild();
+});
+
+timer = setInterval(() => {
+  if (Date.now() - startedAt > TIMEOUT_MS) {
+    clearTimers();
     console.error("Timed out waiting for Paper/BetterModel export. Log tail:");
     for (const l of tailLines) console.error("  " + l);
-    try { child.kill("SIGKILL"); } catch {}
+    killChild();
     process.exit(1);
   }
   if (!serverDone || stopSent) return;
@@ -371,26 +542,24 @@ const timer = setInterval(() => {
     if (sig === lastPackSig) packStableTicks++;
     else { lastPackSig = sig; packStableTicks = 0; }
     if (packStableTicks >= 3) {
-      stopSent = true;
-      console.log(`Detected stable BetterModel output (${found}); sending stop ...`);
-      try { child.stdin.write("stop\n"); child.stdin.end(); } catch {}
+      sendStop(`Detected stable BetterModel output (${found}); sending stop ...`);
     }
   } else if (doneWaitTicks >= 20) {
     // Fallback: give Paper/BetterModel a moment, then trigger stop if still absent
-    stopSent = true;
-    console.log("No pack detected after Done; triggering stop ...");
-    try { child.stdin.write("stop\n"); child.stdin.end(); } catch {}
+    sendStop("No pack detected after Done; triggering stop ...");
   }
 }, 1000);
 
 child.on("error", (err) => {
-  clearInterval(timer);
+  childExited = true;
+  clearTimers();
   console.error(`Failed to spawn java: ${err.message}`);
   process.exit(1);
 });
 
 child.on("close", (code) => {
-  clearInterval(timer);
+  childExited = true;
+  clearTimers();
   logStream.end();
   if (code !== 0) {
     console.error(`Paper exporter exited with code ${code}. Log tail:`);
@@ -417,12 +586,28 @@ child.on("close", (code) => {
 '@
 
 try {
-    & node -e $NodeScript $ExportRunDir $SpecPngPath $OutZip $OutLegacyZip $BmLegacyMode
+    & node -e $NodeScript $ExportRunDir $SpecPngPath $OutZip $OutLegacyZip $BmLegacyMode $DepsPath $PaperJar $BmJar $LibrariesDir
     if ($LASTEXITCODE -ne 0) {
         throw "BetterModel export failed with exit code $LASTEXITCODE"
     }
 } finally {
     if (Test-Path $ExportRunDir) {
-        Remove-Item -Recurse -Force $ExportRunDir -ErrorAction SilentlyContinue
+        $removed = $false
+        $lastErr = $null
+        for ($attempt = 1; $attempt -le 5; $attempt++) {
+            try {
+                Remove-Item -Recurse -Force $ExportRunDir -ErrorAction Stop
+                $removed = $true
+                break
+            } catch {
+                $lastErr = $_
+                if ($attempt -lt 5) {
+                    Start-Sleep -Milliseconds 300
+                }
+            }
+        }
+        if (-not $removed -and (Test-Path $ExportRunDir)) {
+            Write-Warning "Failed to remove $ExportRunDir after 5 attempts: $($lastErr.Exception.Message)"
+        }
     }
 }

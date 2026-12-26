@@ -49,6 +49,26 @@ Locked architecture targets from [`docs/phase-0-decisions.json`](docs/phase-0-de
 
 ## Quick Build
 
+### Prerequisites & Setup
+
+- **Java `25` (`JDK 25`)** and **Node `24.x`** on `PATH`.
+- **`glslangValidator`** (Khronos glslang): place at `.tools/glslangValidator.exe` on Windows (`tools/check-env.ps1` checks this exact path), or on `PATH` / `.tools/glslangValidator` on Linux/macOS.
+- Clone the upstream reference repository into `upstream/` at the pinned commit:
+
+  ```bash
+  git clone https://github.com/SpacePotatoee/MinecraftFoundFootage.git upstream
+  git -C upstream checkout 0c46c8301fc512c318ac93e23b669355b7d4b180
+  ```
+
+- Install the resource pack Node dependencies (`archiver`, `pngjs`):
+
+  ```bash
+  npm ci --prefix resourcepack
+  ```
+
+> [!NOTE]
+> `tools/check-env.ps1` and `tools/check-env.sh` validate these prerequisites and report missing items, but do **not** install them or run `npm ci`.
+
 Build all 9 release deliverables, run automated tests, validate GLSL shaders, verify checksums, and run the GPL-3.0 release audit in one command:
 
 **Windows (PowerShell):**

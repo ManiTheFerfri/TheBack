@@ -76,7 +76,7 @@ For the full atmospheric look—custom PBR surfaces, volumetric lighting, reflec
 
 ## 6. Leaving & Untouched Overworld Guarantee
 
-- **In-world Exit:** Progress through the levels (**Level 0 → Level 1 → Level 2 → Poolrooms → Infinite Field**; Level 324 also connects to Poolrooms and Infinite Field). In **Infinite Field**, climbing above `Y > 57.5` exits back to the **Overworld** unless `stuck_in_the_backrooms` is enabled (in which case you loop back to Level 0).
+- **In-world Exit:** Progress through the levels (**Level 0 → Level 1 → Level 2 → Poolrooms → Infinite Field**; Level 324 also connects to Poolrooms and Infinite Field). In **Infinite Field**, you must climb above `Y > 57.5` **and be standing on the ground** to trigger the exit back to the **Overworld** unless `stuck_in_the_backrooms` is enabled (in which case you loop back to Level 0).
 - **Command Exit:** Run **`/spb leave`** if the server allows exiting (`stuck_in_the_backrooms: false`).
 - **Inventory Restoration:** Exiting restores your stashed Overworld main inventory, armor, and offhand completely. If an admin needs to recover a stuck player's stash, they can run `/gimmmiemyinventoryback <targets>`.
 - **Untouched Overworld:** Backrooms mechanics, lighting, and shaders stay isolated from normal Overworld play. Default `NoteBlockCarrierGuard` prevents Overworld note blocks from displaying Backrooms carrier textures, and common Overworld blocks (`barrel`, `diorite_stairs`, `iron_bars`, `sea_lantern`, carpets, concrete, etc.) are never overridden.

@@ -16,8 +16,26 @@ This guide covers deploying, configuring, administering, and troubleshooting **T
 | **ViaBackwards** | **`v5.x`** (enables `1.21.1–1.21.8` / protocols `767–772`) | Optional (needed for older clients) |
 | **Simple Voice Chat** | **`2.5.27`** (enables voice capture for SkinWalkers; plugin degrades gracefully when absent) | Optional |
 
-> [!TIP]
-> Ensure your `bukkit.yml` maps custom Backrooms world generators as verified in [`docs/phase-0-decisions.json`](phase-0-decisions.json) (`paper-plugin.yml` uses `load: STARTUP`, and `bukkit.yml` binds world generator keys such as `world_theback_level0`).
+> [!IMPORTANT]
+> Before restarting after Boot 1, add all six Backrooms world generator mappings to **`bukkit.yml`** so Paper binds TheBack's custom chunk generators (`paper-plugin.yml` uses `load: STARTUP`; see [`docs/phase-0-decisions.json`](phase-0-decisions.json)):
+>
+> ```yaml
+> worlds:
+>   world_theback_level0:
+>     generator: TheBack:level0
+>   world_theback_level1:
+>     generator: TheBack:level1
+>   world_theback_level2:
+>     generator: TheBack:level2
+>   world_theback_poolrooms:
+>     generator: TheBack:poolrooms
+>   world_theback_infinite_field:
+>     generator: TheBack:infinite_field
+>   world_theback_level324:
+>     generator: TheBack:level324
+> ```
+>
+> Without these mappings, the six Backrooms dimensions remain on the datapack's `minecraft:flat` empty-layer generators. This example assumes the default `server.properties` `level-name=world` (Paper `1.21.11` prefixes custom datapack world names as `<level-name>_<namespace>_<path>`; if `level-name` is customized, update the `world_` prefix in each key accordingly and keep the explicit `TheBack:<id>` values). Only the default `level-name=world` layout has been end-to-end verified in headless smoke tests.
 
 ---
 
@@ -54,7 +72,7 @@ Packs are pushed stacked (`replace: false`) using deterministic slot UUIDs so Co
 
 ## 4. Complete `config.yml` Reference (Boot-Only vs Hot-Reloadable)
 
-`TheBackConfig.reload(...)` preserves all `world.*` keys until restart and logs a restart-required warning if any changed. All other keys reload immediately when running `/spb reload`.
+`TheBackConfig.reload(...)` preserves all `world.*` keys until restart and logs a restart-required warning if any changed. All other keys reload immediately when running `/spb reload`. Note that after changing `resource-pack.*` settings and running `/spb reload`, already-connected players keep their existing pack offer and join-time `require-pack` policy and must disconnect and rejoin for pack changes to take effect (since `MultiPackDeliveryListener` sends packs only on `PlayerJoinEvent`).
 
 | Key | Default | Reload Mode | Purpose |
 |---|---|---|---|
@@ -76,7 +94,7 @@ Packs are pushed stacked (`replace: false`) using deterministic slot UUIDs so Co
 | `transitions.party-mode` | `false` | **Hot-reloadable** | `false` = solo default; `true` = multi-player party transfer |
 | `transitions.enable-level1-to-level324` | `false` | **Hot-reloadable** | Enables opt-in Level 1 → Level 324 route |
 | `transitions.level324-green-wool-ramp` | `false` | **Hot-reloadable** | `false` = instant `y-64` (upstream server); `true` = glitch ramp `y-65` |
-| `events.initial-delay-ticks` | `1800` | **Hot-reloadable** | Initial delay before the world event scheduler starts rolling events |
+| `events.initial-delay-ticks` | `1800` | **Hot-reloadable** | Initial delay before the world event scheduler starts rolling events. `/spb reload` only **shortens** an untouched level's initial delay (before that level has ticked or run an event): increasing the value (for example, `1800` -> `3600`) leaves an untouched level's existing delay at `1800`, and already-active/ticked levels are unchanged — restart the server for an increased initial delay to take effect |
 | `events.level0-permanent-blackout-latch` | `true` | **Hot-reloadable** | `true` = 1:1 upstream permanent Level 0 fluorescent blackout latch; `false` = 600t timed + lights on |
 | `overworld.note-block-carrier-guard` | `true` | **Hot-reloadable** | Keeps Overworld note blocks on the vanilla model (`false` permits visual leaks) |
 | `mechanics.stamina-backrooms-only` | `true` | **Hot-reloadable** | `true` restricts stamina to Backrooms dimensions; `false` applies globally |

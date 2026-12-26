@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
-const DIST_DIR = path.join(REPO_ROOT, "dist");
 
 const MAX_PLUGIN_BYTES = 5 * 1024 * 1024;       // strictly < 5 MB
 const MAX_RP_BYTES = 150 * 1024 * 1024;         // <= 150 MB
@@ -339,15 +338,46 @@ function checkNoteBlockJsonForTrumpet(zipLabel, entries, errors) {
   }
 }
 
-function main() {
-  const errors = [];
+function parseArgs(argv) {
+  let distDir = path.join(REPO_ROOT, "dist");
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--dist") {
+      const val = argv[++i];
+      if (!val || val.startsWith("--")) {
+        throw new Error("Missing value for --dist (expected --dist <dir>)");
+      }
+      distDir = path.isAbsolute(val) ? val : path.resolve(REPO_ROOT, val);
+    } else if (arg.startsWith("--dist=")) {
+      const val = arg.slice("--dist=".length);
+      if (!val) {
+        throw new Error("Missing value for --dist= (expected --dist=<dir>)");
+      }
+      distDir = path.isAbsolute(val) ? val : path.resolve(REPO_ROOT, val);
+    } else {
+      throw new Error(`Unknown argument: ${arg}`);
+    }
+  }
+  return { distDir };
+}
 
-  if (!fs.existsSync(DIST_DIR)) {
-    console.error(`RELEASE_AUDIT_FAIL: Missing dist/ directory at ${DIST_DIR}`);
+function main() {
+  let distDir;
+  try {
+    ({ distDir } = parseArgs(process.argv.slice(2)));
+  } catch (err) {
+    console.error(`RELEASE_AUDIT_FAIL: ${err.message}`);
     process.exit(1);
   }
 
-  const distFiles = fs.readdirSync(DIST_DIR).filter((f) => fs.statSync(path.join(DIST_DIR, f)).isFile());
+  const errors = [];
+
+  if (!fs.existsSync(distDir)) {
+    console.error(`RELEASE_AUDIT_FAIL: Missing dist/ directory at ${distDir}`);
+    process.exit(1);
+  }
+
+  const distFiles = fs.readdirSync(distDir).filter((f) => fs.statSync(path.join(distDir, f)).isFile());
   const pluginJars = distFiles.filter((f) => /^TheBack-plugin-.+\.jar$/.test(f) && !f.endsWith("-thin.jar"));
   const thinJars = distFiles.filter((f) => f.endsWith("-thin.jar"));
 
@@ -370,13 +400,13 @@ function main() {
   const requiredMeta = ["SHA256SUMS.txt", "RP-SHA1SUMS.json"];
 
   for (const name of [...requiredArchives, ...requiredMeta]) {
-    if (!fs.existsSync(path.join(DIST_DIR, name))) {
+    if (!fs.existsSync(path.join(distDir, name))) {
       errors.push(`[DIST] Missing required dist file: ${name}`);
     }
   }
 
   // 1. RP-SHA1SUMS.json check (5 lowercase keys, 40-char lowercase hex matching disk byte-for-byte)
-  const rpSha1Path = path.join(DIST_DIR, "RP-SHA1SUMS.json");
+  const rpSha1Path = path.join(distDir, "RP-SHA1SUMS.json");
   if (fs.existsSync(rpSha1Path)) {
     let rpSha1;
     try {
@@ -392,7 +422,7 @@ function main() {
           errors.push(`[SHA1] RP-SHA1SUMS.json.${key} must be 40-char lowercase hex, got: ${JSON.stringify(val)}`);
           continue;
         }
-        const fp = path.join(DIST_DIR, filename);
+        const fp = path.join(distDir, filename);
         if (fs.existsSync(fp)) {
           const actual = hashFile(fp, "sha1");
           if (actual !== val) {
@@ -406,7 +436,7 @@ function main() {
   }
 
   // 2. SHA256SUMS.txt check
-  const sha256Path = path.join(DIST_DIR, "SHA256SUMS.txt");
+  const sha256Path = path.join(distDir, "SHA256SUMS.txt");
   if (fs.existsSync(sha256Path)) {
     const lines = fs.readFileSync(sha256Path, "utf8").split(/\r?\n/).filter((l) => l.trim().length > 0);
     const seen = new Set();
@@ -418,7 +448,7 @@ function main() {
       }
       const [, expectedHash, filename] = m;
       seen.add(filename);
-      const fp = path.join(DIST_DIR, filename);
+      const fp = path.join(distDir, filename);
       if (!fs.existsSync(fp)) {
         errors.push(`[SHA256] File listed in SHA256SUMS.txt missing from dist/: ${filename}`);
         continue;
@@ -437,8 +467,8 @@ function main() {
 
   // 3. Budgets & zip inspections
   const sizes = [];
-  if (pluginJarName && fs.existsSync(path.join(DIST_DIR, pluginJarName))) {
-    const fp = path.join(DIST_DIR, pluginJarName);
+  if (pluginJarName && fs.existsSync(path.join(distDir, pluginJarName))) {
+    const fp = path.join(distDir, pluginJarName);
     const bytes = fs.statSync(fp).size;
     sizes.push([pluginJarName, bytes, "< 5 MB"]);
     if (bytes >= MAX_PLUGIN_BYTES) {
@@ -450,13 +480,46 @@ function main() {
       if (media.length > 0) {
         errors.push(`[BUDGET] ${pluginJarName} contains forbidden .png/.ogg entries: ${media.slice(0, 10).join(", ")}`);
       }
+      if (!entries.has("LICENSE")) {
+        errors.push(`[GPL] ${pluginJarName}: missing LICENSE`);
+      } else {
+        const jarLic = entries.get("LICENSE")().toString("utf8");
+        if (!jarLic.includes("GNU GENERAL PUBLIC LICENSE")) {
+          errors.push(`[GPL] ${pluginJarName}:LICENSE missing "GNU GENERAL PUBLIC LICENSE"`);
+        }
+        if (!jarLic.includes("Version 3")) {
+          errors.push(`[GPL] ${pluginJarName}:LICENSE missing "Version 3"`);
+        }
+      }
+      if (!entries.has("paper-plugin.yml")) {
+        errors.push(`[GPL] ${pluginJarName}: missing paper-plugin.yml`);
+      } else {
+        checkAttribution(
+          `${pluginJarName}:paper-plugin.yml`,
+          entries.get("paper-plugin.yml")().toString("utf8"),
+          errors
+        );
+      }
+      if (!entries.has("datapack/pack.mcmeta")) {
+        errors.push(`[GPL] ${pluginJarName}: missing datapack/pack.mcmeta`);
+      } else {
+        try {
+          const dpJson = JSON.parse(entries.get("datapack/pack.mcmeta")().toString("utf8"));
+          const desc = typeof dpJson?.pack?.description === "string"
+            ? dpJson.pack.description
+            : JSON.stringify(dpJson?.pack?.description ?? "");
+          checkAttribution(`${pluginJarName}:datapack/pack.mcmeta`, desc, errors);
+        } catch (err) {
+          errors.push(`[GPL] ${pluginJarName}: invalid datapack/pack.mcmeta JSON (${err.message})`);
+        }
+      }
     } catch (err) {
       errors.push(`[ZIP] ${err.message}`);
     }
   }
 
   for (const rpFile of CORE_RP_FILES) {
-    const fp = path.join(DIST_DIR, rpFile);
+    const fp = path.join(distDir, rpFile);
     if (!fs.existsSync(fp)) continue;
     const bytes = fs.statSync(fp).size;
     sizes.push([rpFile, bytes, "<= 150 MB"]);
@@ -473,7 +536,7 @@ function main() {
   }
 
   for (const bmFile of [BM_SOURCES_FILE, BM_PACK_FILE, BM_LEGACY_FILE]) {
-    const fp = path.join(DIST_DIR, bmFile);
+    const fp = path.join(distDir, bmFile);
     if (!fs.existsSync(fp)) continue;
     const bytes = fs.statSync(fp).size;
     sizes.push([bmFile, bytes, "zip"]);
@@ -497,6 +560,26 @@ function main() {
         if (bbmodels.length === 0) {
           errors.push(`[BM] ${bmFile} contains zero .bbmodel files`);
         }
+        if (!entries.has("LICENSE")) {
+          errors.push(`[GPL] ${bmFile}: missing LICENSE`);
+        } else {
+          const lic = entries.get("LICENSE")().toString("utf8");
+          if (!lic.includes("GNU GENERAL PUBLIC LICENSE")) {
+            errors.push(`[GPL] ${bmFile}:LICENSE missing "GNU GENERAL PUBLIC LICENSE"`);
+          }
+          if (!lic.includes("Version 3")) {
+            errors.push(`[GPL] ${bmFile}:LICENSE missing "Version 3"`);
+          }
+        }
+        if (!entries.has("CREDITS.txt")) {
+          errors.push(`[GPL] ${bmFile}: missing CREDITS.txt`);
+        } else {
+          checkAttribution(
+            `${bmFile}:CREDITS.txt`,
+            entries.get("CREDITS.txt")().toString("utf8"),
+            errors
+          );
+        }
       }
     } catch (err) {
       errors.push(`[ZIP] ${err.message}`);
@@ -504,7 +587,7 @@ function main() {
   }
 
   for (const shaderFile of SHADER_FILES) {
-    const fp = path.join(DIST_DIR, shaderFile);
+    const fp = path.join(distDir, shaderFile);
     if (!fs.existsSync(fp)) continue;
     const bytes = fs.statSync(fp).size;
     sizes.push([shaderFile, bytes, "< 15 MB"]);
@@ -601,7 +684,7 @@ function main() {
   }
 
   console.log("RELEASE_AUDIT_PASS");
-  console.log(`Artifacts verified in ${DIST_DIR}:`);
+  console.log(`Artifacts verified in ${distDir}:`);
   for (const [name, bytes, budget] of sizes) {
     const mb = (bytes / (1024 * 1024)).toFixed(2);
     console.log(`  ${name.padEnd(36)} ${String(bytes).padStart(10)} B (${mb} MB) [${budget}]`);

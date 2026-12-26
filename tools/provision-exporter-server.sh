@@ -114,22 +114,18 @@ if (fs.existsSync(process.argv[2])) {
 }
 console.log(["PAPER", deps.paper.url, deps.paper.sha256, `${deps.paper.version}-${deps.paper.build}`].join("|"));
 console.log(["BM", deps.betterModel.url, deps.betterModel.sha256, deps.betterModel.version].join("|"));
-const mirror = deps.betterModelPaperLibraries.mavenCentralMirror.replace(/\/+$/, "");
-for (const entry of deps.betterModelPaperLibraries.artifacts) {
-  const coords = typeof entry === "string" ? entry : entry.coords;
-  const sha = typeof entry === "string" ? "" : (entry.sha256 || "");
-  const [g, a, v] = coords.split(":");
-  if (!g || !a || !v) throw new Error(`Invalid Maven coords: ${coords}`);
-  const rel = `${g.replaceAll(".", "/")}/${a}/${v}/${a}-${v}.jar`;
-  console.log(["LIB", `${mirror}/${rel}`, sha, `${coords}|${rel}`].join("|"));
+const locked = deps?.betterModelPaperLibraries?.lockedFiles;
+if (!locked || typeof locked !== "object" || Array.isArray(locked) || Object.keys(locked).length === 0) {
+  throw new Error("betterModelPaperLibraries.lockedFiles must be a non-empty plain object");
 }
+console.log(["LIBCOUNT", String(Object.keys(locked).length)].join("|"));
 ' "$DEPS_PATH" "$DECISIONS_PATH")"
 
 paper_label=""
 bm_label=""
 lib_count=0
 
-while IFS='|' read -r kind url sha rest rel_path; do
+while IFS='|' read -r kind url sha rest; do
   case "$kind" in
     PAPER)
       paper_label="$rest"
@@ -139,13 +135,13 @@ while IFS='|' read -r kind url sha rest rel_path; do
       bm_label="$rest"
       ensure_verified_file "$url" "$PLUGINS_DIR/BetterModel.jar" "$sha" "BetterModel-${rest}.jar"
       ;;
-    LIB)
-      lib_count=$((lib_count + 1))
+    LIBCOUNT)
+      lib_count="$url"
       ;;
   esac
 done <<< "$parsed_lines"
 
-# 3. Pre-seed BetterModel paper-libraries (JARs + POMs + transitive compile/runtime deps + parent POMs)
+# 3. Pre-seed BetterModel paper-libraries strictly from lockedFiles in exporter-deps.json (SHA-256 verified)
 #    from Maven Central because BetterModelLoader's Google Maven mirror returns 403 and Aether requires .pom files.
 node - "$DEPS_PATH" "$LIBRARIES_DIR" "$FALLBACK_PROXY" <<'NODE_EOF'
 const fs = require("node:fs");
@@ -153,144 +149,190 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { spawnSync } = require("node:child_process");
 
-const [depsPath, libDir, fallbackProxy] = process.argv.slice(1);
+const [depsPath, libDir, fallbackProxy] = process.argv.slice(2);
 const deps = JSON.parse(fs.readFileSync(depsPath, "utf8"));
-const mirror = deps.betterModelPaperLibraries.mavenCentralMirror.replace(/\/+$/, "");
-
-function coordToRel(g, a, v, ext) {
-  return `${g.replaceAll(".", "/")}/${a}/${v}/${a}-${v}.${ext}`;
+const rawMirror = deps?.betterModelPaperLibraries?.mavenCentralMirror;
+if (typeof rawMirror !== "string" || !/^https:\/\//i.test(rawMirror.trim())) {
+  throw new Error("betterModelPaperLibraries.mavenCentralMirror must be an https:// URL");
 }
+const mirror = rawMirror.trim().replace(/\/+$/, "");
+const lockedFiles = deps?.betterModelPaperLibraries?.lockedFiles;
+if (!lockedFiles || typeof lockedFiles !== "object" || Array.isArray(lockedFiles)) {
+  throw new Error("betterModelPaperLibraries.lockedFiles must be a non-empty plain object");
+}
+const entries = Object.entries(lockedFiles).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+if (entries.length === 0) {
+  throw new Error("betterModelPaperLibraries.lockedFiles must not be empty");
+}
+
+const libRoot = path.resolve(libDir);
+fs.mkdirSync(libRoot, { recursive: true });
+
+function validateLockedRelPath(relPath) {
+  if (typeof relPath !== "string" || relPath.length === 0) {
+    throw new Error(`Invalid lockedFiles path: ${String(relPath)}`);
+  }
+  if (relPath.includes("\0") || relPath.includes("\\") || relPath.includes(":")) {
+    throw new Error(`Unsafe lockedFiles path (forbidden character): ${relPath}`);
+  }
+  if (relPath.startsWith("/") || relPath.endsWith("/")) {
+    throw new Error(`Unsafe lockedFiles path (leading/trailing slash): ${relPath}`);
+  }
+  const segs = relPath.split("/");
+  for (const seg of segs) {
+    if (!seg || seg === "." || seg === "..") {
+      throw new Error(`Unsafe lockedFiles path (invalid segment): ${relPath}`);
+    }
+  }
+  return segs;
+}
+
+function resolveContained(rootDir, segs, label) {
+  const dest = path.resolve(rootDir, ...segs);
+  const rel = path.relative(rootDir, dest);
+  if (!rel || rel === "." || rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) {
+    throw new Error(`Path escapes libraries directory: ${label}`);
+  }
+  return dest;
+}
+
+function assertNoSymlinkAncestors(rootDir, targetPath) {
+  const rel = path.relative(rootDir, targetPath);
+  if (!rel || rel === ".") return;
+  if (rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) {
+    throw new Error(`Path escapes libraries directory: ${targetPath}`);
+  }
+  const segs = rel.split(path.sep);
+  let cur = rootDir;
+  for (let i = 0; i < segs.length - 1; i++) {
+    cur = path.join(cur, segs[i]);
+    let lst;
+    try {
+      lst = fs.lstatSync(cur);
+    } catch (err) {
+      if (err && err.code === "ENOENT") return;
+      throw err;
+    }
+    if (lst.isSymbolicLink()) {
+      throw new Error(`Refusing symlink ancestor directory: ${cur}`);
+    }
+  }
+}
+
+function sha256File(fp) {
+  return crypto.createHash("sha256").update(fs.readFileSync(fp)).digest("hex");
+}
+
 function isValidZip(fp) {
   if (!fs.existsSync(fp)) return false;
   if (fs.statSync(fp).size < 22) return false;
   const fd = fs.openSync(fp, "r");
   const buf = Buffer.alloc(2);
-  fs.readSync(fd, buf, 0, 2, 0);
-  fs.closeSync(fd);
+  try {
+    fs.readSync(fd, buf, 0, 2, 0);
+  } finally {
+    fs.closeSync(fd);
+  }
   return buf[0] === 0x50 && buf[1] === 0x4b;
 }
-function downloadWithFallback(url, dest, { expectZip = false, optional = false } = {}) {
-  if (fs.existsSync(dest)) {
-    if (!expectZip || isValidZip(dest)) {
-      return { ok: true, cached: true };
-    }
-    fs.rmSync(dest, { force: true });
-  }
+
+function downloadLockedFile(url, dest, expectedSha256, relPath, expectZip) {
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   const tmp = `${dest}.download`;
+  fs.rmSync(tmp, { force: true });
   const runCurl = (extraArgs) =>
     spawnSync("curl", ["--fail", "--location", "--silent", "--show-error", "--connect-timeout", "15", "--max-time", "120", ...extraArgs, "--output", tmp, url], { stdio: "pipe" });
 
   let res = runCurl([]);
-  if (res.status !== 0 || !fs.existsSync(tmp) || fs.statSync(tmp).size === 0) {
-    if (fs.existsSync(tmp)) fs.rmSync(tmp, { force: true });
+  if (res.error || res.status !== 0 || !fs.existsSync(tmp) || fs.statSync(tmp).size === 0) {
+    fs.rmSync(tmp, { force: true });
     res = runCurl(["--proxy", fallbackProxy]);
   }
-  if (res.status !== 0 || !fs.existsSync(tmp) || fs.statSync(tmp).size === 0) {
-    if (fs.existsSync(tmp)) fs.rmSync(tmp, { force: true });
-    if (optional) return { ok: false, cached: false };
-    throw new Error(`Failed to download ${url} (direct and proxy ${fallbackProxy} failed): ${(res.stderr || "").toString("utf8").trim()}`);
+  if (res.error || res.status !== 0 || !fs.existsSync(tmp) || fs.statSync(tmp).size === 0) {
+    fs.rmSync(tmp, { force: true });
+    const detail = res.error ? res.error.message : (res.stderr || "").toString("utf8").trim();
+    throw new Error(`Failed to download ${url} (direct and proxy ${fallbackProxy} failed): ${detail}`);
   }
   if (expectZip && !isValidZip(tmp)) {
     fs.rmSync(tmp, { force: true });
-    if (optional) return { ok: false, cached: false };
-    throw new Error(`Downloaded file is not a valid JAR/ZIP: ${url}`);
+    fs.rmSync(dest, { force: true });
+    throw new Error(`Downloaded file is not a valid JAR/ZIP: ${relPath}`);
+  }
+  const actual = sha256File(tmp);
+  if (actual !== expectedSha256) {
+    fs.rmSync(tmp, { force: true });
+    fs.rmSync(dest, { force: true });
+    throw new Error(`SHA-256 verification failed for ${relPath}: expected ${expectedSha256}, got ${actual}`);
   }
   fs.renameSync(tmp, dest);
-  return { ok: true, cached: false };
+  return actual;
 }
-function extractTag(xml, tag) {
-  const m = xml.match(new RegExp(`<${tag}>([^<]+)</${tag}>`));
-  return m ? m[1].trim() : null;
-}
-function parseParent(pomXml) {
-  const m = pomXml.match(/<parent>([\s\S]*?)<\/parent>/);
-  if (!m) return null;
-  const g = extractTag(m[1], "groupId");
-  const a = extractTag(m[1], "artifactId");
-  const v = extractTag(m[1], "version");
-  return g && a && v ? [g, a, v] : null;
-}
-function parseRuntimeDeps(pomXml) {
-  const clean = pomXml
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/<build>[\s\S]*?<\/build>/g, "")
-    .replace(/<profiles>[\s\S]*?<\/profiles>/g, "")
-    .replace(/<reporting>[\s\S]*?<\/reporting>/g, "")
-    .replace(/<dependencyManagement>[\s\S]*?<\/dependencyManagement>/g, "");
-  const out = [];
-  const re = /<dependency>([\s\S]*?)<\/dependency>/g;
-  let m;
-  while ((m = re.exec(clean))) {
-    const block = m[1];
-    const scope = (extractTag(block, "scope") || "compile").toLowerCase();
-    const opt = (extractTag(block, "optional") || "false").toLowerCase() === "true";
-    if (opt || scope === "test" || scope === "provided" || scope === "system") continue;
-    const g = extractTag(block, "groupId");
-    const a = extractTag(block, "artifactId");
-    const v = extractTag(block, "version");
-    if (g && a && v && !v.includes("${")) out.push([g, a, v]);
+
+const expectedSet = new Set();
+const expectedLowerSet = new Set();
+let cachedCount = 0;
+let downloadedCount = 0;
+
+for (const [relPath, expectedSha256] of entries) {
+  const segs = validateLockedRelPath(relPath);
+  if (typeof expectedSha256 !== "string" || !/^[0-9a-f]{64}$/.test(expectedSha256)) {
+    throw new Error(`Invalid SHA-256 digest for ${relPath}: must be 64-char lowercase hex`);
   }
-  return out;
-}
+  const dest = resolveContained(libRoot, segs, relPath);
+  assertNoSymlinkAncestors(libRoot, dest);
+  const expectZip = relPath.toLowerCase().endsWith(".jar");
+  expectedSet.add(relPath);
+  expectedLowerSet.add(relPath.toLowerCase());
 
-const visitedJar = new Set();
-const visitedParent = new Set();
-const jarQueue = deps.betterModelPaperLibraries.artifacts.map((entry) => {
-  const coords = typeof entry === "string" ? entry : entry.coords;
-  const parts = coords.split(":");
-  if (parts.length !== 3) throw new Error(`Invalid Maven coords: ${coords}`);
-  return { coords, parts, sha256: typeof entry === "object" && entry.sha256 ? String(entry.sha256).toLowerCase() : "" };
-});
-const parentQueue = [];
-
-while (jarQueue.length > 0) {
-  const item = jarQueue.shift();
-  const [g, a, v] = item.parts;
-  const key = `${g}:${a}:${v}`;
-  if (visitedJar.has(key)) continue;
-  visitedJar.add(key);
-
-  const pomRel = coordToRel(g, a, v, "pom");
-  const jarRel = coordToRel(g, a, v, "jar");
-  const pomDest = path.join(libDir, pomRel);
-  const jarDest = path.join(libDir, jarRel);
-
-  const pomRes = downloadWithFallback(`${mirror}/${pomRel}`, pomDest, { expectZip: false });
-  const jarRes = downloadWithFallback(`${mirror}/${jarRel}`, jarDest, { expectZip: true });
-  if (item.sha256) {
-    const actual = crypto.createHash("sha256").update(fs.readFileSync(jarDest)).digest("hex");
-    if (actual !== item.sha256) {
-      fs.rmSync(jarDest, { force: true });
-      throw new Error(`SHA-256 mismatch for ${key}: expected ${item.sha256}, got ${actual}`);
+  if (fs.existsSync(dest)) {
+    const lst = fs.lstatSync(dest);
+    if (!lst.isFile() || lst.isSymbolicLink()) {
+      fs.rmSync(dest, { recursive: true, force: true });
+    } else {
+      const actual = sha256File(dest);
+      if (actual === expectedSha256 && (!expectZip || isValidZip(dest))) {
+        console.log(`OK (cached): ${relPath} (${actual})`);
+        cachedCount++;
+        continue;
+      }
+      console.log(`Cached ${relPath} failed verification (sha256=${actual}, expected=${expectedSha256}); re-downloading...`);
+      fs.rmSync(dest, { force: true });
     }
   }
-  console.log(`OK (${jarRes.cached && pomRes.cached ? "cached" : "seeded"}): lib:${key} (jar+pom)`);
 
-  const xml = fs.readFileSync(pomDest, "utf8");
-  const p = parseParent(xml);
-  if (p) parentQueue.push(p);
-  for (const d of parseRuntimeDeps(xml)) {
-    jarQueue.push({ coords: d.join(":"), parts: d, sha256: "" });
-  }
+  const actual = downloadLockedFile(`${mirror}/${relPath}`, dest, expectedSha256, relPath, expectZip);
+  console.log(`OK (verified): ${relPath} (${actual})`);
+  downloadedCount++;
 }
 
-while (parentQueue.length > 0) {
-  const [g, a, v] = parentQueue.shift();
-  const key = `${g}:${a}:${v}`;
-  if (visitedParent.has(key)) continue;
-  visitedParent.add(key);
-  const pomRel = coordToRel(g, a, v, "pom");
-  const pomDest = path.join(libDir, pomRel);
-  const pomRes = downloadWithFallback(`${mirror}/${pomRel}`, pomDest, { expectZip: false, optional: true });
-  if (pomRes.ok) {
-    console.log(`OK (${pomRes.cached ? "cached" : "seeded"}): parent-pom:${key}`);
-    const p = parseParent(fs.readFileSync(pomDest, "utf8"));
-    if (p) parentQueue.push(p);
-  }
+function isExpectedRel(rel) {
+  return process.platform === "win32" ? expectedLowerSet.has(rel.toLowerCase()) : expectedSet.has(rel);
 }
 
-console.log(`LIBRARIES_SEEDED: ${visitedJar.size} jars, ${visitedParent.size} parent poms`);
+let prunedCount = 0;
+function pruneUntracked(dir) {
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, ent.name);
+    const rel = path.relative(libRoot, full).split(path.sep).join("/");
+    if (ent.isSymbolicLink()) {
+      fs.rmSync(full, { recursive: true, force: true });
+      console.log(`PRUNED (symlink): ${rel}`);
+      prunedCount++;
+    } else if (ent.isDirectory()) {
+      pruneUntracked(full);
+      if (fs.readdirSync(full).length === 0) {
+        fs.rmdirSync(full);
+      }
+    } else if (!isExpectedRel(rel)) {
+      fs.rmSync(full, { force: true });
+      console.log(`PRUNED (untracked): ${rel}`);
+      prunedCount++;
+    }
+  }
+}
+pruneUntracked(libRoot);
+
+console.log(`LIBRARIES_VERIFIED: ${entries.length} locked files (${cachedCount} cached, ${downloadedCount} downloaded, ${prunedCount} pruned)`);
 NODE_EOF
 
 cat > "$SERVER_DIR/eula.txt" <<'EOF'
@@ -299,7 +341,10 @@ EOF
 
 cat > "$SERVER_DIR/server.properties" <<'EOF'
 online-mode=false
+server-ip=127.0.0.1
 server-port=25598
+enable-query=false
+enable-rcon=false
 spawn-protection=0
 enable-command-block=false
 generate-structures=false

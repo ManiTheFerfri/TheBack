@@ -61,6 +61,11 @@ tasks.assemble {
 }
 
 tasks.processResources {
+    // Bundle repo-root GPL-3.0 LICENSE at JAR root; third-party META-INF/LICENSE stays intact.
+    // (theback-plugin/ is a standalone Gradle root, so ../LICENSE resolves to the repository root.)
+    from(file("../LICENSE")) {
+        into("")
+    }
     from("../upstream/src/main/resources/data/spb-revamped/structures") {
         into("data/spb-revamped/structures")
     }

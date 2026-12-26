@@ -84,12 +84,10 @@ try {
     Write-Host "==> [10/12] snapshot-diff"
     Invoke-Checked "snapshot-diff" { & node tools/snapshot-diff.mjs }
 
-    Write-Host "==> [11/12] Assemble clean dist/ + checksums"
+    Write-Host "==> [11/12] Stage dist/ + checksums (atomic promote after audit)"
     $distDir = Join-Path $RepoRoot "dist"
-    if (Test-Path $distDir) {
-        Remove-Item -Recurse -Force $distDir
-    }
-    New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+    $stagingDir = Join-Path $RepoRoot "dist.staging-$PID"
+    $prevDir = Join-Path $RepoRoot "dist.prev-$PID"
 
     $pluginLibs = Join-Path $RepoRoot "theback-plugin\build\libs"
     $jarMatches = @(
@@ -123,26 +121,78 @@ try {
         if (-not (Test-Path -PathType Leaf $item.Src)) {
             throw "Missing build artifact for dist/: $($item.Src)"
         }
-        Copy-Item -Force -Path $item.Src -Destination (Join-Path $distDir $item.DstName)
     }
 
-    $sha256Lines = foreach ($name in ($copies.DstName | Sort-Object)) {
-        $hash = Get-FileSha256Lower (Join-Path $distDir $name)
-        "$hash  $name"
-    }
-    Set-Content -Path (Join-Path $distDir "SHA256SUMS.txt") -Value (($sha256Lines -join "`n") + "`n") -Encoding ascii -NoNewline
+    if (Test-Path $stagingDir) { Remove-Item -Recurse -Force $stagingDir }
+    if (Test-Path $prevDir) { Remove-Item -Recurse -Force $prevDir }
 
-    $rpSha1 = [ordered]@{
-        v1_21_9_plus       = Get-FileSha1Lower (Join-Path $distDir "TheBack-RP-v1_21_9_plus.zip")
-        v1_21_4_to_8       = Get-FileSha1Lower (Join-Path $distDir "TheBack-RP-v1_21_4_to_8.zip")
-        legacy             = Get-FileSha1Lower (Join-Path $distDir "TheBack-RP-Legacy.zip")
-        bettermodel        = Get-FileSha1Lower (Join-Path $distDir "TheBack-BetterModel-Pack.zip")
-        bettermodel_legacy = Get-FileSha1Lower (Join-Path $distDir "TheBack-BetterModel-Legacy.zip")
-    }
-    Set-Content -Path (Join-Path $distDir "RP-SHA1SUMS.json") -Value (($rpSha1 | ConvertTo-Json) + "`n") -Encoding utf8 -NoNewline
+    $movedPrev = $false
+    $promoted = $false
+    try {
+        New-Item -ItemType Directory -Force -Path $stagingDir | Out-Null
 
-    Write-Host "==> [12/12] audit-release"
-    Invoke-Checked "audit-release" { & node tools/audit-release.mjs }
+        foreach ($item in $copies) {
+            Copy-Item -Force -Path $item.Src -Destination (Join-Path $stagingDir $item.DstName)
+        }
+
+        $sha256Lines = foreach ($name in ($copies.DstName | Sort-Object)) {
+            $hash = Get-FileSha256Lower (Join-Path $stagingDir $name)
+            "$hash  $name"
+        }
+        Set-Content -Path (Join-Path $stagingDir "SHA256SUMS.txt") -Value (($sha256Lines -join "`n") + "`n") -Encoding ascii -NoNewline
+
+        $rpSha1 = [ordered]@{
+            v1_21_9_plus       = Get-FileSha1Lower (Join-Path $stagingDir "TheBack-RP-v1_21_9_plus.zip")
+            v1_21_4_to_8       = Get-FileSha1Lower (Join-Path $stagingDir "TheBack-RP-v1_21_4_to_8.zip")
+            legacy             = Get-FileSha1Lower (Join-Path $stagingDir "TheBack-RP-Legacy.zip")
+            bettermodel        = Get-FileSha1Lower (Join-Path $stagingDir "TheBack-BetterModel-Pack.zip")
+            bettermodel_legacy = Get-FileSha1Lower (Join-Path $stagingDir "TheBack-BetterModel-Legacy.zip")
+        }
+        Set-Content -Path (Join-Path $stagingDir "RP-SHA1SUMS.json") -Value (($rpSha1 | ConvertTo-Json) + "`n") -Encoding utf8 -NoNewline
+
+        Write-Host "==> [12/12] audit-release (staging)"
+        Invoke-Checked "audit-release" { & node tools/audit-release.mjs --dist $stagingDir }
+
+        if (Test-Path -LiteralPath $distDir) {
+            Move-Item -LiteralPath $distDir -Destination $prevDir
+            $movedPrev = $true
+        }
+        try {
+            Move-Item -LiteralPath $stagingDir -Destination $distDir
+            $promoted = $true
+        } catch {
+            if ($movedPrev -and (Test-Path -LiteralPath $prevDir) -and -not (Test-Path -LiteralPath $distDir)) {
+                try {
+                    Move-Item -LiteralPath $prevDir -Destination $distDir -ErrorAction Stop
+                } catch {
+                    Write-Warning "CRITICAL: failed to roll back $prevDir to ${distDir}: $($_.Exception.Message)"
+                }
+            }
+            throw
+        }
+        if ($movedPrev -and (Test-Path -LiteralPath $prevDir)) {
+            try {
+                Remove-Item -LiteralPath $prevDir -Recurse -Force -ErrorAction Stop
+            } catch {
+                Write-Warning "Could not remove previous dist backup at ${prevDir}: $($_.Exception.Message)"
+            }
+        }
+    } finally {
+        if ($movedPrev -and -not $promoted -and (Test-Path -LiteralPath $prevDir) -and -not (Test-Path -LiteralPath $distDir)) {
+            try {
+                Move-Item -LiteralPath $prevDir -Destination $distDir -ErrorAction Stop
+            } catch {
+                Write-Warning "CRITICAL: failed to roll back $prevDir to ${distDir}: $($_.Exception.Message)"
+            }
+        }
+        if (Test-Path -LiteralPath $stagingDir) {
+            try {
+                Remove-Item -LiteralPath $stagingDir -Recurse -Force -ErrorAction Stop
+            } catch {
+                Write-Warning "Failed to remove staging directory ${stagingDir}: $($_.Exception.Message)"
+            }
+        }
+    }
 } finally {
     Pop-Location
 }

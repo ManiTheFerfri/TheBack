@@ -3,6 +3,8 @@
 
 # Build & packaging outputs
 /dist/
+/dist.staging*/
+/dist.prev*/
 **/build/
 **/.gradle/
 **/*.jar
