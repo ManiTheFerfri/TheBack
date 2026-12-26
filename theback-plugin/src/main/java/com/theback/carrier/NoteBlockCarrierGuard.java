@@ -140,14 +140,18 @@ public final class NoteBlockCarrierGuard implements Listener {
             return;
         }
 
-        // Belt-and-suspenders: keep powered=false on allocated pairs outside Backrooms
-        if (props.powered()) {
+        // Belt-and-suspenders: keep powered=false on allocated pairs outside Backrooms.
+        // If the block was already powered (e.g. a skull placed at y+1 above an already-powered
+        // note block where Paper fires BlockPhysicsEvent before BlockPlaceEvent), seed the latch
+        // without emitting a spurious rising-edge sound (matching vanilla NoteBlock#neighborChanged).
+        boolean wasAlreadyPowered = props.powered();
+        if (wasAlreadyPowered) {
             nb.setPowered(false);
             block.setBlockData(nb, false);
         }
         event.setCancelled(true);
 
-        if (block.isBlockIndirectlyPowered() && wasPowered.add(key)) {
+        if (block.isBlockIndirectlyPowered() && wasPowered.add(key) && !wasAlreadyPowered) {
             playVanillaMobHeadNote(block, inst, note);
         }
     }

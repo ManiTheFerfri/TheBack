@@ -137,18 +137,36 @@ const LEGACY_SPLIT_COMPOSITES = new Set([
   "assets/theback_models/items/model/walker_head.json"
 ]);
 
-function extractLegacyModelRefs(itemJson, entryPath) {
-  if (typeof itemJson?.model?.model === "string") {
-    return [{ key: null, model: itemJson.model.model, compositeParent: null }];
+function hasCustomModelDataTint(node) {
+  if (!node || typeof node !== "object") return false;
+  if (Array.isArray(node)) return node.some(hasCustomModelDataTint);
+  if (
+    Array.isArray(node.tints) &&
+    node.tints.some(
+      (t) => t?.type === "custom_model_data" || t?.type === "minecraft:custom_model_data"
+    )
+  ) {
+    return true;
   }
+  return Object.values(node).some((val) => val && typeof val === "object" && hasCustomModelDataTint(val));
+}
+
+function extractLegacyModelRefs(itemJson, entryPath) {
   // BetterModel 3.9.0 player_limb definitions are multi-hundred-model composite/condition trees
-  // that cannot be represented faithfully as a single legacy custom_model_data override.
+  // or per-pixel custom_model_data tint models (e.g. cape.json) that 1.21.0-1.21.3
+  // leather_horse_armor cannot represent faithfully as a single legacy override.
   if (/^assets\/[^/]+\/items\/player_limb\//.test(entryPath)) {
+    if (hasCustomModelDataTint(itemJson?.model)) {
+      return [];
+    }
     const refs = collectModelStrings(itemJson?.model);
     if (refs.size === 1) {
       return [{ key: null, model: [...refs][0], compositeParent: null }];
     }
     return [];
+  }
+  if (typeof itemJson?.model?.model === "string") {
+    return [{ key: null, model: itemJson.model.model, compositeParent: null }];
   }
   if (Array.isArray(itemJson?.model?.models)) {
     if (itemJson.model.models.length > 1) {

@@ -69,7 +69,7 @@ node tools/glsl-matrix-check.mjs
 echo "==> [9/12] Gradle clean test shadowJar verifyJarBudget"
 (
   cd "$REPO_ROOT/theback-plugin"
-  ./gradlew clean test shadowJar verifyJarBudget
+  ./gradlew clean test shadowJar verifyJarBudget --no-daemon
 )
 
 echo "==> [10/12] snapshot-diff"
@@ -196,3 +196,4 @@ PROMOTED=1
 if [[ "$MOVED_PREV" -eq 1 && -e "$PREV_DIR" ]]; then
   rm -rf "$PREV_DIR" || echo "Warning: could not remove previous dist backup at $PREV_DIR" >&2
 fi
+echo "BUILD_COMPLETE: dist/ promoted and verified."

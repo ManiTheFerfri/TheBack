@@ -1,16 +1,13 @@
 package com.theback.worldgen.level324;
 
-import com.theback.carrier.CarrierDefinition.CarrierState;
 import com.theback.carrier.CarrierRegistry;
 import com.theback.carrier.ChunkPropsStore.PropEntry;
 import com.theback.nbt.BlockRotation;
 import com.theback.nbt.StructureRepository;
+import com.theback.worldgen.ChunkCarrierWriter;
 import com.theback.worldgen.RngSource;
 import com.theback.worldgen.VirtualStructureWorld;
-import com.theback.worldgen.VirtualStructureWorld.BlockEntry;
 import com.theback.worldgen.VirtualStructureWorld.PropRecord;
-import org.bukkit.Bukkit;
-import org.bukkit.block.data.BlockData;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.generator.WorldInfo;
 
@@ -19,7 +16,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Headless synthesizer and Paper {@link ChunkGenerator} for Backrooms Level 324
@@ -70,8 +66,7 @@ public final class Level324ChunkGenerator extends ChunkGenerator {
     private final int redDirtStateId;
 
     private volatile VirtualStructureWorld gasStationBuffer;
-    private final ConcurrentHashMap<Integer, BlockData> carrierBlockDataCache = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, BlockData> vanillaBlockDataCache = new ConcurrentHashMap<>();
+    private final ChunkCarrierWriter carrierWriter;
 
     public Level324ChunkGenerator(
             StructureRepository templates,
@@ -86,6 +81,7 @@ public final class Level324ChunkGenerator extends ChunkGenerator {
         this.concrete11StateId = registry.resolveStateId(CONCRETE11_ID, Map.of());
         this.roadStateId = registry.resolveStateId(ROAD_ID, Map.of());
         this.redDirtStateId = registry.resolveStateId(RED_DIRT_ID, Map.of());
+        this.carrierWriter = new ChunkCarrierWriter(registry);
     }
 
     public Level324ChunkGenerator(StructureRepository templates, CarrierRegistry registry, long seed) {
@@ -238,31 +234,7 @@ public final class Level324ChunkGenerator extends ChunkGenerator {
     @Override
     public void generateNoise(WorldInfo worldInfo, Random random, int chunkX, int chunkZ, ChunkData chunkData) {
         VirtualStructureWorld chunk = synthesizeChunk(chunkX, chunkZ);
-        int baseX = chunkX << 4;
-        int baseZ = chunkZ << 4;
-        int minY = Math.max(MIN_Y, chunkData.getMinHeight());
-        int maxY = Math.min(MAX_Y, chunkData.getMaxHeight() - 1);
-
-        for (int y = minY; y <= maxY; y++) {
-            for (int lz = 0; lz < 16; lz++) {
-                int wz = baseZ + lz;
-                for (int lx = 0; lx < 16; lx++) {
-                    int wx = baseX + lx;
-                    BlockEntry entry = chunk.getBlock(wx, y, wz);
-                    if (entry.isAir() || entry.isSkipOnPlace() || entry.isWorldgenMarker()) {
-                        continue;
-                    }
-                    if (entry.isCarrier()) {
-                        CarrierState state = registry.byStateId(entry.carrierStateId());
-                        if (state.carrierBlock() != null) {
-                            chunkData.setBlock(lx, y, lz, carrierBlockData(state));
-                        }
-                    } else if (entry.isVanillaBlock()) {
-                        chunkData.setBlock(lx, y, lz, vanillaBlockData(entry.toCanonicalString()));
-                    }
-                }
-            }
-        }
+        carrierWriter.writeSlice(chunk, chunkX, chunkZ, MIN_Y, MAX_Y, chunkData);
     }
 
     private void generateChunkStructures(
@@ -337,16 +309,5 @@ public final class Level324ChunkGenerator extends ChunkGenerator {
         for (VirtualStructureWorld.CrateRecord crate : buf.sliceCratesForChunk(cx, cz)) {
             world.recordCrate(crate);
         }
-    }
-
-    private BlockData carrierBlockData(CarrierState state) {
-        return carrierBlockDataCache.computeIfAbsent(
-                state.stateId(),
-                id -> registry.createBlockData(state, false)
-        );
-    }
-
-    private BlockData vanillaBlockData(String canonicalState) {
-        return vanillaBlockDataCache.computeIfAbsent(canonicalState, Bukkit::createBlockData);
     }
 }

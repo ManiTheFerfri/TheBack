@@ -6,6 +6,7 @@ import com.theback.carrier.ChunkPropsStore.PropEntry;
 import com.theback.config.TheBackConfig;
 import com.theback.config.TheBackConfig.ReloadResult;
 import org.bukkit.Chunk;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -21,10 +22,15 @@ import org.bukkit.event.block.BlockPhysicsEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.NotePlayEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.util.Transformation;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -314,9 +320,9 @@ class CarrierRegistryTest {
         assertFalse(guard.isAllocatedCarrierPair("custom_head", 0));
         assertFalse(guard.isAllocatedCarrierPair("harp", 1));
 
-        // (b) Allocated pair in Overworld: cancelled, powered cleared, rising-edge sound played
+        // (b) Allocated pair in Overworld: cancelled, powered kept false, rising-edge sound played
         FakeWorld overworld = new FakeWorld(OVERWORLD_ID);
-        FakeNoteBlockState ws1 = new FakeNoteBlockState("wither_skeleton", 1, true);
+        FakeNoteBlockState ws1 = new FakeNoteBlockState("wither_skeleton", 1, false);
         Block ws1Block = overworld.blockAt(10, 64, 10, Material.NOTE_BLOCK, ws1);
         overworld.setIndirectlyPowered(10, 64, 10, true);
 
@@ -327,16 +333,40 @@ class CarrierRegistryTest {
         assertEquals(1, overworld.soundsPlayed.get());
         assertEquals(1, overworld.particlesPlayed.get());
 
+        // (b2) Skull placement ordering (MINOR-8): BlockPhysicsEvent fires BEFORE BlockPlaceEvent
+        // on an already-powered note block (powered=true) -> clears powered=false, latches wasPowered,
+        // and emits ZERO spurious rising-edge sounds; subsequent unpower->repower plays normally.
+        FakeNoteBlockState wsSkull = new FakeNoteBlockState("wither_skeleton", 1, true);
+        Block wsSkullBlock = overworld.blockAt(10, 65, 10, Material.NOTE_BLOCK, wsSkull);
+        overworld.setIndirectlyPowered(10, 65, 10, true);
+        int soundsBeforeSkull = overworld.soundsPlayed.get();
+        int particlesBeforeSkull = overworld.particlesPlayed.get();
+        BlockPhysicsEvent skullPrePlacePhysics = new BlockPhysicsEvent(wsSkullBlock, wsSkullBlock.getBlockData());
+        guard.onBlockPhysics(skullPrePlacePhysics);
+        assertTrue(skullPrePlacePhysics.isCancelled());
+        assertFalse(((NoteBlock) wsSkullBlock.getBlockData()).isPowered());
+        assertTrue(guard.isLatchedPowered(wsSkullBlock));
+        assertEquals(soundsBeforeSkull, overworld.soundsPlayed.get());
+        assertEquals(particlesBeforeSkull, overworld.particlesPlayed.get());
+        // Unpower then repower emits rising-edge sound
+        overworld.setIndirectlyPowered(10, 65, 10, false);
+        guard.onBlockPhysics(new BlockPhysicsEvent(wsSkullBlock, wsSkullBlock.getBlockData()));
+        assertFalse(guard.isLatchedPowered(wsSkullBlock));
+        overworld.setIndirectlyPowered(10, 65, 10, true);
+        guard.onBlockPhysics(new BlockPhysicsEvent(wsSkullBlock, wsSkullBlock.getBlockData()));
+        assertEquals(soundsBeforeSkull + 1, overworld.soundsPlayed.get());
+
         // Mutating a detached BlockData clone must not affect the stored fake world state
         NoteBlock detached = (NoteBlock) ws1Block.getBlockData();
         detached.setPowered(true);
         assertFalse(((NoteBlock) ws1Block.getBlockData()).isPowered());
 
         // Second physics update while still powered does NOT replay rising-edge sound
+        int soundsBeforeRepeat = overworld.soundsPlayed.get();
         BlockPhysicsEvent repeatPhysics = new BlockPhysicsEvent(ws1Block, ws1Block.getBlockData());
         guard.onBlockPhysics(repeatPhysics);
         assertTrue(repeatPhysics.isCancelled());
-        assertEquals(1, overworld.soundsPlayed.get());
+        assertEquals(soundsBeforeRepeat, overworld.soundsPlayed.get());
 
         // Same allocated pair inside Backrooms world is NOT cancelled by guard
         FakeWorld level0 = new FakeWorld(LEVEL0_ID);
@@ -724,6 +754,107 @@ class CarrierRegistryTest {
         assertEquals(0f, up90.x, 1e-5f);
         assertEquals(0f, up90.y, 1e-5f);
         assertEquals(-1f, up90.z, 1e-5f);
+    }
+
+    @Test
+    void displayChunkIndexPropTransformationCancelsItemDisplayEntityRendererYFlipForAll16Rotations() {
+        int[] angles = {0, 90, 180, 270};
+        Quaternionf rendererFlip = new Quaternionf().rotateY((float) Math.PI);
+        Vector3f[] basis = {
+                new Vector3f(1f, 0f, 0f),
+                new Vector3f(0f, 1f, 0f),
+                new Vector3f(0f, 0f, 1f)
+        };
+
+        for (int xRot : angles) {
+            for (int yRot : angles) {
+                Transformation t = DisplayChunkIndex.buildPropTransformation(xRot, yRot);
+                // Match AffineTransformation.method_22934 (T * left * S * right) followed by
+                // ItemDisplayEntityRenderer's unconditional RotationAxis.POSITIVE_Y.rotation(PI).
+                Matrix4f actual = new Matrix4f()
+                        .translation(t.getTranslation())
+                        .rotate(t.getLeftRotation())
+                        .scale(t.getScale())
+                        .rotate(t.getRightRotation())
+                        .rotate(rendererFlip);
+                Matrix4f expected = new Matrix4f()
+                        .rotateY((float) Math.toRadians(-yRot))
+                        .rotateX((float) Math.toRadians(-xRot));
+
+                for (Vector3f v : basis) {
+                    Vector3f gotV = actual.transformPosition(new Vector3f(v));
+                    Vector3f expV = expected.transformPosition(new Vector3f(v));
+                    assertEquals(expV.x, gotV.x, 1e-4f, "xRot=" + xRot + " yRot=" + yRot + " v=" + v);
+                    assertEquals(expV.y, gotV.y, 1e-4f, "xRot=" + xRot + " yRot=" + yRot + " v=" + v);
+                    assertEquals(expV.z, gotV.z, 1e-4f, "xRot=" + xRot + " yRot=" + yRot + " v=" + v);
+                }
+            }
+        }
+    }
+
+    @Test
+    void narrowPoleCollisionSkipsSpectatorsAndUsesLivePlayerHeight() {
+        World level0 = (World) Proxy.newProxyInstance(
+                World.class.getClassLoader(),
+                new Class<?>[]{World.class},
+                (p, m, a) -> switch (m.getName()) {
+                    case "getUID" -> LEVEL0_ID;
+                    case "getName" -> LEVEL0_ID.toString();
+                    case "hashCode" -> LEVEL0_ID.hashCode();
+                    case "equals" -> p == a[0];
+                    default -> defaultValue(m.getReturnType());
+                }
+        );
+        DisplayChunkIndex index = new DisplayChunkIndex(
+                registry,
+                w -> LEVEL0_ID.equals(w.getUID()),
+                null
+        );
+        index.putPolesForChunk(
+                LEVEL0_ID,
+                new DisplayChunkIndex.ChunkPos(0, 0),
+                List.of(new DisplayChunkIndex.PoleEntry(4, 21, 4, 0.125))
+        );
+        assertEquals(1, index.getPolesNear(level0, 4.5, 4.5).size());
+
+        NarrowPoleCollisionListener listener = new NarrowPoleCollisionListener(
+                index, w -> LEVEL0_ID.equals(w.getUID()));
+        Location from = new Location(level0, 4.0, 19.6, 4.5);
+        Location into = new Location(level0, 4.45, 19.6, 4.5);
+
+        // 1. Spectator passes straight through the pole
+        Player spectator = fakeMovePlayer(level0, GameMode.SPECTATOR, 1.8);
+        PlayerMoveEvent specMove = new PlayerMoveEvent(spectator, from.clone(), into.clone());
+        listener.onPlayerMove(specMove);
+        assertEquals(4.45, specMove.getTo().getX(), 1e-6);
+
+        // 2. Sneaking/crawling player (height 1.2 -> top=20.8 < poleMinY=21.0) clears overhead pole
+        Player crawling = fakeMovePlayer(level0, GameMode.SURVIVAL, 1.2);
+        PlayerMoveEvent crawlMove = new PlayerMoveEvent(crawling, from.clone(), into.clone());
+        listener.onPlayerMove(crawlMove);
+        assertEquals(4.45, crawlMove.getTo().getX(), 1e-6);
+
+        // 3. Standing player (height 1.8 -> top=21.4 > poleMinY=21.0) is pushed back horizontally
+        Player standing = fakeMovePlayer(level0, GameMode.SURVIVAL, 1.8);
+        PlayerMoveEvent standMove = new PlayerMoveEvent(standing, from.clone(), into.clone());
+        listener.onPlayerMove(standMove);
+        assertTrue(standMove.getTo().getX() < 4.45, "Expected horizontal pushback for standing player");
+        assertEquals(4.5 - (0.3 + 0.125), standMove.getTo().getX(), 1e-6);
+    }
+
+    private static Player fakeMovePlayer(World world, GameMode mode, double height) {
+        return (Player) Proxy.newProxyInstance(
+                Player.class.getClassLoader(),
+                new Class<?>[]{Player.class},
+                (p, m, a) -> switch (m.getName()) {
+                    case "getWorld" -> world;
+                    case "getGameMode" -> mode;
+                    case "getHeight" -> height;
+                    case "hashCode" -> System.identityHashCode(p);
+                    case "equals" -> p == a[0];
+                    default -> defaultValue(m.getReturnType());
+                }
+        );
     }
 
     // --- Lightweight java.lang.reflect.Proxy stubs (zero Mockito dependency) ---
