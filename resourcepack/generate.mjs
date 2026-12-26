@@ -119,22 +119,27 @@ function jsonBuf(obj) {
   return Buffer.from(JSON.stringify(obj, null, 2) + "\n", "utf8");
 }
 
-function normalizeUvPair(a, b) {
+function normalizeUvPair(a, b, { preserveSpanShift = false } = {}) {
   const min = Math.min(a, b);
   const max = Math.max(a, b);
   if (min >= 0 && max <= 16) return [a, b];
+  const span = max - min;
+  if (preserveSpanShift && span <= 16) {
+    // Uniform tiling texture (metal3 on pipes): shift strictly into [0, 16] preserving exact texel span and flip orientation
+    const shift = min < 0 ? -min : 16 - max;
+    return [+(a + shift).toFixed(5), +(b + shift).toFixed(5)];
+  }
   let x = a;
   let y = b;
-  const span = max - min;
-  if (span <= 16) {
-    // Shift strictly into [0, 16] preserving exact texel span and flip orientation
-    const shift = min < 0 ? -min : 16 - max;
+  if (min >= 16 || max <= 0) {
+    // Whole-tile overflow (e.g. slope_texture): wrap by whole 16-unit tiles so faces land on exact tiled texels
+    const shift = -16 * Math.floor(min / 16);
     x += shift;
     y += shift;
-  } else {
-    x = Math.max(0, Math.min(16, x));
-    y = Math.max(0, Math.min(16, y));
   }
+  // Clamp boundary-straddling UVs (e.g. stuff1 sprite atlas, thin_pipe_corner) strictly into [0, 16]
+  x = Math.max(0, Math.min(16, x));
+  y = Math.max(0, Math.min(16, y));
   return [+x.toFixed(5), +y.toFixed(5)];
 }
 
@@ -169,8 +174,11 @@ function rewriteModelObject(obj, relPath) {
       if (!el?.faces || typeof el.faces !== "object") continue;
       for (const face of Object.values(el.faces)) {
         if (!Array.isArray(face?.uv) || face.uv.length !== 4) continue;
-        const [u1, u2] = normalizeUvPair(face.uv[0], face.uv[2]);
-        const [v1, v2] = normalizeUvPair(face.uv[1], face.uv[3]);
+        const texKey = typeof face.texture === "string" ? face.texture.replace(/^#/, "") : "";
+        const resolvedTex = clone.textures?.[texKey] ?? "";
+        const preserveSpanShift = resolvedTex === "theback:block/metal3";
+        const [u1, u2] = normalizeUvPair(face.uv[0], face.uv[2], { preserveSpanShift });
+        const [v1, v2] = normalizeUvPair(face.uv[1], face.uv[3], { preserveSpanShift });
         face.uv = [u1, v1, u2, v2];
       }
     }

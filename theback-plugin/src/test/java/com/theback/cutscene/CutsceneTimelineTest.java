@@ -511,6 +511,105 @@ class CutsceneTimelineTest {
     }
 
     @Test
+    void handleQuitRetriesActivationAfterFailedJoinRecoveryHoldAndCleansUpState(@TempDir Path tempDir) {
+        Logger logger = Logger.getLogger("CutsceneTimelineTest");
+        SessionStore store = new SessionStore(tempDir.resolve("sessions"), logger);
+        AtomicBoolean clearedDurable = new AtomicBoolean(false);
+        PlayerDataDurabilityVerifier verifier = new PlayerDataDurabilityVerifier(tempDir.resolve("playerdata"), logger) {
+            @Override
+            public boolean isClearedBackroomsStateDurable(UUID playerId) {
+                return clearedDurable.get();
+            }
+        };
+        SessionLifecycleManager lifecycleManager = new SessionLifecycleManager(
+                logger,
+                store,
+                verifier,
+                () -> false,
+                ignored -> {
+                    throw new UnsupportedOperationException();
+                },
+                Runnable::run,
+                () -> new PlayerSession.EscapeTarget("minecraft:overworld", 0.5, 64.0, 0.5, 0.0f, 0.0f),
+                () -> new PlayerSession.EscapeTarget("theback:level0", 1.5, 22.0, 1.5, 0.0f, 0.0f),
+                List::of
+        );
+
+        UUID playerId = UUID.randomUUID();
+        assertTrue(store.stashIfAbsent(playerId, InventorySnapshot.empty(), SessionState.ENTERING_FALL));
+
+        FakeCutsceneBridge bridge = new FakeCutsceneBridge(playerId);
+        CutsceneManager manager = new CutsceneManager(
+                logger,
+                lifecycleManager,
+                store,
+                verifier,
+                ignored -> {
+                    throw new UnsupportedOperationException();
+                },
+                () -> List.of(bridge),
+                (delay, action) -> () -> {}
+        );
+
+        // Rejoin teleports to Level 0, fails durability check -> holds lock WITHOUT activeCutscenes entry.
+        manager.handleJoin(bridge);
+        assertEquals(SessionState.ENTERING_FALL, store.get(playerId).orElseThrow().state());
+        assertTrue(manager.isAwaitingEntryVerification(playerId));
+        assertEquals(0, bridge.flashlightGrantCount);
+
+        // Player disconnects now that disk state IS durable -> handleQuit must retry and promote to ACTIVE!
+        clearedDurable.set(true);
+        int savesBeforeQuit = bridge.saveDataCount;
+        manager.handleQuit(bridge);
+
+        assertEquals(SessionState.ACTIVE, store.get(playerId).orElseThrow().state());
+        assertEquals(1, bridge.flashlightGrantCount);
+        assertEquals(savesBeforeQuit + 2, bridge.saveDataCount);
+        assertFalse(manager.isAwaitingEntryVerification(playerId));
+    }
+
+    @Test
+    void tick58SkipsRedundantY300RailTeleport(@TempDir Path tempDir) {
+        Logger logger = Logger.getLogger("CutsceneTimelineTest");
+        SessionStore store = new SessionStore(tempDir.resolve("sessions"), logger);
+        PlayerDataDurabilityVerifier verifier = new PlayerDataDurabilityVerifier(tempDir.resolve("playerdata"), logger);
+        SessionLifecycleManager lifecycleManager = new SessionLifecycleManager(
+                logger,
+                store,
+                verifier,
+                () -> false,
+                ignored -> {
+                    throw new UnsupportedOperationException();
+                },
+                Runnable::run,
+                () -> new PlayerSession.EscapeTarget("minecraft:overworld", 0.5, 64.0, 0.5, 0.0f, 0.0f),
+                () -> new PlayerSession.EscapeTarget("theback:level0", 1.5, 22.0, 1.5, 0.0f, 0.0f),
+                List::of
+        );
+
+        UUID playerId = UUID.randomUUID();
+        FakeCutsceneBridge bridge = new FakeCutsceneBridge(playerId);
+        CutsceneManager manager = new CutsceneManager(
+                logger,
+                lifecycleManager,
+                store,
+                verifier,
+                ignored -> {
+                    throw new UnsupportedOperationException();
+                },
+                () -> List.of(bridge),
+                (delay, action) -> () -> {}
+        );
+
+        manager.startFallCutscene(bridge);
+        for (int i = 0; i < CutsceneManager.TICK_FALL_START; i++) {
+            manager.tick();
+        }
+        assertFalse(bridge.sawY300RailTeleport, "Tick 58 must not emit redundant teleportCameraRail(1.5, 300.0, 1.5)");
+        assertEquals(1, bridge.tick58RailTeleports);
+    }
+
+    @Test
     void pendingCastRestoresActualPreviousGameModeWhenEntryCaptureFails(@TempDir Path tempDir) {
         Logger logger = Logger.getLogger("CutsceneTimelineTest");
         SessionStore store = new SessionStore(tempDir.resolve("sessions"), logger);
@@ -655,8 +754,15 @@ class CutsceneTimelineTest {
             railSpawned = true;
         }
 
+        boolean sawY300RailTeleport;
+        int tick58RailTeleports;
+
         @Override
         public void teleportCameraRail(double x, double y, double z, float yaw, float pitch) {
+            if (y == 300.0) {
+                sawY300RailTeleport = true;
+            }
+            tick58RailTeleports++;
         }
 
         @Override

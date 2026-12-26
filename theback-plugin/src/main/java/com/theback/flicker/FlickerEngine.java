@@ -31,10 +31,12 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockRedstoneEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
@@ -49,6 +51,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.random.RandomGenerator;
 
@@ -154,7 +157,7 @@ public final class FlickerEngine implements Listener {
         this(fixtureIndex, lightLeaseRegistry, adapter, config, rng, null);
     }
 
-    private FlickerEngine(
+    FlickerEngine(
             FixtureIndex fixtureIndex,
             LightLeaseRegistry lightLeaseRegistry,
             FixtureWorldAdapter adapter,
@@ -801,11 +804,19 @@ public final class FlickerEngine implements Listener {
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        syncPlayerLightState(event.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerChangedWorld(PlayerChangedWorldEvent event) {
+        syncPlayerLightState(event.getPlayer());
+    }
+
+    private void syncPlayerLightState(Player player) {
         if (shaderChannel == null) {
             return;
         }
-        Player player = event.getPlayer();
         Optional<BackroomsLevelId> levelOpt = BackroomsLevelId.byWorld(player.getWorld());
         int code = (levelOpt.isPresent() && levelOpt.get().isBackrooms())
                 ? levelStates[levelOpt.get().ordinal()].code()
@@ -876,12 +887,38 @@ public final class FlickerEngine implements Listener {
         }
     }
 
+    static boolean shouldHandleLeverInteract(
+            EquipmentSlot hand,
+            boolean sneaking,
+            boolean mainHandNonEmpty,
+            boolean offHandNonEmpty
+    ) {
+        if (sneaking && (mainHandNonEmpty || offHandNonEmpty)) {
+            return false;
+        }
+        if (hand == EquipmentSlot.HAND) {
+            return true;
+        }
+        return hand == EquipmentSlot.OFF_HAND && !mainHandNonEmpty;
+    }
+
+    private static boolean isNonEmpty(ItemStack item) {
+        return item != null && !item.isEmpty();
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPlayerInteract(PlayerInteractEvent event) {
-        if (event.getHand() != EquipmentSlot.HAND) {
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK) {
             return;
         }
-        if (event.getAction() != Action.RIGHT_CLICK_BLOCK) {
+        Player player = event.getPlayer();
+        PlayerInventory inv = player.getInventory();
+        if (!shouldHandleLeverInteract(
+                event.getHand(),
+                player.isSneaking(),
+                isNonEmpty(inv.getItemInMainHand()),
+                isNonEmpty(inv.getItemInOffHand())
+        )) {
             return;
         }
         Block clicked = event.getClickedBlock();
@@ -947,6 +984,7 @@ public final class FlickerEngine implements Listener {
     public static final class BukkitFixtureWorldAdapter implements FixtureWorldAdapter {
         private final CarrierRegistry carrierRegistry;
         private final WorldDayShaderChannel shaderChannel;
+        private final Map<Integer, ItemStack> displayItemCache = new ConcurrentHashMap<>();
 
         public BukkitFixtureWorldAdapter(CarrierRegistry carrierRegistry, WorldDayShaderChannel shaderChannel) {
             this.carrierRegistry = carrierRegistry;
@@ -1001,7 +1039,7 @@ public final class FlickerEngine implements Listener {
             if (nearby.isEmpty()) {
                 return;
             }
-            ItemStack item = createDisplayItemStack(state);
+            ItemStack item = displayItemCache.computeIfAbsent(stateId, ignored -> createDisplayItemStack(state));
             for (Entity entity : nearby) {
                 Byte flag = entity.getPersistentDataContainer()
                         .get(DisplayChunkIndex.MANAGED_PROP_KEY, PersistentDataType.BYTE);

@@ -223,7 +223,11 @@ public final class TheBackPlugin extends JavaPlugin {
         this.multiPackDeliveryListener.setOfferPolicyListener(this.resourcePackStatusListener::recordOfferPolicy);
         Path sessionsDir = getDataFolder().toPath().resolve("sessions");
         this.sessionStore = new SessionStore(sessionsDir, getLogger());
-        Path playerdataDir = getServer().getWorldContainer().toPath().resolve(levelName).resolve("playerdata");
+        Path playerdataDir = resolvePlayerdataDir(
+                getServer().getWorldContainer().toPath(),
+                levelName,
+                levelManager.getWorld(BackroomsLevelId.OVERWORLD)
+        );
         PlayerDataDurabilityVerifier durabilityVerifier = new PlayerDataDurabilityVerifier(playerdataDir, getLogger());
         this.sessionLifecycleManager = new SessionLifecycleManager(
                 this,
@@ -243,6 +247,14 @@ public final class TheBackPlugin extends JavaPlugin {
                     }
                     SkinWalkerManager sw = skinWalkerManagerRef.get();
                     if (sw != null && sw.isPlayerCaptured(uuid)) {
+                        return true;
+                    }
+                    DeathAndVoidListener dv = this.deathAndVoidListener;
+                    if (dv != null && dv.isInNoEscapeSequence(uuid)) {
+                        return true;
+                    }
+                    PlayerShaderState shaderState = worldDayShaderChannel.stateFor(uuid);
+                    if (shaderState != null && shaderState.overlayState() != 0 && shaderState.overlayState() != 6) {
                         return true;
                     }
                     if (sessionLifecycleManager.isEnteringFall(uuid)) {
@@ -514,7 +526,7 @@ public final class TheBackPlugin extends JavaPlugin {
                 }
         );
         registerCommand("spb", "TheBack administrative and utility command", spbCommand);
-        registerCommand("level", "Teleport to a Backrooms level spawn", new LevelCommand(levelManager));
+        registerCommand("level", "Teleport to a Backrooms level spawn", new LevelCommand(levelManager, sessionLifecycleManager, cutsceneManager::cancelForAdminRestore));
         registerCommand(
                 GimmeMyInventoryBackCommand.COMMAND_NAME,
                 "Restore Backrooms stashed player inventories",
@@ -622,7 +634,14 @@ public final class TheBackPlugin extends JavaPlugin {
         return matchGenerator(worldName);
     }
 
-    private ChunkGenerator matchGenerator(String raw) {
+    static Path resolvePlayerdataDir(Path worldContainer, String levelName, World overworld) {
+        if (overworld != null && overworld.getWorldFolder() != null) {
+            return overworld.getWorldFolder().toPath().resolve("playerdata");
+        }
+        return worldContainer.resolve(levelName).resolve("playerdata");
+    }
+
+    static String resolveGeneratorKey(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
@@ -631,12 +650,36 @@ public final class TheBackPlugin extends JavaPlugin {
             normalized = normalized.substring("theback:".length());
         }
         return switch (normalized) {
-            case "level0", "world_theback_level0" -> level0Generator;
-            case "level1", "world_theback_level1" -> level1Generator;
-            case "level2", "world_theback_level2" -> level2Generator;
-            case "poolrooms", "world_theback_poolrooms" -> poolroomsGenerator;
-            case "inf_grass", "infinite_field", "world_theback_infinite_field" -> infGrassGenerator;
-            case "level324", "world_theback_level324" -> level324Generator;
+            case "level0", "world_theback_level0" -> "level0";
+            case "level1", "world_theback_level1" -> "level1";
+            case "level2", "world_theback_level2" -> "level2";
+            case "poolrooms", "world_theback_poolrooms" -> "poolrooms";
+            case "inf_grass", "infinite_field", "world_theback_infinite_field" -> "infinite_field";
+            case "level324", "world_theback_level324" -> "level324";
+            default -> {
+                if (normalized.endsWith("_theback_level0")) yield "level0";
+                if (normalized.endsWith("_theback_level1")) yield "level1";
+                if (normalized.endsWith("_theback_level2")) yield "level2";
+                if (normalized.endsWith("_theback_poolrooms")) yield "poolrooms";
+                if (normalized.endsWith("_theback_infinite_field")) yield "infinite_field";
+                if (normalized.endsWith("_theback_level324")) yield "level324";
+                yield null;
+            }
+        };
+    }
+
+    private ChunkGenerator matchGenerator(String raw) {
+        String key = resolveGeneratorKey(raw);
+        if (key == null) {
+            return null;
+        }
+        return switch (key) {
+            case "level0" -> level0Generator;
+            case "level1" -> level1Generator;
+            case "level2" -> level2Generator;
+            case "poolrooms" -> poolroomsGenerator;
+            case "infinite_field" -> infGrassGenerator;
+            case "level324" -> level324Generator;
             default -> null;
         };
     }
