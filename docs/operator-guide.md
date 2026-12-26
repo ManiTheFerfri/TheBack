@@ -11,7 +11,7 @@ This guide covers deploying, configuring, administering, and troubleshooting **T
 | **Java** | **Java `25`** (tested on `25.0.2` LTS) | **Yes** |
 | **Server** | **Paper `1.21.11` build `133`** (`STABLE`, commit `55000b1`) | **Yes** |
 | **TheBack Plugin** | `dist/TheBack-plugin-0.1.0.jar` (`< 5 MB`, shaded Caffeine, no bundled `.png`/`.ogg` or `joml`) | **Yes** |
-| **BetterModel** | **`3.9.0`** — set `namespace: theback_models` in BetterModel's config and extract `dist/TheBack-BetterModel-Sources.zip` into `plugins/BetterModel/models/` | Recommended (required for Walker & SkinWalker rigs) |
+| **BetterModel** | **`3.9.0`** — requires `namespace: "theback_models"`, **`pack.use-obfuscation: false`**, **`pack.rotation-mode: LEGACY`**, `module.player-animation: true`, `module.player-armor: false`, `item: leather_horse_armor`, and `dist/TheBack-BetterModel-Sources.zip` extracted into `plugins/BetterModel/models/` (see exact `config.yml` snippet below) | Recommended (required for Walker & SkinWalker rigs) |
 | **ViaVersion** | **`5.13.2+`** (enables `26.x` / protocol `775+` clients) | Optional (needed for multi-version) |
 | **ViaBackwards** | **`v5.x`** (enables `1.21.1–1.21.8` / protocols `767–772`) | Optional (needed for older clients) |
 | **Simple Voice Chat** | **`2.5.27`** (enables voice capture for SkinWalkers; plugin degrades gracefully when absent) | Optional |
@@ -36,6 +36,23 @@ This guide covers deploying, configuring, administering, and troubleshooting **T
 > ```
 >
 > Without these mappings, the six Backrooms dimensions remain on the datapack's `minecraft:flat` empty-layer generators. This example assumes the default `server.properties` `level-name=world` (Paper `1.21.11` prefixes custom datapack world names as `<level-name>_<namespace>_<path>`; if `level-name` is customized, update the `world_` prefix in each key accordingly and keep the explicit `TheBack:<id>` values). Only the default `level-name=world` layout has been end-to-end verified in headless smoke tests.
+
+> [!IMPORTANT]
+> **Mandatory `plugins/BetterModel/config.yml` settings when hosting `dist/TheBack-BetterModel-Pack.zip`:** BetterModel `3.9.0` defaults to `pack.use-obfuscation: true`, `pack.rotation-mode: AUTO`, `module.player-armor: true`, and `namespace: "bettermodel"`. Using `dist/TheBack-BetterModel-Pack.zip` with `use-obfuscation: true` causes the server to emit obfuscated `item_model` keys that do not exist in the unobfuscated hosted zip, breaking 100% of Walker and SkinWalker models (purple-and-black missing-model cubes). Set:
+>
+> ```yaml
+> module:
+>   model: true
+>   player-animation: true
+>   player-armor: false
+> pack:
+>   use-obfuscation: false
+>   rotation-mode: LEGACY
+> item: leather_horse_armor
+> namespace: "theback_models"
+> ```
+>
+> *(If you prefer to keep `pack.use-obfuscation: true`, you must host your own server-generated `BetterModel/build.zip` — with the SkinWalker `*_s.png` specular map injected — instead of `dist/TheBack-BetterModel-Pack.zip`.)*
 
 ---
 
@@ -72,11 +89,11 @@ Packs are pushed stacked (`replace: false`) using deterministic slot UUIDs so Co
 
 ## 4. Complete `config.yml` Reference (Boot-Only vs Hot-Reloadable)
 
-`TheBackConfig.reload(...)` preserves all `world.*` keys until restart and logs a restart-required warning if any changed. All other keys reload immediately when running `/spb reload`. Note that after changing `resource-pack.*` settings and running `/spb reload`, already-connected players keep their existing pack offer and join-time `require-pack` policy and must disconnect and rejoin for pack changes to take effect (since `MultiPackDeliveryListener` sends packs only on `PlayerJoinEvent`).
+`TheBackConfig.reload(...)` preserves all `world.*` keys and `diagnostics.self-test-on-startup` until restart and logs a restart-required warning if any changed. All other keys reload immediately when running `/spb reload`. Note that after changing `resource-pack.*` settings and running `/spb reload`, already-connected players keep their existing pack offer and join-time `require-pack` policy and must disconnect and rejoin for pack changes to take effect (since `MultiPackDeliveryListener` sends packs only on `PlayerJoinEvent`).
 
 | Key | Default | Reload Mode | Purpose |
 |---|---|---|---|
-| `world.exit-spawn-radius` | `300` | **Boot-only** | Radius around Overworld spawn when exiting Backrooms |
+| `world.exit-spawn-radius` | `300` | **Boot-only** | Minimum distance (blocks from `(0, 0)`) inside Backrooms dimensions before level exits generate/trigger (`L0/L1/Poolrooms/InfGrass` exits, `L2 \|z\| >= R`, `L324 >= R/3`; matches upstream `backrooms-exit-spawn-radius`) |
 | `world.rng-mode` | `parallel-deterministic` | **Boot-only** | Worldgen RNG mode (`source-replay` is test-only and rejected on live servers) |
 | `world.macro-cache-max-size` | `256` | **Boot-only** | Caffeine macro-cell cache entry limit |
 | `world.macro-cache-expire-minutes` | `10` | **Boot-only** | Caffeine macro-cell cache TTL |
@@ -103,7 +120,7 @@ Packs are pushed stacked (`replace: false`) using deterministic slot UUIDs so Co
 | `mechanics.flicker-active-radius-chunks` | `6` | **Hot-reloadable** | Chunk radius around online players ticked by `FlickerEngine` |
 | `entities.skinwalker.capture-without-svc` | `true` | **Hot-reloadable** | Random capture fallback when Simple Voice Chat is not installed |
 | `entities.skinwalker.require-min-players` | `2` | **Hot-reloadable** | Minimum players required for natural SkinWalker behavior |
-| `diagnostics.self-test-on-startup` | `false` | **Hot-reloadable*** | Parsed on reload, **but only executes automatically during server startup (`ServerLoadEvent`)**; run `/spb selftest` manually at runtime |
+| `diagnostics.self-test-on-startup` | `false` | **Boot-only** | Preserved across `/spb reload` with a restart-required warning; only executes automatically during server startup (`ServerLoadEvent`). Run `/spb selftest` manually at runtime |
 
 ---
 
@@ -150,8 +167,8 @@ Running `build.ps1` / `build.sh` outputs **9 release archives** plus **2 checksu
 | 2 | `TheBack-RP-v1_21_9_plus.zip` | `<= 150 MB` | Hosted Core RP for `1.21.9–1.21.11` & `26.x` |
 | 3 | `TheBack-RP-v1_21_4_to_8.zip` | `<= 150 MB` | Hosted Core RP for `1.21.4–1.21.8` |
 | 4 | `TheBack-RP-Legacy.zip` | `<= 150 MB` | Hosted Core RP for `1.21.1–1.21.3` |
-| 5 | `TheBack-BetterModel-Sources.zip` | `.bbmodel` source pack | Extract into `plugins/BetterModel/models/` (`namespace: theback_models`) |
-| 6 | `TheBack-BetterModel-Pack.zip` | Standard `1.21.4+` pack | Hosted BetterModel RP (includes GPL-3.0 `pack.mcmeta` + SkinWalker `*_s.png`) |
+| 5 | `TheBack-BetterModel-Sources.zip` | `.bbmodel` source pack | Extract into `plugins/BetterModel/models/` (`namespace: "theback_models"`, `use-obfuscation: false`, `rotation-mode: LEGACY`) |
+| 6 | `TheBack-BetterModel-Pack.zip` | `<= 150 MB`, `1.21.4+` / `26.x` | Hosted BetterModel RP (`use-obfuscation: false`, `rotation-mode: LEGACY`, `max_format: 120`, GPL-3.0 `pack.mcmeta` + SkinWalker `*_s.png`) |
 | 7 | `TheBack-BetterModel-Legacy.zip` | `1.21.0–1.21.3` overlay | Hosted BetterModel legacy RP (always emitted for both native and generated branches) |
 | 8 | `TheBack-Shaders-Cinema-GL43.zip` | `< 15 MB` | Optional Iris OpenGL 4.3+ shader pack (Windows/Linux) |
 | 9 | `TheBack-Shaders-Compat-GL41.zip` | `< 15 MB` | Optional Iris OpenGL 4.1 shader pack (macOS/low-end) |
@@ -182,7 +199,7 @@ Running `build.ps1` / `build.sh` outputs **9 release archives** plus **2 checksu
 ### Other Common Issues
 
 - **Backrooms dimensions show `NOT LOADED` in `/spb info`:** Restart once after Boot 1 so Paper loads the newly installed `theback-datapack`, and verify `bukkit.yml` generator mappings.
-- **Walkers / SkinWalkers invisible:** Confirm BetterModel `3.9.0` is installed with `namespace: theback_models`, `TheBack-BetterModel-Sources.zip` is extracted under `plugins/BetterModel/models/`, and `bettermodel-url` / `bettermodel-sha1` (and legacy equivalents) are configured.
+- **Walkers / SkinWalkers invisible or purple-and-black cubes:** Confirm BetterModel `3.9.0` is installed with `namespace: "theback_models"`, `pack.use-obfuscation: false`, `pack.rotation-mode: LEGACY`, `module.player-animation: true`, `module.player-armor: false`, and `item: leather_horse_armor`, that `TheBack-BetterModel-Sources.zip` is extracted under `plugins/BetterModel/models/`, and that `bettermodel-url` / `bettermodel-sha1` (and legacy equivalents) are configured. If you keep `use-obfuscation: true`, host your own server-generated `BetterModel/build.zip` (with `*_s.png` injected) instead of `dist/TheBack-BetterModel-Pack.zip`.
 - **Overworld note blocks look like Backrooms blocks:** Ensure `overworld.note-block-carrier-guard: true` (default) and run `/spb reload`.
 - **Shader state looks wrong across Minecraft versions:** Confirm `shader.world-day-cross-version` in `config.yml` matches the shader pack build's `worldDayCrossVersion` mode (`NATIVE_WORLDDAY` or `FALLBACK_WORLDTIME_NON_SUNLIT`).
 - **Stuck player inventory recovery:** Run `/gimmmiemyinventoryback <player>` (exact triple-`m` spelling) to restore stashed inventory and drain any pending overflow.

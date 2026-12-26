@@ -8,6 +8,7 @@ DECISIONS_PATH="$REPO_ROOT/docs/phase-0-decisions.json"
 SERVER_DIR="$REPO_ROOT/.tools/server"
 PLUGINS_DIR="$SERVER_DIR/plugins"
 LIBRARIES_DIR="$SERVER_DIR/libraries"
+BM_LIBS_DIR="$SERVER_DIR/bm-libs"
 FALLBACK_PROXY="http://127.0.0.1:10808"
 
 if [[ ! -f "$DEPS_PATH" ]]; then
@@ -15,7 +16,7 @@ if [[ ! -f "$DEPS_PATH" ]]; then
   exit 1
 fi
 
-mkdir -p "$SERVER_DIR" "$PLUGINS_DIR" "$LIBRARIES_DIR"
+mkdir -p "$SERVER_DIR" "$PLUGINS_DIR" "$LIBRARIES_DIR" "$BM_LIBS_DIR"
 
 sha256_file() {
   local file="$1"
@@ -63,43 +64,37 @@ ensure_verified_file() {
   expected_sha256="$(printf '%s' "$3" | tr '[:upper:]' '[:lower:]')"
   local label="$4"
 
+  if [[ ! "$expected_sha256" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "Invalid or missing SHA-256 digest for $label in exporter-deps.json (must be 64-char lowercase hex)" >&2
+    return 1
+  fi
+
   if [[ -f "$dest" ]]; then
-    if [[ -n "$expected_sha256" ]]; then
-      local actual
-      actual="$(sha256_file "$dest")"
-      if [[ "$actual" == "$expected_sha256" ]]; then
-        echo "OK (cached): $label ($actual)"
-        return 0
-      fi
-      echo "Cached $label SHA-256 mismatch (got $actual, expected $expected_sha256); re-downloading..."
-      rm -f "$dest"
-    elif check_zip_magic "$dest"; then
-      echo "OK (cached): $label"
+    local actual
+    actual="$(sha256_file "$dest")"
+    if [[ "$actual" == "$expected_sha256" ]]; then
+      echo "OK (cached): $label ($actual)"
       return 0
-    else
-      rm -f "$dest"
     fi
+    echo "Cached $label SHA-256 mismatch (got $actual, expected $expected_sha256); re-downloading..."
+    rm -f "$dest"
   fi
 
   download_with_fallback "$url" "$dest" "$label"
 
-  if [[ -n "$expected_sha256" ]]; then
-    local actual
-    actual="$(sha256_file "$dest")"
-    if [[ "$actual" != "$expected_sha256" ]]; then
-      rm -f "$dest"
-      echo "SHA-256 verification failed for $label! Expected $expected_sha256, got $actual" >&2
-      return 1
-    fi
-    echo "OK (verified): $label ($actual)"
-  else
-    if ! check_zip_magic "$dest"; then
-      rm -f "$dest"
-      echo "Downloaded file is not a valid JAR/ZIP archive: $label ($dest)" >&2
-      return 1
-    fi
-    echo "OK (downloaded): $label"
+  if ! check_zip_magic "$dest"; then
+    rm -f "$dest"
+    echo "Downloaded file is not a valid JAR/ZIP archive: $label ($dest)" >&2
+    return 1
   fi
+  local actual
+  actual="$(sha256_file "$dest")"
+  if [[ "$actual" != "$expected_sha256" ]]; then
+    rm -f "$dest"
+    echo "SHA-256 verification failed for $label! Expected $expected_sha256, got $actual" >&2
+    return 1
+  fi
+  echo "OK (verified): $label ($actual)"
 }
 
 # Parse exporter-deps.json via node (zero jq dependency)
@@ -119,11 +114,17 @@ if (!locked || typeof locked !== "object" || Array.isArray(locked) || Object.key
   throw new Error("betterModelPaperLibraries.lockedFiles must be a non-empty plain object");
 }
 console.log(["LIBCOUNT", String(Object.keys(locked).length)].join("|"));
+const bmLocked = deps?.betterModelLibbyLibraries?.lockedFiles;
+if (!bmLocked || typeof bmLocked !== "object" || Array.isArray(bmLocked) || Object.keys(bmLocked).length === 0) {
+  throw new Error("betterModelLibbyLibraries.lockedFiles must be a non-empty plain object");
+}
+console.log(["BMLIBCOUNT", String(Object.keys(bmLocked).length)].join("|"));
 ' "$DEPS_PATH" "$DECISIONS_PATH")"
 
 paper_label=""
 bm_label=""
 lib_count=0
+bm_lib_count=0
 
 while IFS='|' read -r kind url sha rest; do
   case "$kind" in
@@ -138,18 +139,21 @@ while IFS='|' read -r kind url sha rest; do
     LIBCOUNT)
       lib_count="$url"
       ;;
+    BMLIBCOUNT)
+      bm_lib_count="$url"
+      ;;
   esac
 done <<< "$parsed_lines"
 
 # 3. Pre-seed BetterModel paper-libraries strictly from lockedFiles in exporter-deps.json (SHA-256 verified)
 #    from Maven Central because BetterModelLoader's Google Maven mirror returns 403 and Aether requires .pom files.
-node - "$DEPS_PATH" "$LIBRARIES_DIR" "$FALLBACK_PROXY" <<'NODE_EOF'
+node - "$DEPS_PATH" "$LIBRARIES_DIR" "$BM_LIBS_DIR" "$FALLBACK_PROXY" <<'NODE_EOF'
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { spawnSync } = require("node:child_process");
 
-const [depsPath, libDir, fallbackProxy] = process.argv.slice(2);
+const [depsPath, libDir, bmLibDir, fallbackProxy] = process.argv.slice(2);
 const deps = JSON.parse(fs.readFileSync(depsPath, "utf8"));
 const rawMirror = deps?.betterModelPaperLibraries?.mavenCentralMirror;
 if (typeof rawMirror !== "string" || !/^https:\/\//i.test(rawMirror.trim())) {
@@ -333,6 +337,99 @@ function pruneUntracked(dir) {
 pruneUntracked(libRoot);
 
 console.log(`LIBRARIES_VERIFIED: ${entries.length} locked files (${cachedCount} cached, ${downloadedCount} downloaded, ${prunedCount} pruned)`);
+
+// Also pre-seed BetterModel Libby runtime JARs (11 IS_PAPER libs + 3 RelocationHelper JARs) into bm-libs/.
+const bmLibby = deps?.betterModelLibbyLibraries;
+const bmRepos = bmLibby?.repositories;
+const bmLocked = bmLibby?.lockedFiles;
+if (!bmRepos || typeof bmRepos !== "object" || Array.isArray(bmRepos)) {
+  throw new Error("betterModelLibbyLibraries.repositories must be a plain object");
+}
+const repoUrls = new Map();
+for (const [repoKey, repoUrl] of Object.entries(bmRepos)) {
+  if (typeof repoUrl !== "string" || !/^https:\/\//i.test(repoUrl.trim())) {
+    throw new Error(`betterModelLibbyLibraries.repositories.${repoKey} must be an https:// URL`);
+  }
+  repoUrls.set(repoKey, repoUrl.trim().replace(/\/+$/, ""));
+}
+if (!bmLocked || typeof bmLocked !== "object" || Array.isArray(bmLocked)) {
+  throw new Error("betterModelLibbyLibraries.lockedFiles must be a non-empty plain object");
+}
+const bmEntries = Object.entries(bmLocked).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+if (bmEntries.length === 0) {
+  throw new Error("betterModelLibbyLibraries.lockedFiles must not be empty");
+}
+const bmRoot = path.resolve(bmLibDir);
+fs.mkdirSync(bmRoot, { recursive: true });
+const bmExpectedSet = new Set();
+const bmExpectedLowerSet = new Set();
+let bmCachedCount = 0;
+let bmDownloadedCount = 0;
+
+for (const [relPath, spec] of bmEntries) {
+  const segs = validateLockedRelPath(relPath);
+  const repoKey = spec?.repo;
+  const expectedSha256 = spec?.sha256;
+  const baseUrl = repoUrls.get(repoKey);
+  if (!baseUrl) {
+    throw new Error(`Unknown repository "${String(repoKey)}" for betterModelLibbyLibraries/${relPath}`);
+  }
+  if (typeof expectedSha256 !== "string" || !/^[0-9a-f]{64}$/.test(expectedSha256)) {
+    throw new Error(`Invalid SHA-256 digest for bm-libs/${relPath}: must be 64-char lowercase hex`);
+  }
+  const dest = resolveContained(bmRoot, segs, relPath);
+  assertNoSymlinkAncestors(bmRoot, dest);
+  bmExpectedSet.add(relPath);
+  bmExpectedLowerSet.add(relPath.toLowerCase());
+
+  if (fs.existsSync(dest)) {
+    const lst = fs.lstatSync(dest);
+    if (!lst.isFile() || lst.isSymbolicLink()) {
+      fs.rmSync(dest, { recursive: true, force: true });
+    } else {
+      const actual = sha256File(dest);
+      if (actual === expectedSha256 && isValidZip(dest)) {
+        console.log(`OK (cached): bm-libs/${relPath} (${actual})`);
+        bmCachedCount++;
+        continue;
+      }
+      console.log(`Cached bm-libs/${relPath} failed verification (sha256=${actual}, expected=${expectedSha256}); re-downloading...`);
+      fs.rmSync(dest, { force: true });
+    }
+  }
+
+  const actual = downloadLockedFile(`${baseUrl}/${relPath}`, dest, expectedSha256, `bm-libs/${relPath}`, true);
+  console.log(`OK (verified): bm-libs/${relPath} (${actual})`);
+  bmDownloadedCount++;
+}
+
+let bmPrunedCount = 0;
+function pruneUntrackedBm(dir) {
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, ent.name);
+    const rel = path.relative(bmRoot, full).split(path.sep).join("/");
+    if (ent.isSymbolicLink()) {
+      fs.rmSync(full, { recursive: true, force: true });
+      console.log(`PRUNED (symlink): bm-libs/${rel}`);
+      bmPrunedCount++;
+    } else if (ent.isDirectory()) {
+      pruneUntrackedBm(full);
+      if (fs.readdirSync(full).length === 0) {
+        fs.rmdirSync(full);
+      }
+    } else {
+      const keep = process.platform === "win32" ? bmExpectedLowerSet.has(rel.toLowerCase()) : bmExpectedSet.has(rel);
+      if (!keep) {
+        fs.rmSync(full, { force: true });
+        console.log(`PRUNED (untracked): bm-libs/${rel}`);
+        bmPrunedCount++;
+      }
+    }
+  }
+}
+pruneUntrackedBm(bmRoot);
+
+console.log(`BM_LIBBY_VERIFIED: ${bmEntries.length} locked JARs (${bmCachedCount} cached, ${bmDownloadedCount} downloaded, ${bmPrunedCount} pruned)`);
 NODE_EOF
 
 cat > "$SERVER_DIR/eula.txt" <<'EOF'
@@ -357,4 +454,4 @@ accepts-transfers=false
 enforce-secure-profile=false
 EOF
 
-echo "EXPORTER_SERVER_READY: paper=$paper_label, betterModel=$bm_label, libraries=$lib_count -> $SERVER_DIR"
+echo "EXPORTER_SERVER_READY: paper=$paper_label, betterModel=$bm_label, libraries=$lib_count, bmLibs=$bm_lib_count -> $SERVER_DIR"

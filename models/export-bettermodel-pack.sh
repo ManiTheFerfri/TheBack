@@ -7,6 +7,7 @@ SERVER_DIR="$REPO_ROOT/.tools/server"
 PAPER_JAR="$SERVER_DIR/paper.jar"
 BM_JAR="$SERVER_DIR/plugins/BetterModel.jar"
 LIBRARIES_DIR="$SERVER_DIR/libraries"
+BM_LIBS_DIR="$SERVER_DIR/bm-libs"
 EXPORT_RUN_DIR="$SERVER_DIR/export-run"
 DEPS_PATH="$REPO_ROOT/tools/exporter-deps.json"
 DECISIONS_PATH="$REPO_ROOT/docs/phase-0-decisions.json"
@@ -29,6 +30,10 @@ for req in "$PAPER_JAR" "$BM_JAR" "$DEPS_PATH"; do
 done
 if [[ ! -d "$LIBRARIES_DIR" ]]; then
   echo "Missing $LIBRARIES_DIR. Run tools/provision-exporter-server.sh first." >&2
+  exit 1
+fi
+if [[ ! -d "$BM_LIBS_DIR" ]]; then
+  echo "Missing $BM_LIBS_DIR. Run tools/provision-exporter-server.sh first." >&2
   exit 1
 fi
 if [[ ! -f "$SPEC_PNG_PATH" ]]; then
@@ -131,14 +136,14 @@ player-hide-delay: 3
 enable-strict-loading: false
 EOF
 
-node - "$EXPORT_RUN_DIR" "$SPEC_PNG_PATH" "$OUT_ZIP" "$OUT_LEGACY_ZIP" "$BM_LEGACY_MODE" "$DEPS_PATH" "$PAPER_JAR" "$BM_JAR" "$LIBRARIES_DIR" <<'NODE_EOF'
+node - "$EXPORT_RUN_DIR" "$SPEC_PNG_PATH" "$OUT_ZIP" "$OUT_LEGACY_ZIP" "$BM_LEGACY_MODE" "$DEPS_PATH" "$PAPER_JAR" "$BM_JAR" "$LIBRARIES_DIR" "$BM_LIBS_DIR" <<'NODE_EOF'
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const zlib = require("node:zlib");
 const { spawn } = require("node:child_process");
 
-const [runDir, specPngPath, outZip, outLegacyZip, bmLegacyMode, depsPath, paperJarSrc, bmJarSrc, librariesSrcDir] = process.argv.slice(2);
+const [runDir, specPngPath, outZip, outLegacyZip, bmLegacyMode, depsPath, paperJarSrc, bmJarSrc, librariesSrcDir, bmLibsSrcDir] = process.argv.slice(2);
 function validateLockedRelPath(relPath) {
   if (typeof relPath !== "string" || relPath.length === 0) {
     throw new Error(`Invalid lockedFiles path: ${String(relPath)}`);
@@ -235,7 +240,24 @@ function stageVerifiedRuntime() {
     const dst = resolveContained(dstRoot, segs, relPath);
     stageVerifiedFile(src, dst, expectedSha256, `libraries/${relPath}`, relPath.toLowerCase().endsWith(".jar"), srcRoot, dstRoot);
   }
-  console.log(`STAGING_VERIFIED: paper.jar, BetterModel.jar, ${entries.length} locked Maven files`);
+  const bmLocked = deps?.betterModelLibbyLibraries?.lockedFiles;
+  if (!bmLocked || typeof bmLocked !== "object" || Array.isArray(bmLocked)) {
+    throw new Error("betterModelLibbyLibraries.lockedFiles must be a non-empty plain object");
+  }
+  const bmEntries = Object.entries(bmLocked).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  if (bmEntries.length === 0) {
+    throw new Error("betterModelLibbyLibraries.lockedFiles must not be empty");
+  }
+  const bmSrcRoot = path.resolve(bmLibsSrcDir);
+  const bmDstRoot = path.resolve(runDir, "plugins", "BetterModel", ".libs");
+  for (const [relPath, spec] of bmEntries) {
+    const segs = validateLockedRelPath(relPath);
+    const expectedSha256 = String(spec?.sha256 || "").toLowerCase();
+    const src = resolveContained(bmSrcRoot, segs, relPath);
+    const dst = resolveContained(bmDstRoot, segs, relPath);
+    stageVerifiedFile(src, dst, expectedSha256, `bm-libs/${relPath}`, true, bmSrcRoot, bmDstRoot);
+  }
+  console.log(`STAGING_VERIFIED: paper.jar, BetterModel.jar, ${entries.length} locked Maven files, ${bmEntries.length} locked Libby JARs`);
 }
 stageVerifiedRuntime();
 const ATTRIBUTION = "TheBack BetterModel Pack | GPL-3.0 | Credits: SpacePotato (SpacePotatoee), Herr Chaos, MetaOne";
@@ -347,7 +369,7 @@ function writeZip(outPath, map) {
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, Buffer.concat([...localParts, cBuf, eocd]));
 }
-function postProcess(srcPath, dstPath, specBuf) {
+function postProcess(srcPath, dstPath, specBuf, isLegacy = false) {
   const entries = fs.statSync(srcPath).isDirectory() ? readDirEntries(srcPath) : readZipEntries(srcPath);
   const keys = [...entries.keys()];
   const hasNs = keys.some((k) => k.startsWith("assets/theback_models/"));
@@ -355,11 +377,17 @@ function postProcess(srcPath, dstPath, specBuf) {
     throw new Error(`Exported BetterModel pack missing assets/theback_models/ (entries=${keys.length}, sample=${keys.slice(0, 10).join(", ")})`);
   }
 
-  let mcmeta = { pack: { pack_format: 64, description: ATTRIBUTION } };
+  let mcmeta = { pack: { pack_format: isLegacy ? 34 : 75, description: ATTRIBUTION } };
   if (entries.has("pack.mcmeta")) {
     mcmeta = JSON.parse(entries.get("pack.mcmeta").toString("utf8"));
   }
   if (!mcmeta.pack || typeof mcmeta.pack !== "object") mcmeta.pack = {};
+  if (!isLegacy) {
+    // Ensure headroom past Minecraft 26.4 / 26.4.1 (pack format 104.0), matching TheBack-RP-v1_21_9_plus.zip ([120, 0]).
+    mcmeta.pack.min_format = 46;
+    mcmeta.pack.max_format = 120;
+    mcmeta.pack.supported_formats = [46, 120];
+  }
   const existingDesc = typeof mcmeta.pack.description === "string" ? mcmeta.pack.description.trim() : "";
   mcmeta.pack.description = existingDesc ? `${existingDesc} | ${ATTRIBUTION}` : ATTRIBUTION;
   entries.set("pack.mcmeta", Buffer.from(JSON.stringify(mcmeta, null, 2) + "\n", "utf8"));
@@ -447,8 +475,30 @@ function recordOutput(chunk) {
   }
 }
 
+function buildJvmProxyArgs() {
+  const args = [];
+  const httpsProxy = process.env.HTTPS_PROXY || process.env.https_proxy || "";
+  const httpProxy = process.env.HTTP_PROXY || process.env.http_proxy || httpsProxy;
+  const addProxy = (proto, raw) => {
+    if (!raw) return;
+    try {
+      const u = new URL(raw.includes("://") ? raw : `http://${raw}`);
+      if (u.hostname) {
+        args.push(`-D${proto}.proxyHost=${u.hostname}`);
+        if (u.port) args.push(`-D${proto}.proxyPort=${u.port}`);
+      }
+    } catch {
+      console.warn(`Ignoring invalid ${proto.toUpperCase()}_PROXY URL: ${raw}`);
+    }
+  };
+  addProxy("https", httpsProxy || httpProxy);
+  addProxy("http", httpProxy);
+  return args;
+}
+
+const jvmArgs = ["-Xms512M", "-Xmx2G", ...buildJvmProxyArgs(), "-jar", "paper.jar", "--nogui"];
 console.log(`Starting headless Paper + BetterModel exporter in ${runDir} ...`);
-const child = spawn("java", ["-Xms512M", "-Xmx2G", "-jar", "paper.jar", "--nogui"], {
+const child = spawn("java", jvmArgs, {
   cwd: runDir,
   stdio: ["pipe", "pipe", "pipe"],
 });
@@ -580,14 +630,14 @@ child.on("close", (code) => {
     process.exit(1);
   }
   const specBuf = fs.readFileSync(specPngPath);
-  postProcess(found, outZip, specBuf);
+  postProcess(found, outZip, specBuf, false);
 
   if (bmLegacyMode === "NATIVE_BETTERMODEL") {
     const legacyFound = findLegacyPackOutput();
     if (!legacyFound) {
       throw new Error("betterModelLegacySupport=NATIVE_BETTERMODEL but no native legacy pack found in export-run/");
     }
-    postProcess(legacyFound, outLegacyZip, specBuf);
+    postProcess(legacyFound, outLegacyZip, specBuf, true);
   }
 });
 NODE_EOF

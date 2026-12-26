@@ -43,6 +43,39 @@ const BINARY_EXTS = new Set([
   ".woff", ".woff2", ".bin", ".dat", ".mca", ".exe", ".dll", ".so", ".dylib",
 ]);
 const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+const VALID_LEGACY_ROTATION_ANGLES = new Set([-45, -22.5, 0, 22.5, 45]);
+const CRC32_TABLE = new Uint32Array(256);
+for (let i = 0; i < 256; i++) {
+  let c = i;
+  for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+  CRC32_TABLE[i] = c >>> 0;
+}
+
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC32_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function parseFormatMajor(val) {
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  if (Array.isArray(val) && typeof val[0] === "number" && Number.isFinite(val[0])) return val[0];
+  return null;
+}
+
+function parseSupportedRange(val) {
+  if (typeof val === "number" && Number.isFinite(val)) return [val, val];
+  if (Array.isArray(val) && val.length >= 2) {
+    const lo = parseFormatMajor(val[0]);
+    const hi = parseFormatMajor(val[1]);
+    if (lo !== null && hi !== null) return [lo, hi];
+  } else if (val && typeof val === "object") {
+    const lo = parseFormatMajor(val.min_inclusive);
+    const hi = parseFormatMajor(val.max_inclusive);
+    if (lo !== null && hi !== null) return [lo, hi];
+  }
+  return null;
+}
 
 function hashFile(filePath, algo) {
   const h = crypto.createHash(algo);
@@ -83,6 +116,7 @@ function openZip(zipPath) {
       throw new Error(`Corrupt ZIP central directory at offset ${ptr} in ${zipPath}`);
     }
     const method = buf.readUInt16LE(ptr + 10);
+    const expectedCrc = buf.readUInt32LE(ptr + 16);
     const compSize = buf.readUInt32LE(ptr + 20);
     const uncompSize = buf.readUInt32LE(ptr + 24);
     const nameLen = buf.readUInt16LE(ptr + 28);
@@ -115,6 +149,12 @@ function openZip(zipPath) {
       }
       if (raw.length !== uncompSize) {
         throw new Error(`ZIP size mismatch for ${name} in ${zipPath}: got ${raw.length}, expected ${uncompSize}`);
+      }
+      const actualCrc = crc32(raw);
+      if (actualCrc !== expectedCrc) {
+        throw new Error(
+          `ZIP CRC-32 mismatch for ${name} in ${zipPath}: got 0x${actualCrc.toString(16)}, expected 0x${expectedCrc.toString(16)}`
+        );
       }
       return raw;
     });
@@ -223,7 +263,7 @@ function checkAttribution(label, text, errors, { requireGpl30 = true } = {}) {
   }
 }
 
-function checkPackMcmetaInZip(zipLabel, entries, errors) {
+function checkPackMcmetaInZip(zipLabel, entries, errors, formatPolicy = null) {
   if (!entries.has("pack.mcmeta")) {
     errors.push(`[GPL] ${zipLabel}: missing pack.mcmeta`);
     return;
@@ -235,9 +275,99 @@ function checkPackMcmetaInZip(zipLabel, entries, errors) {
     errors.push(`[ZIP] ${zipLabel}: invalid pack.mcmeta JSON (${err.message})`);
     return;
   }
-  const desc = parsed?.pack?.description;
+  const pack = parsed?.pack;
+  const desc = pack?.description;
   const descText = typeof desc === "string" ? desc : JSON.stringify(desc ?? "");
   checkAttribution(`${zipLabel}:pack.mcmeta`, descText, errors);
+
+  if (!formatPolicy) return;
+  if (!pack || typeof pack !== "object") {
+    errors.push(`[FORMAT] ${zipLabel}:pack.mcmeta missing "pack" object`);
+    return;
+  }
+  if (formatPolicy.exactPackFormat !== undefined) {
+    if (pack.pack_format !== formatPolicy.exactPackFormat) {
+      errors.push(
+        `[FORMAT] ${zipLabel}:pack.mcmeta pack_format must be ${formatPolicy.exactPackFormat}, got ${JSON.stringify(pack.pack_format)}`
+      );
+    }
+  }
+  if (formatPolicy.packFormatRange) {
+    const [lo, hi] = formatPolicy.packFormatRange;
+    if (typeof pack.pack_format !== "number" || pack.pack_format < lo || pack.pack_format > hi) {
+      errors.push(
+        `[FORMAT] ${zipLabel}:pack.mcmeta pack_format must be in [${lo}, ${hi}], got ${JSON.stringify(pack.pack_format)}`
+      );
+    }
+  }
+  if (formatPolicy.maxMinFormat !== undefined) {
+    const minFmt = parseFormatMajor(pack.min_format);
+    if (minFmt === null || minFmt > formatPolicy.maxMinFormat) {
+      errors.push(
+        `[FORMAT] ${zipLabel}:pack.mcmeta min_format must be <= ${formatPolicy.maxMinFormat}, got ${JSON.stringify(pack.min_format)}`
+      );
+    }
+  }
+  if (formatPolicy.minMaxFormat !== undefined) {
+    const maxFmt = parseFormatMajor(pack.max_format);
+    if (maxFmt === null || maxFmt < formatPolicy.minMaxFormat) {
+      errors.push(
+        `[FORMAT] ${zipLabel}:pack.mcmeta max_format must be >= ${formatPolicy.minMaxFormat}, got ${JSON.stringify(pack.max_format)}`
+      );
+    }
+  }
+  if (formatPolicy.supportedMustCover) {
+    const [needLo, needHi] = formatPolicy.supportedMustCover;
+    const range = parseSupportedRange(pack.supported_formats);
+    if (!range || range[0] > needLo || range[1] < needHi) {
+      errors.push(
+        `[FORMAT] ${zipLabel}:pack.mcmeta supported_formats must cover [${needLo}, ${needHi}], got ${JSON.stringify(pack.supported_formats)}`
+      );
+    }
+  }
+}
+
+function checkModelJsonInZip(zipLabel, entries, errors, { rejectLightEmission = false } = {}) {
+  for (const [name, readEntry] of entries.entries()) {
+    if (!/^assets\/[^/]+\/models\/.+\.json$/.test(name)) continue;
+    let obj;
+    try {
+      obj = JSON.parse(readEntry().toString("utf8"));
+    } catch (err) {
+      errors.push(`[MODEL] ${zipLabel}:${name} invalid JSON (${err.message})`);
+      continue;
+    }
+    if (!Array.isArray(obj?.elements)) continue;
+    for (let i = 0; i < obj.elements.length; i++) {
+      const el = obj.elements[i];
+      if (!el || typeof el !== "object") continue;
+      if (rejectLightEmission && Object.prototype.hasOwnProperty.call(el, "light_emission")) {
+        errors.push(`[MODEL] ${zipLabel}:${name} element[${i}] contains forbidden light_emission`);
+      }
+      if (el.rotation && typeof el.rotation === "object") {
+        if ("x" in el.rotation || "y" in el.rotation || "z" in el.rotation) {
+          errors.push(`[MODEL] ${zipLabel}:${name} element[${i}] uses 1.21.11-only Euler rotation {x,y,z}`);
+        } else if (
+          el.rotation.angle !== undefined &&
+          !VALID_LEGACY_ROTATION_ANGLES.has(el.rotation.angle)
+        ) {
+          errors.push(
+            `[MODEL] ${zipLabel}:${name} element[${i}] uses non-legacy rotation angle ${JSON.stringify(el.rotation.angle)}`
+          );
+        }
+      }
+      if (el.faces && typeof el.faces === "object") {
+        for (const [faceName, face] of Object.entries(el.faces)) {
+          if (!face || typeof face !== "object" || !Array.isArray(face.uv)) continue;
+          if (face.uv.some((u) => typeof u !== "number" || !Number.isFinite(u) || u < 0 || u > 16)) {
+            errors.push(
+              `[MODEL] ${zipLabel}:${name} element[${i}].faces.${faceName}.uv out of [0, 16]: ${JSON.stringify(face.uv)}`
+            );
+          }
+        }
+      }
+    }
+  }
 }
 
 function checkSkinWalkerSpecular(zipLabel, entries, errors) {
@@ -377,7 +507,12 @@ function main() {
     process.exit(1);
   }
 
-  const distFiles = fs.readdirSync(distDir).filter((f) => fs.statSync(path.join(distDir, f)).isFile());
+  const distEntries = fs.readdirSync(distDir, { withFileTypes: true });
+  const distFiles = distEntries.filter((e) => e.isFile()).map((e) => e.name);
+  const nonFileEntries = distEntries.filter((e) => !e.isFile()).map((e) => e.name);
+  for (const name of nonFileEntries) {
+    errors.push(`[DIST] Unexpected non-file entry in dist/: ${name}`);
+  }
   const pluginJars = distFiles.filter((f) => /^TheBack-plugin-.+\.jar$/.test(f) && !f.endsWith("-thin.jar"));
   const thinJars = distFiles.filter((f) => f.endsWith("-thin.jar"));
 
@@ -402,6 +537,13 @@ function main() {
   for (const name of [...requiredArchives, ...requiredMeta]) {
     if (!fs.existsSync(path.join(distDir, name))) {
       errors.push(`[DIST] Missing required dist file: ${name}`);
+    }
+  }
+
+  const allowedFiles = new Set([...requiredArchives, ...requiredMeta]);
+  for (const file of distFiles) {
+    if (!allowedFiles.has(file) && !thinJars.includes(file)) {
+      errors.push(`[DIST] Unexpected extra file in dist/: ${file}`);
     }
   }
 
@@ -447,6 +589,10 @@ function main() {
         continue;
       }
       const [, expectedHash, filename] = m;
+      if (seen.has(filename)) {
+        errors.push(`[SHA256] Duplicate entry in SHA256SUMS.txt: ${filename}`);
+        continue;
+      }
       seen.add(filename);
       const fp = path.join(distDir, filename);
       if (!fs.existsSync(fp)) {
@@ -531,6 +677,12 @@ function main() {
     }
   }
 
+  const rpFormatPolicies = {
+    "TheBack-RP-v1_21_9_plus.zip": { maxMinFormat: 69, minMaxFormat: 104 },
+    "TheBack-RP-v1_21_4_to_8.zip": { packFormatRange: [46, 64], supportedMustCover: [46, 64] },
+    "TheBack-RP-Legacy.zip": { exactPackFormat: 34, supportedMustCover: [34, 42] },
+  };
+
   for (const rpFile of CORE_RP_FILES) {
     const fp = path.join(distDir, rpFile);
     if (!fs.existsSync(fp)) continue;
@@ -541,7 +693,10 @@ function main() {
     }
     try {
       const entries = openZip(fp);
-      checkPackMcmetaInZip(rpFile, entries, errors);
+      checkPackMcmetaInZip(rpFile, entries, errors, rpFormatPolicies[rpFile]);
+      checkModelJsonInZip(rpFile, entries, errors, {
+        rejectLightEmission: rpFile === "TheBack-RP-Legacy.zip",
+      });
       checkNoteBlockJsonForTrumpet(rpFile, entries, errors);
     } catch (err) {
       errors.push(`[ZIP] ${err.message}`);
@@ -552,11 +707,21 @@ function main() {
     const fp = path.join(distDir, bmFile);
     if (!fs.existsSync(fp)) continue;
     const bytes = fs.statSync(fp).size;
-    sizes.push([bmFile, bytes, "zip"]);
+    const isPackZip = bmFile === BM_PACK_FILE || bmFile === BM_LEGACY_FILE;
+    sizes.push([bmFile, bytes, isPackZip ? "<= 150 MB" : "zip"]);
+    if (isPackZip && bytes > MAX_RP_BYTES) {
+      errors.push(`[BUDGET] ${bmFile} is ${bytes} bytes (must be <= ${MAX_RP_BYTES})`);
+    }
     try {
       const entries = openZip(fp);
-      if (bmFile === BM_PACK_FILE || bmFile === BM_LEGACY_FILE) {
-        checkPackMcmetaInZip(bmFile, entries, errors);
+      if (isPackZip) {
+        const bmPolicy = bmFile === BM_PACK_FILE
+          ? { maxMinFormat: 46, minMaxFormat: 104, supportedMustCover: [46, 104] }
+          : { exactPackFormat: 34, supportedMustCover: [34, 42] };
+        checkPackMcmetaInZip(bmFile, entries, errors, bmPolicy);
+        checkModelJsonInZip(bmFile, entries, errors, {
+          rejectLightEmission: bmFile === BM_LEGACY_FILE,
+        });
         checkSkinWalkerSpecular(bmFile, entries, errors);
         if (bmFile === BM_PACK_FILE) {
           const hasPlayerLimb = [...entries.keys()].some((n) =>
@@ -614,6 +779,12 @@ function main() {
         errors.push(`[GPL] ${shaderFile}: missing ${propsKey}`);
       } else {
         checkAttribution(`${shaderFile}:${propsKey}`, entries.get(propsKey)().toString("utf8"), errors);
+      }
+      const blockPropsKey = "shaders/block.properties";
+      if (!entries.has(blockPropsKey)) {
+        errors.push(`[TRUMPET] ${shaderFile}: missing ${blockPropsKey}`);
+      } else if (entries.get(blockPropsKey)().toString("utf8").toLowerCase().includes("trumpet")) {
+        errors.push(`[TRUMPET] Forbidden "trumpet" occurrence found in ${shaderFile}:${blockPropsKey}`);
       }
     } catch (err) {
       errors.push(`[ZIP] ${err.message}`);
