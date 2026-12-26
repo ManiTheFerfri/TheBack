@@ -59,9 +59,10 @@ void main() {
     vec3 worldPos = viewToWorldSpace(viewPos);
 
     bool isEmergencyMat = (matId == 19 || matId == 20 || (matId >= 27 && matId <= 31));
-    bool isPureWhiteLens = isEmergencyMat && (c2.r + c2.g + c2.b >= 3.0);
-    bool isPureRedLens = isEmergencyMat && (c2.r >= 1.0 && (c2.g + c2.b) <= 0.0);
-    bool isEmissiveOrLens = (emissive > 0.0 || matId == 100 || isPureWhiteLens || isPureRedLens);
+    bool isEmergencyLens = isEmergencyMat && (emissive > 0.5);
+    bool isPureRedLens = isEmergencyLens && (c2.g + c2.b < 0.05);
+    bool isPureWhiteLens = isEmergencyLens && !isPureRedLens;
+    bool isEmissiveOrLens = (emissive > 0.0 || matId == 100 || isEmergencyLens);
 
     // 1. Glossy blocks & LabPBR ItemDisplay props FIRST (before puddles)
     if (matId == 22) {
@@ -137,11 +138,11 @@ void main() {
 
     // 3. Emergency-light lens-only boost (never boost grey metal housing)
     if (isPureWhiteLens) {
-        color = c2;
+        color = vec4(1.0);
     } else if (isPureRedLens) {
         color = vec4(1.0, 0.0, 0.0, 1.0);
     }
 
-    // 4. Final LDR clamp (matches upstream everything_prebloom RGBA8)
-    fragColortex0 = vec4(clamp(color.rgb, 0.0, 1.0), 1.0);
+    // 4. Preserve HDR values into composite2 so Level 1 mist does not crush 20x puddle bloom below 1.0
+    fragColortex0 = vec4(max(color.rgb, 0.0), 1.0);
 }

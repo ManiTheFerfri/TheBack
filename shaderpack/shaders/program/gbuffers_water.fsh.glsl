@@ -1,6 +1,8 @@
 uniform sampler2D gtexture;
+uniform sampler2D lightmap;
 
 in vec2 vUV0;
+in vec2 vLmCoord;
 in vec4 vColor;
 flat in int vBlockId;
 
@@ -13,6 +15,7 @@ void main() {
     if (vanillaWater.a < 0.001) {
         discard;
     }
+    vanillaWater.rgb *= texture(lightmap, vLmCoord).rgb;
 
     if (vBlockId == 207) {
         fragColortex6 = vanillaWater;

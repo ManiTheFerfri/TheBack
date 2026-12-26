@@ -101,11 +101,17 @@ void main() {
     }
     #endif
 
-    // Apply Poolrooms & L0 shadowmap distortion (matching shadows.glsl lookup)
+    // Apply Poolrooms (and Compat-GL41 L0) shadowmap distortion (matching shadows.glsl lookup)
     gl_Position = projectionMatrix * modelViewMatrix * vec4(feetPos, 1.0);
     WorldDayState shadowWs = decodeWorldDay(worldDay, worldTime);
     int shadowLevelId = resolveLevelId(shadowWs);
+    #ifdef GL43_CINEMA
+    if (shadowLevelId == 4) {
+        gl_Position.xyz = distortShadowPos(gl_Position.xyz);
+    }
+    #else
     if (shadowLevelId == 4 || (shadowLevelId == 1 && USE_WORLDTIME_FALLBACK == 0)) {
         gl_Position.xyz = distortShadowPos(gl_Position.xyz);
     }
+    #endif
 }

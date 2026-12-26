@@ -1,0 +1,93 @@
+# TheBack Iris Shader Pack — English (US) Localization
+
+profile.CINEMA=Cinema
+profile.CINEMA.comment=Highest quality preset (75 POM steps, 175 SSR steps, 32 grass shells, 51 motion blur taps). On Compat GL 4.1, adjusts step counts only without GL 4.3 voxel shadows or flock simulation.
+profile.HIGH=High
+profile.HIGH.comment=Balanced high quality preset (32 POM steps, 100 SSR steps, 16 grass shells, 25 motion blur taps). On Compat GL 4.1, adjusts step counts only without GL 4.3 voxel shadows or flock simulation.
+profile.MEDIUM=Medium
+profile.MEDIUM.comment=Default preset tuned for smooth frame rates (POM off, 90 SSR steps, 16 grass shells, 16 motion blur taps).
+profile.PERFORMANCE=Performance
+profile.PERFORMANCE.comment=Fastest preset (POM off, 48 SSR steps, SSAO off, 8 grass shells, motion blur and volumetrics off).
+
+option.POM_STEPS=Parallax Occlusion Steps
+option.POM_STEPS.comment=Raymarch steps for multi-block surface depth relief.
+value.POM_STEPS.0=Off
+value.POM_STEPS.32=32
+value.POM_STEPS.75=75
+
+option.SSR_STEPS=Water & Surface SSR Steps
+option.SSR_STEPS.comment=Screen-space reflection raymarch steps for Poolrooms water and glossy tiles.
+value.SSR_STEPS.48=48
+value.SSR_STEPS.90=90
+value.SSR_STEPS.100=100
+value.SSR_STEPS.175=175
+
+option.SSAO_SAMPLES=SSAO Samples
+option.SSAO_SAMPLES.comment=Ambient occlusion hemisphere samples per pixel.
+value.SSAO_SAMPLES.0=Off
+value.SSAO_SAMPLES.10=10
+value.SSAO_SAMPLES.16=16
+value.SSAO_SAMPLES.25=25
+
+option.GRASS_SHELLS=3D Grass Shells
+option.GRASS_SHELLS.comment=Shell layers for windswept grass in Infinite Field and Level 324.
+value.GRASS_SHELLS.8=8
+value.GRASS_SHELLS.16=16
+value.GRASS_SHELLS.32=32
+
+option.L324_ALIGNED_ROAD=Level 324 Road Grass Exclusion
+option.L324_ALIGNED_ROAD.comment=Excludes 3D shell grass along the aligned Level 324 asphalt road.
+value.L324_ALIGNED_ROAD.0=Off
+value.L324_ALIGNED_ROAD.1=On
+
+option.MOTION_BLUR_SAMPLES=Motion Blur Samples
+option.MOTION_BLUR_SAMPLES.comment=Velocity-based camera motion blur tap count (skips first-person hand).
+value.MOTION_BLUR_SAMPLES.0=Off
+value.MOTION_BLUR_SAMPLES.16=16
+value.MOTION_BLUR_SAMPLES.25=25
+value.MOTION_BLUR_SAMPLES.51=51
+
+option.VOLUMETRIC_LIGHT=Volumetric Lighting
+option.VOLUMETRIC_LIGHT.comment=Enables Poolrooms sun shafts and Level 324 gas-station light cones.
+value.VOLUMETRIC_LIGHT.0=Off
+value.VOLUMETRIC_LIGHT.1=On
+
+option.PUDDLES=Wet Puddle Reflections
+option.PUDDLES.comment=Enables glossy planar wet puddles in Level 1 and Level 324.
+value.PUDDLES.0=Off
+value.PUDDLES.1=On
+
+option.LEVEL1_FOG=Level 1 Floor Mist
+option.LEVEL1_FOG.comment=Enables drifting 3D-noise floor mist across Level 1.
+value.LEVEL1_FOG.0=Off
+value.LEVEL1_FOG.1=On
+
+option.CRATE_FALLBACK=Wooden Crate Relief Fallback
+option.CRATE_FALLBACK.comment=Disables miss-pixel discard on wooden crate parallax relief.
+value.CRATE_FALLBACK.0=Off
+value.CRATE_FALLBACK.1=On
+
+option.FLASHLIGHT_ENHANCEMENTS=Flashlight Enhancements
+option.FLASHLIGHT_ENHANCEMENTS.comment=Enables optional flashlight beam styling enhancements.
+value.FLASHLIGHT_ENHANCEMENTS.0=Off
+value.FLASHLIGHT_ENHANCEMENTS.1=On
+
+option.BLOOM_FALLOFF_TUNE=Bloom Octave Falloff
+option.BLOOM_FALLOFF_TUNE.comment=Attenuates wider bloom octaves relative to upstream flat-weight bloom.
+value.BLOOM_FALLOFF_TUNE.0.0=Upstream
+value.BLOOM_FALLOFF_TUNE.1.0=Tapered
+
+option.SHOW_HANDS=Show First-Person Hand
+option.SHOW_HANDS.comment=Renders first-person hand and held items.
+value.SHOW_HANDS.0=Hidden
+value.SHOW_HANDS.1=Visible
+
+option.OPTIONAL_SCANLINES=Optional Scanlines
+option.OPTIONAL_SCANLINES.comment=Adds subtle optional CRT scanlines (off by default for authentic clean VHS look).
+value.OPTIONAL_SCANLINES.0=Off
+value.OPTIONAL_SCANLINES.1=On
+
+option.OPTIONAL_VIGNETTE=Optional Vignette
+option.OPTIONAL_VIGNETTE.comment=Adds optional edge darkening vignette (off by default for authentic clean VHS look).
+value.OPTIONAL_VIGNETTE.0=Off
+value.OPTIONAL_VIGNETTE.1=On

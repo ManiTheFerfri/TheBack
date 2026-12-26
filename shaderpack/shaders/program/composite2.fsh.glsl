@@ -10,6 +10,7 @@ uniform float viewWidth;
 uniform float viewHeight;
 uniform sampler2D colortex0;
 uniform sampler2D colortex2;
+uniform sampler2D colortex3;
 uniform sampler2D colortex4;
 uniform sampler2D colortex7;
 uniform sampler2D depthtex0;
@@ -62,12 +63,11 @@ void main() {
         color = applyPoolroomsShafts(color, vUV, playerPos, sunsetTimer);
     }
 
-    // 2. Level 1 Y=21.75 drifting 3D-noise mist (preserving pure-white/pure-red emergency lenses)
+    // 2. Level 1 Y=21.75 drifting 3D-noise mist (preserving emissive emergency-light lenses across shaded dome sides)
     if (levelId == 2) {
         bool isEmergencyMat = (matId == 19 || matId == 20 || (matId >= 27 && matId <= 31));
-        bool isPureWhiteLens = isEmergencyMat && (c2.r + c2.g + c2.b >= 3.0);
-        bool isPureRedLens = isEmergencyMat && (c2.r >= 1.0 && (c2.g + c2.b) <= 0.0);
-        bool preserveLens = (isPureWhiteLens || isPureRedLens);
+        float emissive = texture(colortex3, vUV).b;
+        bool preserveLens = isEmergencyMat && (emissive > 0.5);
         color = applyLevel1Mist(color, worldRayDir, opaqueDist, gt, preserveLens);
     }
 

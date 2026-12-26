@@ -32,10 +32,20 @@ layout(location = 4) out vec4 fragColortex4;
 layout(location = 5) out vec4 fragColortex5;
 
 void main() {
+    WorldDayState ws = decodeWorldDay(worldDay, worldTime);
+    int levelId = resolveLevelId(ws);
+
     vec4 albedo = texture(gtexture, vUV0);
     vec4 nSample = texture(normals, vUV0);
     vec4 specTex = texture(specular, vUV0);
     vec3 lmColor = texture(lightmap, vLmCoord).rgb;
+    #ifdef GL43_CINEMA
+    lmColor = pow(max(lmColor, vec3(0.0)), vec3(3.0));
+    #else
+    if (levelId == 4) {
+        lmColor = pow(max(lmColor, vec3(0.0)), vec3(3.0));
+    }
+    #endif
 
     bool isSkinWalkerHead = abs(specTex.b - 254.0 / 255.0) < 0.001;
     if (isSkinWalkerHead) {
@@ -45,7 +55,8 @@ void main() {
     if (albedo.a < 0.001) {
         discard;
     }
-    if (isSkinWalkerHead) {
+    // Skip vanilla fog tinting on InfField (5) and L324 (6), where deferred1 applies distance fog / lightning bypass.
+    if (isSkinWalkerHead && levelId != 5 && levelId != 6) {
         float fogFactor = clamp((vVertexDistance - fogStart) / max(fogEnd - fogStart, 1e-4), 0.0, 1.0);
         albedo.rgb = mix(albedo.rgb, fogColor, fogFactor);
     }
@@ -83,7 +94,6 @@ void main() {
     float packedLm = (vLightLevels.x * 16.0 + vLightLevels.y) / 255.0;
     albedo.rgb = mix(albedo.rgb, entityColor.rgb, entityColor.a);
 
-    WorldDayState ws = decodeWorldDay(worldDay, worldTime);
     if (entityId == 1001 && ws.overlayState == 6) {
         float gt = getGameTime();
         vec3 staticCol = vec3(

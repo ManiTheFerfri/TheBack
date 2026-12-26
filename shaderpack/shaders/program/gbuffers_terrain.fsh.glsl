@@ -44,6 +44,9 @@ void main() {
     vec2 dUVdy = dFdy(contUV) * vSpriteSize;
 
     vec3 lmColor = texture(lightmap, vLmCoord).rgb;
+    if (levelId == 4) {
+        lmColor = pow(max(lmColor, vec3(0.0)), vec3(3.0));
+    }
     float packedLm = (vLightLevels.x * 16.0 + vLightLevels.y) / 255.0;
     float matId = float(clamp(vBlockId, 0, 255)) / 255.0;
 

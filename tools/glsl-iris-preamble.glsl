@@ -2,7 +2,7 @@
 // Verified against iris-fabric-1.10.8+mc1.21.11.jar (StandardMacros & WorldRenderingPhase).
 // Injected AFTER #version and #define GL43_CINEMA / GL41_COMPAT.
 
-#define IS_IRIS 1
+#define IS_IRIS
 #define MC_VERSION 12111
 #ifdef GL43_CINEMA
 #define MC_GLSL_VERSION 430

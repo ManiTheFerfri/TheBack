@@ -15,7 +15,7 @@ vec3 evalBloomExtract(sampler2D colorTex, vec2 uv) {
     for (int i = 0; i < 5; i++) {
         vec2 octUv = (uv - vec2(BLOOM_OFFSETS[i], 0.0)) * BLOOM_SCALES[i];
         if (all(greaterThanEqual(octUv, vec2(0.0))) && all(lessThanEqual(octUv, vec2(1.0)))) {
-            sum += clamp(texture(colorTex, octUv).rgb, 0.0, 1.0);
+            sum += max(texture(colorTex, octUv).rgb, vec3(0.0));
         }
     }
     float bright = dot(sum, vec3(0.2126, 0.7152, 0.0722));
