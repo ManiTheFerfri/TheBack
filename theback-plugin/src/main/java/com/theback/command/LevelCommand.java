@@ -2,6 +2,7 @@ package com.theback.command;
 
 import com.theback.level.BackroomsLevelId;
 import com.theback.level.LevelManager;
+import com.theback.session.SessionLifecycleManager;
 import io.papermc.paper.command.brigadier.BasicCommand;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import org.bukkit.Location;
@@ -15,6 +16,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Predicate;
 
 /**
  * {@code /level <levelId>} teleport command matching upstream {@code LevelCommand}
@@ -25,10 +29,30 @@ public final class LevelCommand implements BasicCommand {
     private static final float SPAWN_YAW = 0.0f;
     private static final float SPAWN_PITCH = 90.0f;
 
-    private final LevelManager levelManager;
+    private final Function<BackroomsLevelId, World> worldResolver;
+    private final Predicate<UUID> hasSessionPredicate;
+    private final Predicate<Player> overworldEscapeHandler;
 
     public LevelCommand(LevelManager levelManager) {
-        this.levelManager = Objects.requireNonNull(levelManager, "levelManager");
+        this(levelManager, (SessionLifecycleManager) null);
+    }
+
+    public LevelCommand(LevelManager levelManager, SessionLifecycleManager sessionLifecycleManager) {
+        this(
+                Objects.requireNonNull(levelManager, "levelManager")::getWorld,
+                sessionLifecycleManager != null ? sessionLifecycleManager::hasSession : id -> false,
+                sessionLifecycleManager != null ? p -> sessionLifecycleManager.escapeToOverworld(p, false) : p -> false
+        );
+    }
+
+    LevelCommand(
+            Function<BackroomsLevelId, World> worldResolver,
+            Predicate<UUID> hasSessionPredicate,
+            Predicate<Player> overworldEscapeHandler
+    ) {
+        this.worldResolver = Objects.requireNonNull(worldResolver, "worldResolver");
+        this.hasSessionPredicate = Objects.requireNonNull(hasSessionPredicate, "hasSessionPredicate");
+        this.overworldEscapeHandler = Objects.requireNonNull(overworldEscapeHandler, "overworldEscapeHandler");
     }
 
     @Override
@@ -54,7 +78,16 @@ public final class LevelCommand implements BasicCommand {
         }
 
         BackroomsLevelId level = opt.get();
-        World target = levelManager.getWorld(level);
+        if (level == BackroomsLevelId.OVERWORLD && hasSessionPredicate.test(player.getUniqueId())) {
+            boolean escaped = overworldEscapeHandler.test(player);
+            if (escaped) {
+                sender.sendMessage("Returned to the Overworld and restored your inventory.");
+            } else {
+                sender.sendMessage("Could not restore your Backrooms session automatically; run /gimmmiemyinventoryback or check server logs.");
+            }
+            return;
+        }
+        World target = worldResolver.apply(level);
         if (target == null) {
             sender.sendMessage("World not loaded for level " + level.levelId() + " (" + level.worldKey() + ").");
             return;

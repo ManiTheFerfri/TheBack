@@ -28,7 +28,7 @@ vec2 applyCutsceneRoll(vec2 uv, float rollRad, float aspect) {
     float s = sin(rollRad);
     float zoom = 1.0 / max(abs(c) + abs(s) * aspect, abs(c) + abs(s) / aspect);
     vec2 p = (uv - 0.5) * vec2(aspect, 1.0) * zoom;
-    vec2 r = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+    vec2 r = vec2(p.x * c + p.y * s, -p.x * s + p.y * c);
     return clamp(r / vec2(aspect, 1.0) + 0.5, vec2(0.001), vec2(0.999));
 }
 

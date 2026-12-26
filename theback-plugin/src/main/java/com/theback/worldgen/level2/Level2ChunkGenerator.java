@@ -1,14 +1,11 @@
 package com.theback.worldgen.level2;
 
-import com.theback.carrier.CarrierDefinition.CarrierState;
 import com.theback.carrier.CarrierRegistry;
 import com.theback.carrier.ChunkPropsStore.PropEntry;
+import com.theback.worldgen.ChunkCarrierWriter;
 import com.theback.worldgen.MacroCellCache;
 import com.theback.worldgen.VirtualStructureWorld;
-import com.theback.worldgen.VirtualStructureWorld.BlockEntry;
 import com.theback.worldgen.VirtualStructureWorld.PropRecord;
-import org.bukkit.Bukkit;
-import org.bukkit.block.data.BlockData;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.generator.WorldInfo;
 
@@ -16,7 +13,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Random;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Paper {@link ChunkGenerator} wrapper for Backrooms Level 2.
@@ -30,11 +26,8 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class Level2ChunkGenerator extends ChunkGenerator {
     private final Level2Synthesizer synthesizer;
-    private final CarrierRegistry registry;
     private final MacroCellCache stripCache;
-
-    private final ConcurrentHashMap<Integer, BlockData> carrierBlockDataCache = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, BlockData> vanillaBlockDataCache = new ConcurrentHashMap<>();
+    private final ChunkCarrierWriter carrierWriter;
 
     public Level2ChunkGenerator(
             Level2Synthesizer synthesizer,
@@ -43,7 +36,7 @@ public final class Level2ChunkGenerator extends ChunkGenerator {
             int cacheExpireMinutes
     ) {
         this.synthesizer = Objects.requireNonNull(synthesizer, "synthesizer");
-        this.registry = Objects.requireNonNull(registry, "registry");
+        this.carrierWriter = new ChunkCarrierWriter(Objects.requireNonNull(registry, "registry"));
         this.stripCache = new MacroCellCache(
                 maxCacheSize,
                 cacheExpireMinutes,
@@ -57,7 +50,7 @@ public final class Level2ChunkGenerator extends ChunkGenerator {
             MacroCellCache stripCache
     ) {
         this.synthesizer = Objects.requireNonNull(synthesizer, "synthesizer");
-        this.registry = Objects.requireNonNull(registry, "registry");
+        this.carrierWriter = new ChunkCarrierWriter(Objects.requireNonNull(registry, "registry"));
         this.stripCache = Objects.requireNonNull(stripCache, "stripCache");
     }
 
@@ -106,31 +99,9 @@ public final class Level2ChunkGenerator extends ChunkGenerator {
                 int wz = baseZ + lz;
                 for (int lx = lxStart; lx <= lxEnd; lx++) {
                     int wx = chunkX == -1 ? -1 : lx;
-                    BlockEntry entry = strip.getBlock(wx, y, wz);
-                    if (entry.isAir() || entry.isSkipOnPlace() || entry.isWorldgenMarker()) {
-                        continue;
-                    }
-                    if (entry.isCarrier()) {
-                        CarrierState state = registry.byStateId(entry.carrierStateId());
-                        if (state.carrierBlock() != null) {
-                            chunkData.setBlock(lx, y, lz, carrierBlockData(state));
-                        }
-                    } else if (entry.isVanillaBlock()) {
-                        chunkData.setBlock(lx, y, lz, vanillaBlockData(entry.toCanonicalString()));
-                    }
+                    carrierWriter.writeEntry(chunkData, lx, y, lz, strip.getBlock(wx, y, wz));
                 }
             }
         }
-    }
-
-    private BlockData carrierBlockData(CarrierState state) {
-        return carrierBlockDataCache.computeIfAbsent(
-                state.stateId(),
-                id -> registry.createBlockData(state, false)
-        );
-    }
-
-    private BlockData vanillaBlockData(String canonicalState) {
-        return vanillaBlockDataCache.computeIfAbsent(canonicalState, Bukkit::createBlockData);
     }
 }

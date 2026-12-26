@@ -325,4 +325,20 @@ class LightLeaseRegistryTest {
             }
         }
     }
+
+    @Test
+    void backroomsOrphanedLightSnapshotRestoresAirOrWaterNeverLocksLightOn() {
+        assertEquals(BlockSnapshot.air(),
+                LightLeaseRegistry.BukkitLightWorldAdapter.snapshotLightBlock(true, 15, false));
+        assertEquals(BlockSnapshot.air(),
+                LightLeaseRegistry.BukkitLightWorldAdapter.snapshotLightBlock(true, 13, false));
+        assertEquals(BlockSnapshot.water(),
+                LightLeaseRegistry.BukkitLightWorldAdapter.snapshotLightBlock(true, 12, true));
+
+        // Non-Backrooms worlds preserve legitimate static LIGHT blocks.
+        assertEquals(BlockSnapshot.light(14, false),
+                LightLeaseRegistry.BukkitLightWorldAdapter.snapshotLightBlock(false, 14, false));
+        assertEquals(BlockSnapshot.light(6, true),
+                LightLeaseRegistry.BukkitLightWorldAdapter.snapshotLightBlock(false, 6, true));
+    }
 }

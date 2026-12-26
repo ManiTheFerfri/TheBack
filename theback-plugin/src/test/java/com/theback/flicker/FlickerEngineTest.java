@@ -638,4 +638,72 @@ class FlickerEngineTest {
         assertFalse(em.on);
         assertEquals(11, leaseRegistry.activeLevelAt(emKey).orElse(-1));
     }
+
+    @Test
+    void onPlayerJoinSyncsCurrentLevelLightStateToWorldDayShaderChannel() {
+        var leaseRegistry = new LightLeaseRegistry(new FakeLightAdapter());
+        var worldAdapter = new FakeFixtureWorldAdapter();
+        var shaderChannel = new com.theback.shader.WorldDayShaderChannel(
+                java.util.logging.Logger.getLogger("FlickerEngineTest"),
+                com.theback.shader.WorldDayShaderChannel.MODE_NATIVE_WORLDDAY);
+        var index = new FixtureIndex(registry, new Random(31L));
+        var engine = new FlickerEngine(index, leaseRegistry, worldAdapter, configWith(true, 6), new Random(31L), shaderChannel);
+
+        engine.setLightState(BackroomsLevelId.LEVEL1, LightState.BLACKOUT);
+
+        java.util.UUID playerId = java.util.UUID.randomUUID();
+        org.bukkit.NamespacedKey l1Key = org.bukkit.NamespacedKey.fromString(BackroomsLevelId.LEVEL1.worldKey());
+        org.bukkit.World l1World = (org.bukkit.World) java.lang.reflect.Proxy.newProxyInstance(
+                org.bukkit.World.class.getClassLoader(),
+                new Class<?>[]{org.bukkit.World.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getKey" -> l1Key;
+                    case "getName" -> "world_theback_level1";
+                    case "getUID" -> java.util.UUID.nameUUIDFromBytes("l1".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    case "getFullTime" -> 0L;
+                    default -> method.getReturnType() == boolean.class ? false
+                            : method.getReturnType() == int.class ? 0
+                            : method.getReturnType() == long.class ? 0L : null;
+                }
+        );
+        List<Long> sentTimes = new java.util.ArrayList<>();
+        org.bukkit.entity.Player player = (org.bukkit.entity.Player) java.lang.reflect.Proxy.newProxyInstance(
+                org.bukkit.entity.Player.class.getClassLoader(),
+                new Class<?>[]{org.bukkit.entity.Player.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getUniqueId" -> playerId;
+                    case "getWorld" -> l1World;
+                    case "isOnline" -> true;
+                    case "setPlayerTime" -> {
+                        sentTimes.add((Long) args[0]);
+                        yield null;
+                    }
+                    default -> method.getReturnType() == boolean.class ? false
+                            : method.getReturnType() == int.class ? 0
+                            : method.getReturnType() == long.class ? 0L : null;
+                }
+        );
+
+        engine.onPlayerJoin(new org.bukkit.event.player.PlayerJoinEvent(player, net.kyori.adventure.text.Component.empty()));
+
+        var state = shaderChannel.stateFor(playerId);
+        assertNotNull(state);
+        assertEquals(LightState.BLACKOUT.code(), state.lightState(),
+                "Joining directly into LEVEL1 during BLACKOUT must sync worldDay lightState bits 16..17");
+        assertEquals(1, sentTimes.size());
+        int encodedDay = (int) (sentTimes.getFirst() / com.theback.shader.WorldDayCodec.TICKS_PER_DAY);
+        assertEquals(LightState.BLACKOUT.code(), (encodedDay >> 16) & 3);
+    }
+
+    @Test
+    void shouldHandleLeverInteractSuppressesSneakWithItemAndAllowsEmptyMainOffhand() {
+        assertTrue(FlickerEngine.shouldHandleLeverInteract(org.bukkit.inventory.EquipmentSlot.HAND, false, false, false));
+        assertTrue(FlickerEngine.shouldHandleLeverInteract(org.bukkit.inventory.EquipmentSlot.HAND, false, true, false));
+        assertTrue(FlickerEngine.shouldHandleLeverInteract(org.bukkit.inventory.EquipmentSlot.HAND, true, false, false));
+        assertFalse(FlickerEngine.shouldHandleLeverInteract(org.bukkit.inventory.EquipmentSlot.HAND, true, true, false));
+        assertFalse(FlickerEngine.shouldHandleLeverInteract(org.bukkit.inventory.EquipmentSlot.HAND, true, false, true));
+        assertTrue(FlickerEngine.shouldHandleLeverInteract(org.bukkit.inventory.EquipmentSlot.OFF_HAND, false, false, true));
+        assertFalse(FlickerEngine.shouldHandleLeverInteract(org.bukkit.inventory.EquipmentSlot.OFF_HAND, false, true, true));
+        assertFalse(FlickerEngine.shouldHandleLeverInteract(org.bukkit.inventory.EquipmentSlot.OFF_HAND, true, false, true));
+    }
 }
