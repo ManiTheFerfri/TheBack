@@ -129,7 +129,7 @@ test('C6: gbuffers_water passes vaUV2 and multiplies translucent output by light
   assert.match(waterFsh, /vanillaWater\.rgb\s*\*=\s*lmColor;/);
 });
 
-test('C7: composite1 preserves HDR values into composite2 and bloom extract removes upper 1.0 clamp', () => {
+test('C7: composite1 preserves HDR into composite2 mist while composite2 and bloom keep upstream RGBA8 [0,1] clamps', () => {
   const comp1 = readShader('program/composite1.fsh.glsl');
   assert.match(comp1, /fragColortex0\s*=\s*vec4\(max\(color\.rgb,\s*0\.0\),\s*1\.0\);/);
   assert.doesNotMatch(comp1, /fragColortex0\s*=\s*vec4\(clamp\(color\.rgb,\s*0\.0,\s*1\.0\),\s*1\.0\);/);
@@ -138,14 +138,23 @@ test('C7: composite1 preserves HDR values into composite2 and bloom extract remo
   assert.match(comp2, /fragColortex0\s*=\s*vec4\(clamp\(color\.rgb,\s*0\.0,\s*1\.0\),\s*1\.0\);/);
 
   const bloom = readShader('lib/bloom.glsl');
-  assert.match(bloom, /sum\s*\+=\s*max\(texture\(colorTex,\s*octUv\)\.rgb,\s*vec3\(0\.0\)\);/);
-  assert.doesNotMatch(bloom, /sum\s*\+=\s*clamp\(texture\(colorTex,\s*octUv\)\.rgb,\s*0\.0,\s*1\.0\);/);
+  assert.match(bloom, /sum\s*\+=\s*clamp\(texture\(colorTex,\s*octUv\)\.rgb,\s*0\.0,\s*1\.0\);/);
+  assert.doesNotMatch(bloom, /sum\s*\+=\s*max\(texture\(colorTex,\s*octUv\)\.rgb,\s*vec3\(0\.0\)\);/);
+  assert.match(bloom, /return\s*\(bright\s*>=\s*1\.0\)\s*\?\s*clamp\(sum,\s*0\.0,\s*1\.0\)\s*:\s*vec3\(0\.0\);/);
 
+  const clamp01 = (x) => Math.min(Math.max(x, 0.0), 1.0);
   const mixMist = (x) => x * (1.0 - 0.15) + 0.8 * 0.15;
-  const hdrOut = mixMist(20.0);
-  const clampedOut = mixMist(Math.min(Math.max(20.0, 0.0), 1.0));
-  assert.ok(hdrOut >= 1.0, `Expected HDR 20.0 under mist mix(x, 0.8, 0.15) to stay >= 1.0, got ${hdrOut}`);
-  assert.ok(clampedOut < 1.0, `Expected [0,1]-clamped 20.0 under mist mix(x, 0.8, 0.15) to drop < 1.0, got ${clampedOut}`);
+  const evalSingleOctaveBloom = (prebloom) => {
+    const s = clamp01(prebloom);
+    const bright = s * (0.2126 + 0.7152 + 0.0722);
+    return bright >= 1.0 ? clamp01(s) : 0.0;
+  };
+  const hdrPrebloom = clamp01(mixMist(20.0));
+  const clampedPrebloom = clamp01(mixMist(clamp01(20.0)));
+  assert.equal(hdrPrebloom, 1.0, `Expected HDR 20.0 through mist to clamp at 1.0 in composite2, got ${hdrPrebloom}`);
+  assert.equal(evalSingleOctaveBloom(hdrPrebloom), 1.0, 'Expected HDR 20.0 through mist to trigger clamped RGBA8 bloom output 1.0');
+  assert.ok(clampedPrebloom < 1.0, `Expected prematurely clamped 20.0 through mist to drop < 1.0, got ${clampedPrebloom}`);
+  assert.equal(evalSingleOctaveBloom(clampedPrebloom), 0.0, 'Expected prematurely clamped 20.0 through mist to kill bloom');
 });
 
 test('C8: emergency-light lens boost and L1 mist exclusion use LabPBR emissive channel', () => {
@@ -233,6 +242,11 @@ test('M1: lang/en_US.lang defines labels for all profiles and screen options in 
     const builtLang = readBuiltShader(variant, 'lang/en_US.lang');
     assert.equal(builtLang, langSrc, `${variant} must include identical lang/en_US.lang`);
   }
+
+  assert.match(langProps.get('profile.MEDIUM.comment') ?? '', /Default Compat preset/i);
+  assert.equal(langProps.get('option.L324_ALIGNED_ROAD'), 'Level 324 Road Mask');
+  assert.equal(langProps.get('value.L324_ALIGNED_ROAD.0'), 'Legacy');
+  assert.equal(langProps.get('value.L324_ALIGNED_ROAD.1'), 'Aligned');
 });
 
 test('M3: glsl-iris-preamble defines IS_IRIS empty macro matching Iris 1.10.8 StandardMacros', () => {

@@ -5,7 +5,7 @@ profile.CINEMA.comment=Highest quality preset (75 POM steps, 175 SSR steps, 32 g
 profile.HIGH=High
 profile.HIGH.comment=Balanced high quality preset (32 POM steps, 100 SSR steps, 16 grass shells, 25 motion blur taps). On Compat GL 4.1, adjusts step counts only without GL 4.3 voxel shadows or flock simulation.
 profile.MEDIUM=Medium
-profile.MEDIUM.comment=Default preset tuned for smooth frame rates (POM off, 90 SSR steps, 16 grass shells, 16 motion blur taps).
+profile.MEDIUM.comment=Default Compat preset tuned for smooth frame rates (POM off, 90 SSR steps, 16 grass shells, 16 motion blur taps).
 profile.PERFORMANCE=Performance
 profile.PERFORMANCE.comment=Fastest preset (POM off, 48 SSR steps, SSAO off, 8 grass shells, motion blur and volumetrics off).
 
@@ -35,10 +35,10 @@ value.GRASS_SHELLS.8=8
 value.GRASS_SHELLS.16=16
 value.GRASS_SHELLS.32=32
 
-option.L324_ALIGNED_ROAD=Level 324 Road Grass Exclusion
-option.L324_ALIGNED_ROAD.comment=Excludes 3D shell grass along the aligned Level 324 asphalt road.
-value.L324_ALIGNED_ROAD.0=Off
-value.L324_ALIGNED_ROAD.1=On
+option.L324_ALIGNED_ROAD=Level 324 Road Mask
+option.L324_ALIGNED_ROAD.comment=Selects the legacy or aligned Level 324 asphalt road mask for 3D shell grass exclusion.
+value.L324_ALIGNED_ROAD.0=Legacy
+value.L324_ALIGNED_ROAD.1=Aligned
 
 option.MOTION_BLUR_SAMPLES=Motion Blur Samples
 option.MOTION_BLUR_SAMPLES.comment=Velocity-based camera motion blur tap count (skips first-person hand).
