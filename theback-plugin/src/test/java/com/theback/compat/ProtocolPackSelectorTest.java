@@ -273,6 +273,65 @@ class ProtocolPackSelectorTest {
                 "MultiPackDeliveryListener.onPlayerJoin may kick on missing/invalid required pack and must not use MONITOR");
     }
 
+    @Test
+    void invalidUrlWarningsDoNotLeakCredentialsOrSignedQueryStrings() {
+        String secretUrl = "ftp://alice:SuperSecretPass@cdn.example.invalid/pack.zip?sig=TopSecretToken";
+        TheBackConfig.ResourcePackConfig cfg = new TheBackConfig.ResourcePackConfig(
+                true, true,
+                secretUrl, SHA_V1219,
+                "", "",
+                "", "",
+                secretUrl, SHA_BM,
+                "", ""
+        );
+        List<String> configWarnings = MultiPackDeliveryListener.validateConfig(cfg);
+        assertFalse(configWarnings.isEmpty());
+        for (String w : configWarnings) {
+            assertFalse(w.contains("SuperSecretPass"), "Config warning leaked URL password: " + w);
+            assertFalse(w.contains("TopSecretToken"), "Config warning leaked signed query param: " + w);
+        }
+
+        CapturingLogger cap = newCapturingLogger();
+        MultiPackDeliveryListener.JoinPlan plan = MultiPackDeliveryListener.planJoinDelivery(774, cfg, cap.logger());
+        assertTrue(plan.kickReason() != null);
+        for (String msg : plan.warnings()) {
+            assertFalse(msg.contains("SuperSecretPass"), "JoinPlan warning leaked URL password: " + msg);
+            assertFalse(msg.contains("TopSecretToken"), "JoinPlan warning leaked signed query param: " + msg);
+        }
+        for (String msg : cap.handler().messages) {
+            assertFalse(msg.contains("SuperSecretPass"), "Logged warning leaked URL password: " + msg);
+            assertFalse(msg.contains("TopSecretToken"), "Logged warning leaked signed query param: " + msg);
+        }
+    }
+
+    @Test
+    void performRequiredKickLogsSevereWhenPlayerKickEventIsCancelled() {
+        UUID playerId = UUID.randomUUID();
+        CapturingLogger cancelledCap = newCapturingLogger();
+        boolean cancelledDisconnected = MultiPackDeliveryListener.performRequiredKick(
+                playerId,
+                "missing required core pack",
+                reason -> false,
+                cancelledCap.logger()
+        );
+        assertFalse(cancelledDisconnected);
+        assertTrue(cancelledCap.handler().levels.contains(Level.SEVERE),
+                "Cancelled required-pack kick must log SEVERE");
+        assertTrue(cancelledCap.handler().messages.stream().anyMatch(m -> m.contains(playerId.toString()) && m.contains("cancelled")),
+                "Cancelled required-pack kick log must mention player and cancellation: " + cancelledCap.handler().messages);
+
+        CapturingLogger okCap = newCapturingLogger();
+        boolean okDisconnected = MultiPackDeliveryListener.performRequiredKick(
+                playerId,
+                "missing required core pack",
+                reason -> true,
+                okCap.logger()
+        );
+        assertTrue(okDisconnected);
+        assertTrue(okCap.handler().messages.isEmpty(),
+                "Successful required-pack kick should not log cancellation SEVERE");
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {769, 772})
     void midProtocolsSelectV1214To8AndStandardBetterModel(int protocol) {

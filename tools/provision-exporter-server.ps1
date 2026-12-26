@@ -149,6 +149,7 @@ if (entries.length === 0) {
 
 const curlBin = process.platform === "win32" ? "curl.exe" : "curl";
 const libRoot = path.resolve(libDir);
+assertNotSymlinkDir(libRoot, "libraries");
 fs.mkdirSync(libRoot, { recursive: true });
 
 function validateLockedRelPath(relPath) {
@@ -179,7 +180,21 @@ function resolveContained(rootDir, segs, label) {
   return dest;
 }
 
+function assertNotSymlinkDir(dirPath, label = dirPath) {
+  let lst;
+  try {
+    lst = fs.lstatSync(dirPath);
+  } catch (err) {
+    if (err && err.code === "ENOENT") return;
+    throw err;
+  }
+  if (lst.isSymbolicLink()) {
+    throw new Error(`Refusing symlink root directory: ${label} (${dirPath})`);
+  }
+}
+
 function assertNoSymlinkAncestors(rootDir, targetPath) {
+  assertNotSymlinkDir(rootDir, rootDir);
   const rel = path.relative(rootDir, targetPath);
   if (!rel || rel === ".") return;
   if (rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) {
@@ -339,6 +354,7 @@ if (bmEntries.length === 0) {
   throw new Error("betterModelLibbyLibraries.lockedFiles must not be empty");
 }
 const bmRoot = path.resolve(bmLibDir);
+assertNotSymlinkDir(bmRoot, "bm-libs");
 fs.mkdirSync(bmRoot, { recursive: true });
 const bmExpectedSet = new Set();
 const bmExpectedLowerSet = new Set();

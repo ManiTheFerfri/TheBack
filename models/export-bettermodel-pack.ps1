@@ -523,6 +523,9 @@ function buildJvmProxyArgs() {
         socksConfigured = true;
         args.push(`-DsocksProxyHost=${host}`);
         args.push(`-DsocksProxyPort=${u.port || "1080"}`);
+        if (scheme === "socks4:") {
+          args.push("-DsocksProxyVersion=4");
+        }
       }
       return;
     }

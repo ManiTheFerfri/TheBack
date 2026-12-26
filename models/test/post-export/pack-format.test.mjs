@@ -472,13 +472,18 @@ test("export-bettermodel-pack.{ps1,sh} buildJvmProxyArgs and root symlink checks
     "-Dhttp.proxyHost=proxy.example.com",
     "-Dhttp.proxyPort=443",
   ]);
-  // SOCKS5 / SOCKS / SOCKS4 default to 1080 and emit once
-  for (const scheme of ["socks5", "socks", "socks4"]) {
+  // SOCKS5 / SOCKS default to 1080 and emit once; SOCKS4 preserves -DsocksProxyVersion=4
+  for (const scheme of ["socks5", "socks"]) {
     assert.deepEqual(runProxy({ HTTPS_PROXY: `${scheme}://[::1]` }).args, [
       "-DsocksProxyHost=::1",
       "-DsocksProxyPort=1080",
     ]);
   }
+  assert.deepEqual(runProxy({ HTTPS_PROXY: "socks4://[::1]" }).args, [
+    "-DsocksProxyHost=::1",
+    "-DsocksProxyPort=1080",
+    "-DsocksProxyVersion=4",
+  ]);
   // IPv6 literal brackets stripped
   assert.deepEqual(runProxy({ HTTP_PROXY: "http://[::1]:8080" }).args, [
     "-Dhttps.proxyHost=::1",
@@ -521,6 +526,60 @@ test("export-bettermodel-pack.{ps1,sh} buildJvmProxyArgs and root symlink checks
     assert.throws(() => assertNoSymlinkAncestors(linkDir, path.join(linkDir, "child.jar")), /Refusing symlink root directory/);
     assert.doesNotThrow(() => assertNoSymlinkAncestors(realDir, path.join(realDir, "child.jar")));
     assert.doesNotThrow(() => assertNoSymlinkAncestors(path.join(tmpRoot, "nonexistent"), path.join(tmpRoot, "nonexistent", "child.jar")));
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test("provision-exporter-server.{ps1,sh} reject symlinked libraries and bm-libs roots before mkdirSync", () => {
+  const extractFn = (src, fnName) => {
+    const start = src.indexOf(`function ${fnName}(`);
+    assert.notEqual(start, -1, `missing ${fnName}`);
+    let depth = 0;
+    let bodyStarted = false;
+    for (let i = start; i < src.length; i++) {
+      if (src[i] === "{") { depth++; bodyStarted = true; }
+      else if (src[i] === "}") {
+        depth--;
+        if (bodyStarted && depth === 0) return src.slice(start, i + 1);
+      }
+    }
+    throw new Error(`unterminated function ${fnName}`);
+  };
+
+  const ps1Prov = fs.readFileSync(path.join(REPO_ROOT, "tools", "provision-exporter-server.ps1"), "utf8").replaceAll("\r\n", "\n");
+  const shProv = fs.readFileSync(path.join(REPO_ROOT, "tools", "provision-exporter-server.sh"), "utf8").replaceAll("\r\n", "\n");
+
+  for (const [label, src] of [["ps1", ps1Prov], ["sh", shProv]]) {
+    const libCheckIdx = src.indexOf('assertNotSymlinkDir(libRoot, "libraries");');
+    const libMkdirIdx = src.indexOf("fs.mkdirSync(libRoot, { recursive: true });");
+    assert.ok(libCheckIdx !== -1 && libMkdirIdx !== -1 && libCheckIdx < libMkdirIdx,
+      `${label}: libRoot symlink check must run before fs.mkdirSync(libRoot)`);
+
+    const bmCheckIdx = src.indexOf('assertNotSymlinkDir(bmRoot, "bm-libs");');
+    const bmMkdirIdx = src.indexOf("fs.mkdirSync(bmRoot, { recursive: true });");
+    assert.ok(bmCheckIdx !== -1 && bmMkdirIdx !== -1 && bmCheckIdx < bmMkdirIdx,
+      `${label}: bmRoot symlink check must run before fs.mkdirSync(bmRoot)`);
+  }
+
+  const ps1Helper = extractFn(ps1Prov, "assertNotSymlinkDir");
+  const shHelper = extractFn(shProv, "assertNotSymlinkDir");
+  assert.equal(ps1Helper, shHelper, "provision assertNotSymlinkDir must stay in parity between .ps1 and .sh");
+  const ps1Anc = extractFn(ps1Prov, "assertNoSymlinkAncestors");
+  const shAnc = extractFn(shProv, "assertNoSymlinkAncestors");
+  assert.equal(ps1Anc, shAnc, "provision assertNoSymlinkAncestors must stay in parity between .ps1 and .sh");
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "theback-prov-symlink-"));
+  try {
+    const targetDir = path.join(tmpRoot, "shared-target");
+    const bmLink = path.join(tmpRoot, "bm-libs");
+    fs.mkdirSync(targetDir);
+    fs.writeFileSync(path.join(targetDir, "keep.jar"), "precious");
+    fs.symlinkSync(targetDir, bmLink, process.platform === "win32" ? "junction" : "dir");
+    const assertNotSymlinkDir = new Function("fs", "path", `${shHelper}\nreturn assertNotSymlinkDir;`)(fs, path);
+    assert.throws(() => assertNotSymlinkDir(bmLink, "bm-libs"), /Refusing symlink root directory: bm-libs/);
+    assert.equal(fs.readFileSync(path.join(targetDir, "keep.jar"), "utf8"), "precious");
+    assert.doesNotThrow(() => assertNotSymlinkDir(targetDir, "bm-libs"));
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

@@ -416,6 +416,16 @@ class ConfigReloadAndRestartTest {
             String dimension,
             String restoredSessionId
     ) throws IOException {
+        writePlayerDat(playerdataDir, playerId, dimension, restoredSessionId, false);
+    }
+
+    private static void writePlayerDat(
+            Path playerdataDir,
+            UUID playerId,
+            String dimension,
+            String restoredSessionId,
+            boolean includeInventoryItem
+    ) throws IOException {
         Files.createDirectories(playerdataDir);
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (DataOutputStream dos = new DataOutputStream(new GZIPOutputStream(baos))) {
@@ -431,7 +441,19 @@ class ConfigReloadAndRestartTest {
             dos.writeByte(9);
             dos.writeUTF("Inventory");
             dos.writeByte(10);
-            dos.writeInt(0);
+            if (includeInventoryItem) {
+                dos.writeInt(1);
+                writeStringTag(dos, "id", "minecraft:diamond");
+                dos.writeByte(3);
+                dos.writeUTF("count");
+                dos.writeInt(1);
+                dos.writeByte(1);
+                dos.writeUTF("Slot");
+                dos.writeByte(0);
+                dos.writeByte(0);
+            } else {
+                dos.writeInt(0);
+            }
             dos.writeByte(0);
         }
         Files.write(playerdataDir.resolve(playerId + ".dat"), baos.toByteArray());
@@ -607,6 +629,7 @@ class ConfigReloadAndRestartTest {
         double lastTeleportZ;
         int clearMainArmorOffhandCalls;
         int giveFlashlightCalls;
+        boolean hasInventoryItem = true;
         boolean inOverworld = true;
         final PlayerShaderState shader = new PlayerShaderState();
 
@@ -736,12 +759,19 @@ class ConfigReloadAndRestartTest {
         @Override
         public void clearMainArmorOffhand() {
             clearMainArmorOffhandCalls++;
+            hasInventoryItem = false;
         }
 
         @Override
         public void saveData() {
             try {
-                writePlayerDat(playerdataDir, id, inOverworld ? "minecraft:overworld" : "theback:level0", null);
+                writePlayerDat(
+                        playerdataDir,
+                        id,
+                        inOverworld ? "minecraft:overworld" : "theback:level0",
+                        null,
+                        hasInventoryItem
+                );
             } catch (IOException ex) {
                 throw new RuntimeException(ex);
             }

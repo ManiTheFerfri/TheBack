@@ -22,6 +22,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import java.util.function.Predicate;
 import java.util.logging.Logger;
 
 /**
@@ -40,15 +41,21 @@ public final class MultiPackDeliveryListener implements Listener {
     public static final UUID UUID_BETTERMODEL = slotUuid("bettermodel");
     public static final UUID UUID_BETTERMODEL_LEGACY = slotUuid("bettermodel-legacy");
 
+    private final Plugin plugin;
     private final Logger logger;
     private volatile TheBackConfig.ResourcePackConfig config;
     private volatile BiConsumer<UUID, Boolean> offerPolicyListener;
 
     public MultiPackDeliveryListener(Plugin plugin, TheBackConfig.ResourcePackConfig initialConfig) {
-        this(Objects.requireNonNull(plugin, "plugin").getLogger(), initialConfig);
+        this(Objects.requireNonNull(plugin, "plugin"), plugin.getLogger(), initialConfig);
     }
 
     public MultiPackDeliveryListener(Logger logger, TheBackConfig.ResourcePackConfig initialConfig) {
+        this(null, Objects.requireNonNull(logger, "logger"), initialConfig);
+    }
+
+    private MultiPackDeliveryListener(Plugin plugin, Logger logger, TheBackConfig.ResourcePackConfig initialConfig) {
+        this.plugin = plugin;
         this.logger = Objects.requireNonNull(logger, "logger");
         this.config = Objects.requireNonNull(initialConfig, "initialConfig");
         logConfigWarnings(this.config, this.logger);
@@ -64,8 +71,10 @@ public final class MultiPackDeliveryListener implements Listener {
 
     /**
      * Join-time delivery plan produced from protocol routing and URL validation.
-     * When {@code kickReason} is non-null, the server must fail closed and disconnect the player
-     * instead of letting them play on untextured {@code note_block} carriers.
+     * When {@code kickReason} is non-null, the server requests a fail-closed disconnect instead of
+     * offering untextured {@code note_block} carriers. Note that Bukkit's {@link PlayerKickEvent}
+     * remains cancellable by other plugins; cancellation overrides rejection and is logged at
+     * {@code SEVERE} level.
      */
     public record JoinPlan(List<PackSpec> validPacks, String kickReason, List<String> warnings) {
         public JoinPlan {
@@ -206,7 +215,8 @@ public final class MultiPackDeliveryListener implements Listener {
 
         for (PackSpec spec : specs) {
             if (!isValidHttpUrl(spec.url())) {
-                String msg = "Skipping resource pack " + spec.id() + " due to invalid HTTP(S) URL '" + spec.url() + "'";
+                String msg = "Skipping resource pack " + spec.id()
+                        + " due to invalid HTTP(S) URL (must be an absolute http:// or https:// URL with a non-blank host).";
                 warnings.add(msg);
                 if (logger != null) {
                     logger.warning(msg);
@@ -251,7 +261,28 @@ public final class MultiPackDeliveryListener implements Listener {
         int protocolVersion = resolveProtocolVersion(player.getUniqueId());
         JoinPlan plan = planJoinDelivery(protocolVersion, cfg, logger);
         if (plan.kickReason() != null) {
-            player.kick(Component.text(plan.kickReason()), PlayerKickEvent.Cause.RESOURCE_PACK_REJECTION);
+            String kickReason = plan.kickReason();
+            Runnable kickTask = () -> {
+                if (!player.isOnline()) {
+                    return;
+                }
+                performRequiredKick(
+                        player.getUniqueId(),
+                        kickReason,
+                        reason -> {
+                            player.kick(Component.text(reason), PlayerKickEvent.Cause.RESOURCE_PACK_REJECTION);
+                            return !player.isOnline();
+                        },
+                        logger
+                );
+            };
+            // Defer kick until PlayerJoinEvent dispatch completes so MONITOR join handlers finish
+            // before any disconnect/quit cleanup runs.
+            if (plugin != null) {
+                Bukkit.getScheduler().runTask(plugin, kickTask);
+            } else {
+                kickTask.run();
+            }
             return;
         }
         if (plan.validPacks().isEmpty()) {
@@ -303,8 +334,18 @@ public final class MultiPackDeliveryListener implements Listener {
             return;
         }
         if (!isValidHttpUrl(url)) {
-            warnings.add("Slot '" + slotName + "' has an invalid HTTP(S) URL: '" + url + "'.");
+            warnings.add("Slot '" + slotName
+                    + "' has an invalid HTTP(S) URL (must be an absolute http:// or https:// URL with a non-blank host).");
         }
+    }
+
+    static boolean performRequiredKick(UUID playerId, String kickReason, Predicate<String> kickAction, Logger logger) {
+        boolean disconnected = kickAction.test(kickReason);
+        if (!disconnected && logger != null) {
+            logger.severe("Required resource-pack kick for player " + playerId
+                    + " was cancelled by another plugin (PlayerKickEvent); player remains connected without required core pack.");
+        }
+        return disconnected;
     }
 
     private static UUID expectedCoreSlotFor(int effectiveProtocol) {
