@@ -127,6 +127,23 @@ test('shaders.properties satisfies Iris GL43 contracts, resource limits, and cre
     props.get('blend.gbuffers_weather.colortex7'),
     'SRC_ALPHA ONE_MINUS_SRC_ALPHA ONE ONE_MINUS_SRC_ALPHA'
   );
+  assert.equal(
+    props.get('blend.gbuffers_particles.colortex7'),
+    'SRC_ALPHA ONE_MINUS_SRC_ALPHA ONE ONE_MINUS_SRC_ALPHA'
+  );
+  for (const prog of [
+    'gbuffers_item',
+    'gbuffers_line',
+    'gbuffers_basic',
+    'gbuffers_textured',
+    'gbuffers_textured_lit',
+    'gbuffers_spidereyes',
+    'gbuffers_skytextured',
+  ]) {
+    for (const buf of [1, 2, 3, 5]) {
+      assert.equal(props.get(`blend.${prog}.colortex${buf}`), 'off', `Missing blend off for ${prog}.colortex${buf}`);
+    }
+  }
 
   // Buffer format / clear contract includes colortex7
   const buffersText = readText('lib/buffers.glsl');

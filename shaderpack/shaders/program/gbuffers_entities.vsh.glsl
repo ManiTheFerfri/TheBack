@@ -8,6 +8,7 @@ in vec2 vaUV0;
 in ivec2 vaUV2;
 in vec3 vaNormal;
 in vec4 at_tangent;
+in vec2 mc_midTexCoord;
 
 uniform int worldDay;
 uniform int worldTime;
@@ -53,7 +54,9 @@ void main() {
     vTangentVS = T;
 
     vec3 localPos = vaPosition;
-    float specB = textureLod(specular, vUV0, 0.0).b;
+    vec2 midUV = (textureMatrix * vec4(mc_midTexCoord, 0.0, 1.0)).xy;
+    vec2 specUV = (dot(mc_midTexCoord, mc_midTexCoord) > 1e-8) ? mix(vUV0, midUV, 0.01) : vUV0;
+    float specB = textureLod(specular, specUV, 0.0).b;
     if (abs(specB - 254.0 / 255.0) < 0.001) {
         localPos += (fract(sin(vaPosition.x) * 100000.0) / 3.0) - 0.2;
     }

@@ -57,10 +57,12 @@ void main() {
     // Vanilla passthrough sentinel (still receive InfField/L324 distance fog)
     if (matId == 250) {
         vec3 passOut = existing.rgb;
+        float passDepth = texture(depthtex0, vUV).r;
+        float passDist = (passDepth >= 0.99999) ? 1000.0 : length(viewPosFromDepth(passDepth, vUV));
         if (levelId == 5) {
-            passOut = applyDistanceFog(passOut, 1000.0, -10.0, 90.0, vec3(0.8));
+            passOut = applyDistanceFog(passOut, passDist, -10.0, 90.0, vec3(0.8));
         } else if (levelId == 6 && !lightningBypass) {
-            passOut = applyDistanceFog(passOut, 1000.0, -10.0, 90.0, vec3(0.0));
+            passOut = applyDistanceFog(passOut, passDist, -10.0, 90.0, vec3(0.0));
         }
         fragColortex0 = vec4(passOut, 1.0);
         return;
@@ -235,19 +237,24 @@ void main() {
     }
     #endif
 
-    if (!lightningBypass && (levelId == 4 || (levelId == 1 && USE_WORLDTIME_FALLBACK == 0))) {
+    #ifdef GL43_CINEMA
+    // In Cinema GL43, Level 0 already uses per-fixture 3D voxel DDA shadows; only Poolrooms uses sun getShadow().
+    if (!lightningBypass && levelId == 4) {
         vec3 shadowLightDirWS = safeNormalize((gbufferModelViewInverse * vec4(shadowLightPosition, 0.0)).xyz);
         float lightDir = dot(shadowLightDirWS, worldNormal);
-        #ifdef GL43_CINEMA
         lit = getShadow(lit, feetPos, worldNormal, viewDist, vUV, sunsetTimer, lightDir);
-        #else
+    }
+    #else
+    if (!lightningBypass && (levelId == 4 || (levelId == 1 && USE_WORLDTIME_FALLBACK == 0))) {
         if (levelId == 4) {
+            vec3 shadowLightDirWS = safeNormalize((gbufferModelViewInverse * vec4(shadowLightPosition, 0.0)).xyz);
+            float lightDir = dot(shadowLightDirWS, worldNormal);
             lit = getShadow(lit, feetPos, worldNormal, viewDist, vUV, sunsetTimer, lightDir);
         } else {
             lit = getShadow1Tap(lit, feetPos, worldNormal, viewDist);
         }
-        #endif
     }
+    #endif
 
     lit += evalFlashlight(albedo, normalVS, viewPos, relShadedPos, smoothness, f0, ws, levelId);
     vec3 preEffectLit = lit;
