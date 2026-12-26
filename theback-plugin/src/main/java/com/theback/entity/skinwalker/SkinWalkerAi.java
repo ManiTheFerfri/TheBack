@@ -95,6 +95,7 @@ public final class SkinWalkerAi {
 
     private static final double ATTACK_RANGE_SQ = 2.6 * 2.6;
     private static final double RAYCAST_EPSILON = 1.0e-6;
+    private static final double SVC_LOC_UPDATE_EPSILON_SQ = 1.0e-4;
 
     private final Husk carrier;
     private final SkinWalkerState state;
@@ -116,6 +117,11 @@ public final class SkinWalkerAi {
     private Player pendingNoticeTarget;
     private int noticeCountdownTicks;
     private float bodyYawDeg;
+    private boolean hasLastSvcLocation;
+    private World lastSvcWorld;
+    private double lastSvcX;
+    private double lastSvcY;
+    private double lastSvcZ;
 
     public SkinWalkerAi(
             Husk carrier,
@@ -245,10 +251,15 @@ public final class SkinWalkerAi {
             }
         }
 
-        // Update live SVC locational channel as the SkinWalker moves/chases.
+        // Update live SVC locational channel only when the SkinWalker moved (avoids idle UDP spam).
         Location loc = this.carrier.getLocation();
-        if (this.svcBridge.isAvailable()) {
+        if (this.svcBridge.isAvailable() && shouldUpdateSvcLocation(loc)) {
             this.svcBridge.updateChannelLocation(this.carrier.getUniqueId(), loc);
+            this.lastSvcWorld = loc.getWorld();
+            this.lastSvcX = loc.getX();
+            this.lastSvcY = loc.getY();
+            this.lastSvcZ = loc.getZ();
+            this.hasLastSvcLocation = true;
         }
 
         // Smooth body yaw toward entity yaw.
@@ -351,8 +362,41 @@ public final class SkinWalkerAi {
         double bobY = (avgFoot.y - pos.y) * TORSO_BOB_FACTOR;
         double bobZ = (avgFoot.z - pos.z) * TORSO_BOB_FACTOR;
         this.lastTorsoOffset.set(bobX, bobY, bobZ);
-        Vector3f torsoOffset = new Vector3f((float) bobX, (float) bobY, (float) bobZ);
+        Vector3f torsoOffset = worldBobToEntityLocal(bobX, bobY, bobZ, this.bodyYawDeg);
         this.rig.updateTrueFormTorso(torsoOffset, TRUE_FORM_HEAD_PITCH_OFFSET_DEG);
+    }
+
+    /**
+     * Rotates a world-space torso bob delta into BetterModel entity-local coordinates
+     * ({@code +X} left, {@code +Y} up, {@code +Z} forward), the exact inverse of
+     * {@link #computeRestOffsetWorld} and {@link #computeHipBaseWorld}.
+     */
+    static Vector3f worldBobToEntityLocal(double bobX, double bobY, double bobZ, float bodyYawDeg) {
+        Quaterniond invYawRot = new Quaterniond().rotateY(Math.toRadians(bodyYawDeg));
+        Vector3d local = invYawRot.transform(new Vector3d(bobX, bobY, bobZ));
+        return new Vector3f((float) local.x, (float) local.y, (float) local.z);
+    }
+
+    private boolean shouldUpdateSvcLocation(Location loc) {
+        if (!this.hasLastSvcLocation || !Objects.equals(this.lastSvcWorld, loc.getWorld())) {
+            return true;
+        }
+        return hasMovedBeyondEpsilon(
+                this.lastSvcX, this.lastSvcY, this.lastSvcZ,
+                loc.getX(), loc.getY(), loc.getZ(),
+                SVC_LOC_UPDATE_EPSILON_SQ
+        );
+    }
+
+    static boolean hasMovedBeyondEpsilon(
+            double oldX, double oldY, double oldZ,
+            double newX, double newY, double newZ,
+            double epsilonSq
+    ) {
+        double dx = newX - oldX;
+        double dy = newY - oldY;
+        double dz = newZ - oldZ;
+        return (dx * dx + dy * dy + dz * dz) > epsilonSq;
     }
 
     static Vector3d getLegHipOffset(int legIndex0Based) {

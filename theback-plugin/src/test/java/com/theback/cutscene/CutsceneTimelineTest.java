@@ -1,5 +1,6 @@
 package com.theback.cutscene;
 
+import com.theback.compat.svc.SvcBridge;
 import com.theback.session.InventorySnapshot;
 import com.theback.session.PlayerDataDurabilityVerifier;
 import com.theback.session.PlayerSession;
@@ -122,9 +123,7 @@ class CutsceneTimelineTest {
                 lifecycleManager,
                 store,
                 verifier,
-                ignored -> {
-                    throw new UnsupportedOperationException();
-                },
+                player -> new FakeCutsceneBridge(player.getUniqueId()),
                 () -> online,
                 (delay, action) -> () -> {}
         );
@@ -660,6 +659,146 @@ class CutsceneTimelineTest {
         scheduledActions.get(1).run();
         assertEquals(GameMode.CREATIVE, bridge.currentGameMode);
         assertFalse(manager.isInCutscene(playerId));
+    }
+
+    @Test
+    void fallCutsceneMutesSvcOnStartAndUnmutesOnEveryExitPath(@TempDir Path tempDir) {
+        Logger logger = Logger.getLogger("CutsceneTimelineTest");
+        SessionStore store = new SessionStore(tempDir.resolve("sessions"), logger);
+        PlayerDataDurabilityVerifier verifier = new PlayerDataDurabilityVerifier(tempDir.resolve("playerdata"), logger) {
+            @Override
+            public boolean isClearedBackroomsStateDurable(UUID playerId) {
+                return true;
+            }
+        };
+        SessionLifecycleManager lifecycleManager = new SessionLifecycleManager(
+                logger,
+                store,
+                verifier,
+                () -> false,
+                ignored -> {
+                    throw new UnsupportedOperationException();
+                },
+                Runnable::run,
+                () -> new PlayerSession.EscapeTarget("minecraft:overworld", 0.5, 64.0, 0.5, 0.0f, 0.0f),
+                () -> new PlayerSession.EscapeTarget("theback:level0", 1.5, 22.0, 1.5, 0.0f, 0.0f),
+                List::of
+        );
+
+        RecordingSvcBridge svc = new RecordingSvcBridge();
+        List<FakeCutsceneBridge> online = new ArrayList<>();
+        CutsceneManager manager = new CutsceneManager(
+                logger,
+                lifecycleManager,
+                store,
+                verifier,
+                player -> new FakeCutsceneBridge(player.getUniqueId()),
+                () -> online,
+                (delay, action) -> () -> {}
+        );
+        manager.setSvcBridge(svc);
+
+        // 1. Completion at tick 388 unmutes.
+        UUID pComplete = UUID.randomUUID();
+        assertTrue(store.stashIfAbsent(pComplete, InventorySnapshot.empty(), SessionState.ENTERING_FALL));
+        FakeCutsceneBridge bComplete = new FakeCutsceneBridge(pComplete);
+        online.add(bComplete);
+        manager.startFallCutscene(bComplete);
+        assertTrue(svc.isMuted(pComplete));
+        for (int i = 0; i < CutsceneManager.TICK_CUTSCENE_END; i++) {
+            manager.tick();
+        }
+        assertFalse(manager.isInCutscene(pComplete));
+        assertFalse(svc.isMuted(pComplete));
+
+        // 2. Abort when player goes offline during tickCutscenes unmutes.
+        UUID pAbort = UUID.randomUUID();
+        FakeCutsceneBridge bAbort = new FakeCutsceneBridge(pAbort);
+        online.add(bAbort);
+        manager.startFallCutscene(bAbort);
+        assertTrue(svc.isMuted(pAbort));
+        bAbort.online = false;
+        manager.tick();
+        assertFalse(manager.isInCutscene(pAbort));
+        assertFalse(svc.isMuted(pAbort));
+
+        // 3. cancelForAdminRestore unmutes (and does NOT call setMuted(false) for unrelated players).
+        UUID pAdmin = UUID.randomUUID();
+        FakeCutsceneBridge bAdmin = new FakeCutsceneBridge(pAdmin);
+        online.add(bAdmin);
+        manager.startFallCutscene(bAdmin);
+        assertTrue(svc.isMuted(pAdmin));
+        org.bukkit.entity.Player mockAdmin = (org.bukkit.entity.Player) java.lang.reflect.Proxy.newProxyInstance(
+                org.bukkit.entity.Player.class.getClassLoader(),
+                new Class<?>[]{org.bukkit.entity.Player.class},
+                (proxy, method, args) -> "getUniqueId".equals(method.getName()) ? pAdmin : null
+        );
+        manager.cancelForAdminRestore(mockAdmin);
+        assertFalse(svc.isMuted(pAdmin));
+
+        UUID pUnrelated = UUID.randomUUID();
+        svc.setMuted(pUnrelated, true); // e.g. muted by SkinWalker
+        org.bukkit.entity.Player mockUnrelated = (org.bukkit.entity.Player) java.lang.reflect.Proxy.newProxyInstance(
+                org.bukkit.entity.Player.class.getClassLoader(),
+                new Class<?>[]{org.bukkit.entity.Player.class},
+                (proxy, method, args) -> "getUniqueId".equals(method.getName()) ? pUnrelated : null
+        );
+        manager.cancelForAdminRestore(mockUnrelated);
+        assertTrue(svc.isMuted(pUnrelated), "CutsceneManager must not unmute players it did not mute");
+
+        // 4. handleQuit unmutes.
+        UUID pQuit = UUID.randomUUID();
+        FakeCutsceneBridge bQuit = new FakeCutsceneBridge(pQuit);
+        online.add(bQuit);
+        manager.startFallCutscene(bQuit);
+        assertTrue(svc.isMuted(pQuit));
+        manager.handleQuit(bQuit);
+        assertFalse(svc.isMuted(pQuit));
+
+        // 5. cancelAndCleanupAll unmutes.
+        UUID pCleanup = UUID.randomUUID();
+        FakeCutsceneBridge bCleanup = new FakeCutsceneBridge(pCleanup);
+        online.add(bCleanup);
+        manager.startFallCutscene(bCleanup);
+        assertTrue(svc.isMuted(pCleanup));
+        manager.cancelAndCleanupAll();
+        assertFalse(svc.isMuted(pCleanup));
+    }
+
+    private static final class RecordingSvcBridge implements SvcBridge {
+        private final java.util.Map<UUID, Boolean> muted = new java.util.HashMap<>();
+
+        boolean isMuted(UUID id) {
+            return muted.getOrDefault(id, Boolean.FALSE);
+        }
+
+        @Override
+        public boolean isAvailable() {
+            return true;
+        }
+
+        @Override
+        public double getSpeakingTime(UUID playerId) {
+            return 0.0;
+        }
+
+        @Override
+        public boolean isSpeaking(UUID playerId) {
+            return false;
+        }
+
+        @Override
+        public void setMuted(UUID playerId, boolean muted) {
+            this.muted.put(playerId, muted);
+        }
+
+        @Override
+        public void playClipAt(UUID capturedPlayer, org.bukkit.Location pos, boolean trueForm) {
+        }
+
+        @Override
+        public void stopChannel(UUID entityId) {
+        }
     }
 
     private static final class FakeCutsceneBridge implements CutsceneManager.CutscenePlayerBridge {

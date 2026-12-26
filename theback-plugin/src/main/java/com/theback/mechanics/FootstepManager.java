@@ -8,6 +8,7 @@ import com.theback.carrier.CarrierDefinition.CarrierState;
 import com.theback.carrier.CarrierRegistry;
 import com.theback.level.BackroomsLevelId;
 import net.kyori.adventure.key.Key;
+import net.kyori.adventure.sound.Sound;
 import net.kyori.adventure.sound.SoundStop;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -120,7 +121,10 @@ public final class FootstepManager implements Listener {
     private static final Key VANILLA_STONE_STEP_KEY = Key.key("minecraft", "block.stone.step");
     private static final SoundStop STOP_PLAYER_SWIM = SoundStop.named(VANILLA_PLAYER_SWIM_KEY);
     private static final SoundStop STOP_GENERIC_SWIM = SoundStop.named(VANILLA_GENERIC_SWIM_KEY);
-    private static final SoundStop STOP_STONE_STEP = SoundStop.named(VANILLA_STONE_STEP_KEY);
+    // MC 1.21.11 bytecode (Entity.playStepSound -> Player.playSound -> Player.getSoundSource() = bdb.h PLAYERS)
+    // plays a player's local BARRIER step on Sound.Source.PLAYER (NOT BLOCK). Scope to PLAYER and send only
+    // to the stepping player so neighbors' active local or server-replayed stone steps are never interrupted.
+    static final SoundStop STOP_STONE_STEP = SoundStop.namedOnSource(VANILLA_STONE_STEP_KEY, Sound.Source.PLAYER);
 
     private final CarrierRegistry carrierRegistry;
     private final Map<String, String> stepSoundMuteMap;
@@ -543,7 +547,7 @@ public final class FootstepManager implements Listener {
             String fallbackBlockId = carrier != null ? carrier.upstreamBlockId() : null;
             String resolvedBlockId = resolveBackroomsBlockId(isBarrier, stepped.getLocation(), fallbackBlockId);
             if (shouldStopBarrierStoneStep(isBarrier, resolvedBlockId)) {
-                broadcastStopStoneStep(world, loc);
+                stopBarrierStoneStepForPlayer(player);
             }
             Optional<FootstepSound> sound = selectBackroomsFootstepForResolvedId(
                     isBarrier,
@@ -704,12 +708,9 @@ public final class FootstepManager implements Listener {
         }
     }
 
-    private static void broadcastStopStoneStep(World world, Location loc) {
-        double radiusSq = BROADCAST_RADIUS * BROADCAST_RADIUS;
-        for (Player viewer : world.getPlayers()) {
-            if (viewer.getLocation().distanceSquared(loc) <= radiusSq) {
-                viewer.stopSound(STOP_STONE_STEP);
-            }
+    static void stopBarrierStoneStepForPlayer(Player player) {
+        if (player != null) {
+            player.stopSound(STOP_STONE_STEP);
         }
     }
 

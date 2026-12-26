@@ -20,6 +20,11 @@ import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
@@ -38,7 +43,7 @@ import java.util.logging.Level;
  * Optional Simple Voice Chat integration isolated behind {@link SvcBridge}.
  * All {@code de.maxhenkel.voicechat.*} imports are confined to this class and {@link SvcBootstrap}.
  */
-public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
+public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge, Listener {
     public static final String PLUGIN_ID = "theback";
     private static final double SPEAKING_TIME_INCREMENT = 0.0001;
     public static final long SPEAKING_TIMEOUT_MS = SvcBridge.SPEAKING_TIMEOUT_MS;
@@ -50,6 +55,7 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
 
     private volatile VoicechatServerApi serverApi;
     private volatile BukkitTask flagRefreshTask;
+    private volatile boolean listenerRegistered;
     private volatile boolean shuttingDown;
 
     private final ConcurrentHashMap<UUID, OpusDecoder> decoders = new ConcurrentHashMap<>();
@@ -90,6 +96,10 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
         if (!plugin.isEnabled()) {
             return;
         }
+        if (!listenerRegistered) {
+            Bukkit.getPluginManager().registerEvents(this, plugin);
+            listenerRegistered = true;
+        }
         refreshOnlinePlayerFlags();
         this.flagRefreshTask = Bukkit.getScheduler().runTaskTimer(
                 plugin,
@@ -100,11 +110,20 @@ public final class SimpleVoiceChatPlugin implements VoicechatPlugin, SvcBridge {
     }
 
     public void stopFlagRefreshTask() {
+        if (listenerRegistered) {
+            listenerRegistered = false;
+            HandlerList.unregisterAll(this);
+        }
         BukkitTask task = this.flagRefreshTask;
         if (task != null) {
             this.flagRefreshTask = null;
             task.cancel();
         }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        refreshPlayerFlags(event.getPlayer());
     }
 
     /**

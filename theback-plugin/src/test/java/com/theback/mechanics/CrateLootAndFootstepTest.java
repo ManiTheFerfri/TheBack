@@ -6,6 +6,9 @@ import com.theback.mechanics.CrateStore.ChunkKey;
 import com.theback.mechanics.CrateStore.CrateKey;
 import com.theback.mechanics.CrateStore.LocalCratePos;
 import com.theback.mechanics.FootstepManager.FootstepSound;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.sound.Sound;
+import net.kyori.adventure.sound.SoundStop;
 import org.bukkit.Location;
 import org.bukkit.entity.CaveSpider;
 import org.bukkit.entity.Chicken;
@@ -546,6 +549,40 @@ class CrateLootAndFootstepTest {
             assertFalse(FootstepManager.hasVerifiedEntityStepOverride(cls),
                     "Did not expect entity step override exclusion for " + cls.getSimpleName());
         }
+    }
+
+    @Test
+    void stopStoneStepTargetsOnlyPlayerSourceAndSteppingPlayer() {
+        assertEquals(Key.key("minecraft", "block.stone.step"), FootstepManager.STOP_STONE_STEP.sound());
+        assertEquals(Sound.Source.PLAYER, FootstepManager.STOP_STONE_STEP.source());
+
+        List<SoundStop> steppingStops = new java.util.ArrayList<>();
+        List<SoundStop> neighborStops = new java.util.ArrayList<>();
+
+        Player stepping = (Player) java.lang.reflect.Proxy.newProxyInstance(
+                Player.class.getClassLoader(),
+                new Class<?>[]{Player.class},
+                (proxy, method, args) -> {
+                    if ("stopSound".equals(method.getName()) && args != null && args.length == 1 && args[0] instanceof SoundStop stop) {
+                        steppingStops.add(stop);
+                    }
+                    return null;
+                }
+        );
+        Player neighbor = (Player) java.lang.reflect.Proxy.newProxyInstance(
+                Player.class.getClassLoader(),
+                new Class<?>[]{Player.class},
+                (proxy, method, args) -> {
+                    if ("stopSound".equals(method.getName()) && args != null && args.length == 1 && args[0] instanceof SoundStop stop) {
+                        neighborStops.add(stop);
+                    }
+                    return null;
+                }
+        );
+
+        FootstepManager.stopBarrierStoneStepForPlayer(stepping);
+        assertEquals(List.of(FootstepManager.STOP_STONE_STEP), steppingStops);
+        assertTrue(neighborStops.isEmpty(), "Neighbor must not receive stone step stop packet");
     }
 
     @Test

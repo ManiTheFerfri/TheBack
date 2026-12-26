@@ -1071,6 +1071,43 @@ class TransitionServiceTest {
         assertEquals(1, player.lightsOnCalls);
     }
 
+    @Test
+    void escapingToOverworldCancelsPendingLightsOnOverlay() {
+        TheBackConfig cfg = makeConfig(300, false, false, false);
+        FakeTransitionPlayer player = new FakeTransitionPlayer(BackroomsLevelId.LEVEL0, 20.5, 11.0, 35.25);
+        TransitionService service = new TransitionService(
+                LOGGER, new FakeEnvironment(cfg, false, List.of(player)), null);
+
+        // Tick 1: starts L0->L1 transition, emits LIGHTS_OUT(80), schedules clear & lights_on at tick 81.
+        service.tickAll();
+        assertEquals(1, player.lightsOutCalls);
+        assertEquals(0, player.lightsOnCalls);
+
+        // Complete the teleport to LEVEL1 at tick 31 (overlay still pending for 50 more ticks).
+        for (int i = 0; i < 30; i++) {
+            service.tickAll();
+        }
+        assertEquals(BackroomsLevelId.LEVEL1, player.level);
+        assertFalse(service.isTransitioning(player.uniqueId()));
+        assertEquals(0, player.lightsOnCalls);
+
+        // Changing to another Backrooms level keeps pending lights_on intact.
+        service.handleWorldChanged(player.uniqueId(), BackroomsLevelId.LEVEL1, null);
+        assertEquals(0, player.clearOverlayCalls);
+
+        // Player escapes to Overworld before tick 81 -> cancels pending lights_on and clears overlay silently.
+        player.level = BackroomsLevelId.OVERWORLD;
+        service.handleWorldChanged(player.uniqueId(), BackroomsLevelId.OVERWORLD, null);
+        assertEquals(1, player.clearOverlayCalls);
+        assertEquals(0, player.lightsOnCalls);
+
+        // Advancing well past tick 81 must NOT fire theback:lights_on in Overworld.
+        for (int i = 0; i < 100; i++) {
+            service.tickAll();
+        }
+        assertEquals(0, player.lightsOnCalls);
+    }
+
     // ---------- Minimal Test Fakes ----------
 
     private static final class FakeEnvironment implements TransitionEnvironment {

@@ -2,6 +2,7 @@ package com.theback.cutscene;
 
 import com.destroystokyo.paper.event.player.PlayerStartSpectatingEntityEvent;
 import com.destroystokyo.paper.event.player.PlayerStopSpectatingEntityEvent;
+import com.theback.compat.svc.SvcBridge;
 import com.theback.flashlight.FlashlightManager;
 import com.theback.level.BackroomsLevelId;
 import com.theback.level.LevelManager;
@@ -222,11 +223,13 @@ public final class CutsceneManager implements Listener {
     private final Function<Player, CutscenePlayerBridge> bridgeFactory;
     private final Supplier<Iterable<? extends CutscenePlayerBridge>> onlinePlayersSupplier;
     private volatile DelayedScheduler delayedScheduler;
+    private volatile SvcBridge svcBridge = SvcBridge.NOOP;
 
     private final Map<UUID, Integer> suffocationTicks = new ConcurrentHashMap<>();
     private final Map<UUID, ActiveCutscene> activeCutscenes = new ConcurrentHashMap<>();
     private final Set<UUID> lockedAwaitingEntryVerification = ConcurrentHashMap.newKeySet();
     private final Set<UUID> joinRecoveryTeleported = ConcurrentHashMap.newKeySet();
+    private final Set<UUID> svcMutedPlayers = ConcurrentHashMap.newKeySet();
     private final Map<UUID, PendingCastState> pendingCasts = new ConcurrentHashMap<>();
     private final Map<UUID, CutscenePlayerBridge> activeBridges = new ConcurrentHashMap<>();
 
@@ -294,6 +297,14 @@ public final class CutsceneManager implements Listener {
     }
 
     /**
+     * Wires the optional Simple Voice Chat bridge used to mute players during the fall cutscene
+     * (and any locked {@code ENTERING_FALL} recovery hold).
+     */
+    public void setSvcBridge(SvcBridge svcBridge) {
+        this.svcBridge = svcBridge != null ? svcBridge : SvcBridge.NOOP;
+    }
+
+    /**
      * Returns {@code true} while a player is inside the 4-phase cutscene OR held locked awaiting
      * {@code ENTERING_FALL} cleared-state durability verification.
      */
@@ -339,6 +350,9 @@ public final class CutsceneManager implements Listener {
                 cutscene.bridge.setSurvivalMode();
             }
         }
+        for (UUID uuid : new ArrayList<>(svcMutedPlayers)) {
+            unmuteForCutscene(uuid);
+        }
         activeCutscenes.clear();
         activeBridges.clear();
         lockedAwaitingEntryVerification.clear();
@@ -375,6 +389,7 @@ public final class CutsceneManager implements Listener {
         ActiveCutscene cutscene = new ActiveCutscene(bridge);
         activeCutscenes.put(uuid, cutscene);
         activeBridges.put(uuid, bridge);
+        muteForCutscene(uuid);
 
         // Attach spectator camera AFTER storing ActiveCutscene & cameraRail so
         // PlayerStartSpectatingEntityEvent recognizes our rail target and allows it.
@@ -502,6 +517,7 @@ public final class CutsceneManager implements Listener {
                 bridge.removeCameraRail();
                 activeCutscenes.remove(uuid, cutscene);
                 activeBridges.remove(uuid, bridge);
+                unmuteForCutscene(uuid);
                 continue;
             }
 
@@ -640,8 +656,20 @@ public final class CutsceneManager implements Listener {
         joinRecoveryTeleported.remove(uuid);
         lockedHoldRefreshCounters.remove(uuid);
         activeBridges.remove(uuid);
+        unmuteForCutscene(uuid);
         bridge.updateShader(s -> s.isCutscene(false).cutsceneRollDeg(0.0f).overlayState(0));
         bridge.clearTitle();
+    }
+
+    private void muteForCutscene(UUID uuid) {
+        svcMutedPlayers.add(uuid);
+        svcBridge.setMuted(uuid, true);
+    }
+
+    private void unmuteForCutscene(UUID uuid) {
+        if (svcMutedPlayers.remove(uuid)) {
+            svcBridge.setMuted(uuid, false);
+        }
     }
 
     /**
@@ -709,6 +737,7 @@ public final class CutsceneManager implements Listener {
 
         boolean teleported = bridge.teleportToLevel0(LEVEL0_SPAWN_X, LEVEL0_SPAWN_Y, LEVEL0_SPAWN_Z, 0.0f, 0.0f);
         if (!teleported) {
+            muteForCutscene(uuid);
             logger.warning("ENTERING_FALL rejoin recovery failed to teleport " + uuid
                     + " to Level 0; keeping lock, black screen, and quarantine active.");
             return;
@@ -719,6 +748,7 @@ public final class CutsceneManager implements Listener {
         if (attemptClearAndActivate(bridge, null)) {
             finishAndReleaseLock(bridge);
         } else {
+            muteForCutscene(uuid);
             logger.warning("ENTERING_FALL rejoin recovery could not verify cleared state for " + uuid
                     + "; keeping lock, black screen, and quarantine active.");
         }
@@ -744,6 +774,7 @@ public final class CutsceneManager implements Listener {
             cutscene.bridge.setNoGravity(false);
         }
         activeBridges.remove(uuid);
+        unmuteForCutscene(uuid);
 
         if (sessionLifecycleManager.isEnteringFall(uuid)) {
             bridge.saveData();

@@ -1,6 +1,7 @@
 package com.theback.entity.skinwalker;
 
 import org.joml.Vector3d;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -476,5 +477,43 @@ class SkinWalkerStateMachineTest {
         assertTrue(SkinWalkerAi.shouldDropFinalFormTarget(true, true, 100.1 * 100.1, maxRangeSq, 0));
         assertTrue(SkinWalkerAi.shouldDropFinalFormTarget(false, true, 10.0 * 10.0, maxRangeSq, 0));
         assertTrue(SkinWalkerAi.shouldDropFinalFormTarget(true, false, 10.0 * 10.0, maxRangeSq, 0));
+    }
+
+    @Test
+    void worldBobRotatesIntoEntityLocalForwardAcrossAllCardinals() {
+        double mag = 0.35;
+        double bobY = -0.12;
+
+        // Forward direction in Minecraft for yaw=0 (+Z), 90 (-X), 180 (-Z), 270 (+X).
+        float[] yaws = {0.0f, 90.0f, 180.0f, 270.0f};
+        double[][] worldForward = {
+                {0.0, bobY, mag},
+                {-mag, bobY, 0.0},
+                {0.0, bobY, -mag},
+                {mag, bobY, 0.0}
+        };
+
+        for (int i = 0; i < yaws.length; i++) {
+            Vector3f local = SkinWalkerAi.worldBobToEntityLocal(
+                    worldForward[i][0], worldForward[i][1], worldForward[i][2], yaws[i]
+            );
+            assertEquals(0.0f, local.x, 1.0e-5f, "yaw=" + yaws[i] + " local.x");
+            assertEquals((float) bobY, local.y, 1.0e-5f, "yaw=" + yaws[i] + " local.y");
+            assertEquals((float) mag, local.z, 1.0e-5f, "yaw=" + yaws[i] + " local.z");
+        }
+
+        // Exact inverse of computeRestOffsetWorld at arbitrary yaw.
+        Vector3d localSample = new Vector3d(0.25, -0.1, 0.4);
+        float yaw = 137.5f;
+        Vector3d worldSample = SkinWalkerAi.computeRestOffsetWorld(new Vector3d(0, 0, 0), localSample, yaw, 1.0);
+        Vector3f roundTrip = SkinWalkerAi.worldBobToEntityLocal(worldSample.x, worldSample.y, worldSample.z, yaw);
+        assertEquals((float) localSample.x, roundTrip.x, 1.0e-5f);
+        assertEquals((float) localSample.y, roundTrip.y, 1.0e-5f);
+        assertEquals((float) localSample.z, roundTrip.z, 1.0e-5f);
+
+        // SVC channel update epsilon suppresses stationary jitter.
+        assertFalse(SkinWalkerAi.hasMovedBeyondEpsilon(10.0, 20.0, 30.0, 10.0, 20.0, 30.0, 1.0e-4));
+        assertFalse(SkinWalkerAi.hasMovedBeyondEpsilon(10.0, 20.0, 30.0, 10.005, 20.0, 30.0, 1.0e-4));
+        assertTrue(SkinWalkerAi.hasMovedBeyondEpsilon(10.0, 20.0, 30.0, 10.02, 20.0, 30.0, 1.0e-4));
     }
 }

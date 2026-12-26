@@ -718,15 +718,33 @@ public final class TransitionService implements Listener {
         Player player = event.getPlayer();
         UUID uuid = player.getUniqueId();
         BackroomsLevelId newLevel = BackroomsLevelId.byWorld(player.getWorld()).orElse(null);
-        ActiveTransition active = activeTransitions.get(uuid);
-        if (active != null && newLevel != active.route.from()) {
-            clearPlayerState(uuid, activeBridges.get(uuid));
-            restoreNoClipDirect(player, noClipSnapshots);
-        }
+        handleWorldChanged(uuid, newLevel, player);
         if (newLevel != BackroomsLevelId.LEVEL324
                 && greenWoolGlitchTicks.remove(uuid) != null
                 && shaderChannel != null) {
             shaderChannel.update(player, s -> s.glitchTimer(0.0f));
+        }
+    }
+
+    void handleWorldChanged(UUID uuid, BackroomsLevelId newLevel, Player bukkitPlayerOrNull) {
+        ActiveTransition active = activeTransitions.get(uuid);
+        if (active != null && newLevel != active.route.from()) {
+            clearPlayerState(uuid, activeBridges.get(uuid));
+            if (bukkitPlayerOrNull != null) {
+                restoreNoClipDirect(bukkitPlayerOrNull, noClipSnapshots);
+            }
+        } else if (newLevel == null || !newLevel.isBackrooms()) {
+            boolean hadLightsOn = overlayLightsOnPending.remove(uuid);
+            boolean hadOverlay = overlayClearAtTick.remove(uuid) != null;
+            if (hadLightsOn || hadOverlay) {
+                TransitionPlayerBridge bridge = activeBridges.get(uuid);
+                if (bridge != null && bridge.isOnline()) {
+                    bridge.clearOverlay();
+                }
+                if (!activeTransitions.containsKey(uuid) && !overlayClearAtTick.containsKey(uuid)) {
+                    activeBridges.remove(uuid);
+                }
+            }
         }
     }
 
