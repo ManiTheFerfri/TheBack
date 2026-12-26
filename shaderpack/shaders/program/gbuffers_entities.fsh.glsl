@@ -38,14 +38,10 @@ void main() {
     vec4 albedo = texture(gtexture, vUV0);
     vec4 nSample = texture(normals, vUV0);
     vec4 specTex = texture(specular, vUV0);
-    vec3 lmColor = texture(lightmap, vLmCoord).rgb;
-    #ifdef GL43_CINEMA
-    lmColor = pow(max(lmColor, vec3(0.0)), vec3(3.0));
-    #else
+    vec3 lmColor = max(texture(lightmap, vLmCoord).rgb, vec3(0.0));
     if (levelId == 4) {
-        lmColor = pow(max(lmColor, vec3(0.0)), vec3(3.0));
+        lmColor = lmColor * lmColor * lmColor;
     }
-    #endif
 
     bool isSkinWalkerHead = abs(specTex.b - 254.0 / 255.0) < 0.001;
     if (isSkinWalkerHead) {

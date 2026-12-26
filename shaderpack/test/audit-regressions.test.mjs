@@ -76,25 +76,31 @@ test('C3: deferred1 computes matId == 250 distance fog from depthtex0 instead of
   assert.doesNotMatch(block, /applyDistanceFog\(passOut,\s*1000\.0,/, 'matId == 250 must not hardcode 1000.0');
 });
 
-test('C4: Poolrooms terrain and entities apply pow(lmColor, vec3(3.0)) gamma', () => {
-  const terrainFsh = readShader('program/gbuffers_terrain.fsh.glsl');
-  assert.match(
-    terrainFsh,
-    /if\s*\(levelId == 4\)\s*\{\s*lmColor = pow\(max\(lmColor,\s*vec3\(0\.0\)\),\s*vec3\(3\.0\)\);/,
-    'gbuffers_terrain must apply pow(lmColor, 3.0) when levelId == 4'
-  );
+test('C4: Poolrooms terrain, entities, and water apply NaN-proof lmColor cubing', () => {
+  const cubePattern =
+    /vec3\s+lmColor\s*=\s*max\(texture\(lightmap,\s*vLmCoord\)\.rgb,\s*vec3\(0\.0\)\);\s+if\s*\(levelId == 4\)\s*\{\s*lmColor = lmColor \* lmColor \* lmColor;\s*\}/;
+  const powPattern = /pow\(\s*max\(\s*lmColor/;
+
+  const targets = [
+    ['source gbuffers_terrain', readShader('program/gbuffers_terrain.fsh.glsl')],
+    ['source gbuffers_entities', readShader('program/gbuffers_entities.fsh.glsl')],
+    ['Cinema gbuffers_entities', readBuiltShader('Cinema-GL43', 'program/gbuffers_entities.fsh.glsl')],
+    ['Compat gbuffers_entities', readBuiltShader('Compat-GL41', 'program/gbuffers_entities.fsh.glsl')],
+    ['source gbuffers_water', readShader('program/gbuffers_water.fsh.glsl')],
+    ['Cinema gbuffers_water', readBuiltShader('Cinema-GL43', 'program/gbuffers_water.fsh.glsl')],
+    ['Compat gbuffers_water', readBuiltShader('Compat-GL41', 'program/gbuffers_water.fsh.glsl')],
+  ];
+
+  for (const [label, src] of targets) {
+    assert.match(src, cubePattern, `${label} must cube non-negative lmColor when levelId == 4`);
+    assert.doesNotMatch(src, powPattern, `${label} must not use pow(max(lmColor...))`);
+  }
 
   const entitiesFsh = readShader('program/gbuffers_entities.fsh.glsl');
-  assert.match(
+  assert.doesNotMatch(
     entitiesFsh,
-    /#ifdef GL43_CINEMA\s+lmColor = pow\(max\(lmColor,\s*vec3\(0\.0\)\),\s*vec3\(3\.0\)\);/,
-    'gbuffers_entities Cinema must apply pow(lmColor, 3.0)'
-  );
-  const compatEntitiesFsh = readBuiltShader('Compat-GL41', 'program/gbuffers_entities.fsh.glsl');
-  assert.match(
-    compatEntitiesFsh,
-    /if\s*\(levelId == 4\)\s*\{\s*lmColor = pow\(max\(lmColor,\s*vec3\(0\.0\)\),\s*vec3\(3\.0\)\);/,
-    'gbuffers_entities Compat must apply pow(lmColor, 3.0) in Poolrooms without crushing L0..L324 fallback'
+    /#ifdef\s+GL43_CINEMA[\s\S]*?lmColor\s*=/,
+    'gbuffers_entities must not split lmColor gamma behind #ifdef GL43_CINEMA'
   );
 });
 
@@ -114,9 +120,13 @@ test('C6: gbuffers_water passes vaUV2 and multiplies translucent output by light
   assert.match(waterVsh, /vLmCoord\s*=\s*\(lightLevels\s*\+\s*0\.5\)\s*\/\s*16\.0;/);
 
   const waterFsh = readShader('program/gbuffers_water.fsh.glsl');
+  assert.match(waterFsh, /^#include\s+"\/lib\/worldday_decode\.glsl"$/m);
+  assert.match(waterFsh, /\buniform\s+int\s+worldDay;/);
+  assert.match(waterFsh, /\buniform\s+int\s+worldTime;/);
   assert.match(waterFsh, /\buniform\s+sampler2D\s+lightmap;/);
   assert.match(waterFsh, /\bin\s+vec2\s+vLmCoord;/);
-  assert.match(waterFsh, /vanillaWater\.rgb\s*\*=\s*texture\(lightmap,\s*vLmCoord\)\.rgb;/);
+  assert.match(waterFsh, /vec3\s+lmColor\s*=\s*max\(texture\(lightmap,\s*vLmCoord\)\.rgb,\s*vec3\(0\.0\)\);/);
+  assert.match(waterFsh, /vanillaWater\.rgb\s*\*=\s*lmColor;/);
 });
 
 test('C7: composite1 preserves HDR values into composite2 and bloom extract removes upper 1.0 clamp', () => {
@@ -130,6 +140,12 @@ test('C7: composite1 preserves HDR values into composite2 and bloom extract remo
   const bloom = readShader('lib/bloom.glsl');
   assert.match(bloom, /sum\s*\+=\s*max\(texture\(colorTex,\s*octUv\)\.rgb,\s*vec3\(0\.0\)\);/);
   assert.doesNotMatch(bloom, /sum\s*\+=\s*clamp\(texture\(colorTex,\s*octUv\)\.rgb,\s*0\.0,\s*1\.0\);/);
+
+  const mixMist = (x) => x * (1.0 - 0.15) + 0.8 * 0.15;
+  const hdrOut = mixMist(20.0);
+  const clampedOut = mixMist(Math.min(Math.max(20.0, 0.0), 1.0));
+  assert.ok(hdrOut >= 1.0, `Expected HDR 20.0 under mist mix(x, 0.8, 0.15) to stay >= 1.0, got ${hdrOut}`);
+  assert.ok(clampedOut < 1.0, `Expected [0,1]-clamped 20.0 under mist mix(x, 0.8, 0.15) to drop < 1.0, got ${clampedOut}`);
 });
 
 test('C8: emergency-light lens boost and L1 mist exclusion use LabPBR emissive channel', () => {
@@ -145,6 +161,17 @@ test('C8: emergency-light lens boost and L1 mist exclusion use LabPBR emissive c
   assert.match(comp2, /float\s+emissive\s*=\s*texture\(colortex3,\s*vUV\)\.b;/);
   assert.match(comp2, /bool\s+preserveLens\s*=\s*isEmergencyMat\s*&&\s*\(emissive\s*>\s*0\.5\);/);
   assert.doesNotMatch(comp2, /c2\.r\s*\+\s*c2\.g\s*\+\s*c2\.b\s*>=\s*3\.0/);
+
+  const packPbrSrc = fs.readFileSync(path.join(repoRoot, 'resourcepack', 'pack-pbr.mjs'), 'utf8');
+  for (const name of ['emergency_light_red_s.png', 'emergency_light_white_s.png']) {
+    const entryMatch = packPbrSrc.match(
+      new RegExp(`emissiveFiles\\.push\\(\\{\\s*file:\\s*"theback/block/${name.replace('.', '\\.')}"[^}]*emissiveAlpha:\\s*(\\d+)`)
+    );
+    assert.ok(entryMatch, `Missing emissiveFiles entry for ${name} in resourcepack/pack-pbr.mjs`);
+    const alpha = Number(entryMatch[1]);
+    assert.equal(alpha, 250, `${name} must use emissive sentinel alpha 250`);
+    assert.ok(alpha / 255.0 > 0.5, `${name} emissive sentinel ${alpha}/255 must exceed 0.5 threshold`);
+  }
 });
 
 test('C9: gbuffers_particles routes to colortex7 and never corrupts colortex2.a matId', () => {
@@ -178,6 +205,28 @@ test('M1: lang/en_US.lang defines labels for all profiles and screen options in 
   for (const opt of screenTokens) {
     assert.ok(langProps.get(`option.${opt}`), `Missing option.${opt} in en_US.lang`);
     assert.ok(langProps.get(`option.${opt}.comment`), `Missing option.${opt}.comment in en_US.lang`);
+  }
+
+  const parsedOptions = new Map();
+  for (const subdir of ['lib', 'program']) {
+    const dir = path.join(shadersDir, subdir);
+    for (const file of fs.readdirSync(dir)) {
+      if (!file.endsWith('.glsl')) continue;
+      const src = fs.readFileSync(path.join(dir, file), 'utf8');
+      for (const m of src.matchAll(/^#define\s+([A-Z0-9_]+)\s+\S+\s*\/\/\s*\[([^\]]+)\]/gm)) {
+        const opt = m[1];
+        const values = m[2].trim().split(/\s+/).filter(Boolean);
+        parsedOptions.set(opt, values);
+      }
+    }
+  }
+  assert.ok(parsedOptions.size >= screenTokens.length, `Expected >= ${screenTokens.length} option definitions, got ${parsedOptions.size}`);
+  for (const opt of screenTokens) {
+    const values = parsedOptions.get(opt);
+    assert.ok(values && values.length > 0, `Missing #define ${opt} ... // [...] value list in shaders`);
+    for (const val of values) {
+      assert.ok(langProps.get(`value.${opt}.${val}`), `Missing value.${opt}.${val} in en_US.lang`);
+    }
   }
 
   for (const variant of ['Cinema-GL43', 'Compat-GL41']) {
